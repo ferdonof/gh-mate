@@ -1,0 +1,155 @@
+package account
+
+import (
+	"errors"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+func TestParseRemote(t *testing.T) {
+	ok := []struct{ raw, host, owner, repo string }{
+		{"https://github.com/acme/gh-flow.git", "github.com", "acme", "gh-flow"},
+		{"https://GitHub.com/acme/gh-flow", "github.com", "acme", "gh-flow"},
+		{"https://ghe.example.com/team/repo", "ghe.example.com", "team", "repo"},
+		{"https://user@github.com/a/b.git", "github.com", "a", "b"},
+		{"git@github.com:acme/gh-flow.git", "github.com", "acme", "gh-flow"},
+		{"ssh://git@ghe.example.com/team/repo.git", "ghe.example.com", "team", "repo"},
+		{"ssh://git@ghe.example.com:2222/team/repo.git", "ghe.example.com", "team", "repo"},
+	}
+	for _, c := range ok {
+		r, err := ParseRemote(c.raw)
+		if err != nil {
+			t.Errorf("%s: %v", c.raw, err)
+			continue
+		}
+		if r.Host != c.host || r.Owner != c.owner || r.Repo != c.repo {
+			t.Errorf("%s: got %+v", c.raw, r)
+		}
+	}
+	for _, raw := range []string{"", "not a url", "https://github.com/onlyowner", "https://github.com/a/b/c"} {
+		if _, err := ParseRemote(raw); err == nil {
+			t.Errorf("%q: expected an error", raw)
+		}
+	}
+	if (Remote{Owner: "acme", Repo: "x"}).FullName() != "acme/x" {
+		t.Error("FullName")
+	}
+}
+
+func newRepo(t *testing.T, origin string) string {
+	t.Helper()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	if origin != "" {
+		run("remote", "add", "origin", origin)
+	}
+	return dir
+}
+
+func TestOrigin(t *testing.T) {
+	r, err := Origin(newRepo(t, "git@github.com:acme/gh-flow.git"))
+	if err != nil || r.Host != "github.com" || r.FullName() != "acme/gh-flow" {
+		t.Errorf("got %+v, %v", r, err)
+	}
+	if _, err := Origin(newRepo(t, "")); err == nil || !strings.Contains(err.Error(), "origin") {
+		t.Errorf("no origin: err = %v", err)
+	}
+}
+
+func TestBindingStore(t *testing.T) {
+	dir := newRepo(t, "https://github.com/acme/gh-flow.git")
+	if _, ok, err := Load(dir); ok || err != nil {
+		t.Fatalf("unregistered: ok=%v err=%v", ok, err)
+	}
+	want := Binding{Host: "github.com", Login: "alice", Repo: "acme/gh-flow"}
+	if err := Save(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := Load(dir)
+	if err != nil || !ok || got != want {
+		t.Fatalf("got %+v ok=%v err=%v", got, ok, err)
+	}
+	want.Login = "bob"
+	if err := Save(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := Load(dir); got.Login != "bob" {
+		t.Errorf("overwrite failed: %+v", got)
+	}
+}
+
+func TestLoadIncompleteIsAnError(t *testing.T) {
+	dir := newRepo(t, "https://github.com/acme/gh-flow.git")
+	if out, err := exec.Command("git", "-C", dir, "config", "--local", "gh-flow.host", "github.com").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "incomplete") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestCheck(t *testing.T) {
+	b := Binding{Host: "github.com", Login: "Alice", Repo: "acme/gh-flow"}
+	r := Remote{Host: "github.com", Owner: "acme", Repo: "gh-flow"}
+	if err := Check(b, r, "alice"); err != nil {
+		t.Errorf("same account (case-insensitive) must pass: %v", err)
+	}
+	cases := []struct {
+		name   string
+		remote Remote
+		active string
+		want   []string
+	}{
+		{"other account", r, "bob", []string{"alice", "bob", "gh auth switch --hostname github.com --user Alice"}},
+		{"other host", Remote{Host: "ghe.example.com", Owner: "acme", Repo: "gh-flow"}, "alice", []string{"ghe.example.com", "github.com", "gh flow init"}},
+		{"other repo", Remote{Host: "github.com", Owner: "acme", Repo: "other"}, "alice", []string{"acme/other", "acme/gh-flow", "gh flow init"}},
+	}
+	for _, c := range cases {
+		err := Check(b, c.remote, c.active)
+		if err == nil {
+			t.Errorf("%s: expected an error", c.name)
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(w)) {
+				t.Errorf("%s: %q missing %q", c.name, err, w)
+			}
+		}
+	}
+}
+
+type fakeGetter struct {
+	login string
+	err   error
+}
+
+func (f fakeGetter) Get(path string, resp interface{}) error {
+	if path != "user" {
+		return errors.New("unexpected path " + path)
+	}
+	if f.err != nil {
+		return f.err
+	}
+	resp.(*struct {
+		Login string `json:"login"`
+	}).Login = f.login
+	return nil
+}
+
+func TestFetchLogin(t *testing.T) {
+	if l, err := FetchLogin(fakeGetter{login: "alice"}); err != nil || l != "alice" {
+		t.Errorf("got %q, %v", l, err)
+	}
+	if _, err := FetchLogin(fakeGetter{err: errors.New("boom")}); err == nil {
+		t.Error("expected the API error")
+	}
+	if _, err := FetchLogin(fakeGetter{login: ""}); err == nil {
+		t.Error("expected an error for an empty login")
+	}
+}

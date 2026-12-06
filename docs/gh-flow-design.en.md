@@ -26,11 +26,12 @@ labels from the **branch type**. The user only provides the type and a name.
 | R3 | Leave the user on the new branch locally, tracking the remote |
 | R4 | Manage the whole lifecycle: start, status, update, ready, finish, tag, abort, cleanup |
 | R5 | Be idempotent: re-running a command after a partial failure completes it without duplicating anything |
-| R6 | Work against GitHub Enterprise with the user's existing `gh` login, and store no credentials |
+| R6 | Work against any GitHub host (GitHub Enterprise or `github.com`, organization or personal account) with the user's existing `gh` login, and store no credentials |
 | R7 | Apply a single Gitflow model, fixed in the code; each repository only sets parameters (§4) |
 | R8 | Validate PRs in CI with the same binary (`gh flow check`), so the client and the server never disagree |
 | R9 | When a `release/*` or `hotfix/*` finishes, create the semver tag `<service>/<version>` on the commit merged into the main branch, and the GitHub Release, leaving everything ready for the deploy |
 | R10 | Keep a `CHANGELOG.md` with the Jira cards that reach production in each version |
+| R11 | Register each clone with the GitHub account it must use, and refuse to run if the active `gh` account is not that one, so a user with several accounts is not confused |
 
 ## 3. Architecture
 
@@ -47,7 +48,7 @@ labels from the **branch type**. The user only provides the type and a name.
 
 - **Everything GitHub-side goes through the API** (PRs, labels, refs, tags, releases), with `go-gh`; the `gh` executable is not invoked for it. That way tests can cover it with an `httptest` server. `git` still goes through `os/exec`.
 - **Runtime dependencies on the user's machine:** `git` and `gh` 2.x, the latter only as the extension host and for login (`go-gh` reuses its token). Go is **not** needed: binaries run natively on Windows, Linux and macOS.
-- **Authentication:** the user's `gh auth login` against the GHE host, set with `GH_HOST` or `gh` config. Every PR and branch is created under the user's identity.
+- **Authentication:** the user's `gh auth login` against the GHE host, set with `GH_HOST` or `gh` config. Every PR and branch is created under the user's identity. The host comes from the clone's `origin` remote, not from `GH_HOST`, and the account must be the one registered with `gh flow init` (see §5).
 - **No local state:** the tool derives everything from the branch name, the configuration and the PR found through the GitHub API. Nothing can go stale.
 - **Build and distribution:**
     - CI cross-compiles one binary per OS and architecture with `cli/gh-extension-precompile`, and attaches them to a GitHub Release of `gh-flow`.
@@ -113,6 +114,19 @@ Changing a rule means releasing a new version of `gh flow`. The tool and the ser
     - The check must run as an **organization-level required workflow** (a ruleset with "Require workflows to pass"), not as a `.github/workflows/` file in the repository itself. If the workflow lives in the repository, a PR can edit or delete it and the check stops validating. Whether the GHE version supports this feature is still to be verified (§10). Until it is confirmed, the minimum fallback is to protect `.github/workflows/` with `CODEOWNERS`.
 
 ## 5. Commands
+
+### `gh flow init [--login <account>]`
+
+Registers the clone with the host, the repository and the GitHub account it must use. A user can be logged in
+to several accounts in `gh`, and the active account may not be the one that belongs to this repository.
+
+- **Registration:** saves `gh-flow.host`, `gh-flow.login` and `gh-flow.repo` in the clone's **local** configuration (`.git/config`), never in `.gh-flow`, which is committed and shared by the whole team, while the account belongs to each person.
+- **No guessing the account:** pass `--login <account>`, or confirm the active account when asked. Without a terminal and without `--login`, it fails. If `--login` is not the active `gh` account on that host, it fails and suggests `gh auth switch --hostname <host> --user <account>`.
+- **Mandatory:** every command except `init` and help refuses to run if the clone is not registered.
+- **Verification on every run:** before each command it checks that `origin` still points to the registered host and repository, and that the active `gh` account on that host is the registered one (the API is asked who owns the token, so it also covers `GH_TOKEN`). If not, the command does not run and explains what to do.
+- **Visible identity:** every command prints `gh flow: <host> · <repo> · as <account>` on stderr.
+- **Registering again:** running `init` again replaces the registration.
+- **CI:** `gh flow check` in GitHub Actions does not use the registration, because there is no user account there, only the Action's token (to be implemented with `check`).
 
 ### `gh flow start <type> <name> [--title <t>] [--jira <KEY>]`
 
@@ -242,6 +256,7 @@ prompts, so it can be scripted.
 ## 7. Security
 
 - **Credentials:** none stored. Everything goes through `gh`'s authentication and git's configured remote.
+- **Wrong account:** the per-clone registration (`gh flow init`) and its verification on every run prevent creating branches, PRs or tags with an account that does not belong. The only thing stored is the account name, in `.git/config`.
 - **Force pushes:** only `--force-with-lease`, only on the user's own topic branch, never on `develop` or `main`.
 - **Input validation:** the user's name goes through the name regex before it reaches `git` or the API. Processes are started with argument lists (`exec.Command`), never through a shell.
 - **Destructive commands:** `abort` and `cleanup` ask for confirmation.
@@ -317,6 +332,8 @@ below gets in only if it serves that goal.
 - [ ] In a monorepo, how does `gh flow tag` know the service of a `hotfix/*`, whose name does not carry it? And of a direct PR from `develop` into the main branch?
 - [ ] How does a `hotfix/*` get into `CHANGELOG.md`, if there is no release branch to commit it on?
 - [ ] Do the GHE rulesets let developers create `<service>/*` tags? If they restrict them, `gh flow tag` fails on permissions.
+- [ ] Should `gh flow check` in CI verify something equivalent to the registration, for example that the Action's actor is the expected one? Today it is exempt.
+- [ ] Should `init` be able to register several repositories at once (for example every clone in a directory)? Today it is one per clone.
 
 ## 11. Implementation order
 
