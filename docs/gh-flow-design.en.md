@@ -209,6 +209,14 @@ It is idempotent: if the tag already exists on that same commit, it skips that s
 ones; if it exists on another commit, it stops with an error. After this, the deploy starts from the tag and is
 not part of `gh flow`.
 
+**Implementation status of `tag` (2026-12-06, verified on `github.com`):**
+- **Done:** steps 1 to 6, idempotent, for `release/*` and `hotfix/*`. The tag goes on `merge_commit_sha`: with a merge commit it is the tip of `main` (2 parents); with squash it is the squash commit (1 parent, the branch is not reachable). Without `--pr` it looks for the **merged** PR of the current branch.
+- **Rules that stop it before creating anything:** the PR is not merged, it was merged into a branch that is not the main one, it is neither `release/*` nor `hotfix/*`, a `check` rule fails (including `stale-version`), or the tag already exists on **another** commit (`gh flow` never moves a tag).
+- **Repeating it:** a tag already on that commit is kept; the other steps are created only if missing. A repeated hotfix finds its own tag instead of incrementing again.
+- **Hotfix:** only with zero or one service in `.gh-flow`. With several services it fails, because which service a hotfix belongs to is still an open decision (§10).
+- **Sync PR:** `automated/sync-<service>-<version>` is created at the merge commit and the PR is opened ready for review, into `develop`.
+- **Pending:** the Release notes will come from the `CHANGELOG` (T4b); today they are `Release <tag>`. `finish` does not exist yet, so nothing calls `tag` automatically. If the sync PR was already merged, repeating `tag` tries to open it again.
+
 ### `gh flow abort [--yes]`
 
 Closes the PR, deletes the remote and local branches, and switches back to the base branch. It asks for

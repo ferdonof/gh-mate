@@ -39,6 +39,8 @@ type REST interface {
 // ErrNoPullRequest means the branch has no open PR.
 var ErrNoPullRequest = errors.New("no open pull request for this branch")
 
+var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
 var (
 	refPattern    = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9._/-]*$`)
 	prefixPattern = regexp.MustCompile(`^([A-Za-z0-9_.][A-Za-z0-9._-]*/)?$`)
@@ -66,9 +68,13 @@ type PullRequest struct {
 	Number int
 	State  string // "open" or "closed"
 	Merged bool
-	Head   string // head branch
-	Base   string // base branch
-	Labels []string
+	Title  string
+	// MergeSHA is the merge commit on the base branch; empty unless it is a
+	// full 40-digit hash, so it can be trusted as a git object name.
+	MergeSHA string
+	Head     string // head branch
+	Base     string // base branch
+	Labels   []string
 }
 
 type prJSON struct {
@@ -76,7 +82,11 @@ type prJSON struct {
 	Number  int    `json:"number"`
 	State   string `json:"state"`
 	Merged  bool   `json:"merged"`
-	Head    struct {
+	// The list endpoints have no "merged"; merged_at is set exactly when merged.
+	MergedAt *string `json:"merged_at"`
+	Title    string  `json:"title"`
+	MergeSHA *string `json:"merge_commit_sha"`
+	Head     struct {
 		Ref string `json:"ref"`
 	} `json:"head"`
 	Base struct {
@@ -88,7 +98,10 @@ type prJSON struct {
 }
 
 func (p prJSON) pr() PullRequest {
-	out := PullRequest{URL: p.HTMLURL, Number: p.Number, State: p.State, Merged: p.Merged, Head: p.Head.Ref, Base: p.Base.Ref}
+	out := PullRequest{URL: p.HTMLURL, Number: p.Number, State: p.State, Merged: p.Merged || p.MergedAt != nil, Title: p.Title, Head: p.Head.Ref, Base: p.Base.Ref}
+	if p.MergeSHA != nil && shaPattern.MatchString(*p.MergeSHA) {
+		out.MergeSHA = *p.MergeSHA
+	}
 	for _, l := range p.Labels {
 		out.Labels = append(out.Labels, l.Name)
 	}
@@ -172,16 +185,23 @@ func (c *Client) File(path, ref string) (data []byte, found bool, err error) {
 	return raw, true, nil
 }
 
-// Tags lists the names of the tags that start with prefix ("" for all, or
-// "<service>/"). Measured against github.com: git/matching-refs returns every
-// matching ref in a single response and ignores page and per_page, so there is
-// exactly one request.
-func (c *Client) Tags(prefix string) ([]string, error) {
+// TagRef is a tag and the object it points at. SHA is empty unless it is a
+// full 40-digit hash.
+type TagRef struct{ Name, SHA string }
+
+// TagRefs lists the tags that start with prefix ("" for all, or "<service>/").
+// Measured against github.com: git/matching-refs returns every matching ref in
+// a single response and ignores page and per_page, so there is exactly one
+// request.
+func (c *Client) TagRefs(prefix string) ([]TagRef, error) {
 	if !prefixPattern.MatchString(prefix) || strings.Contains(prefix, "..") {
 		return nil, fmt.Errorf("%q is not a tag prefix gh flow can list", prefix)
 	}
 	var refs []struct {
-		Ref string `json:"ref"`
+		Ref    string `json:"ref"`
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
 	}
 	if err := c.rest.Get("repos/"+c.repo+"/git/matching-refs/tags/"+prefix, &refs); err != nil {
 		return nil, fmt.Errorf("listing the tags under %q: %w", prefix, err)
@@ -189,17 +209,137 @@ func (c *Client) Tags(prefix string) ([]string, error) {
 	if len(refs) > MaxTags {
 		return nil, fmt.Errorf("too many tags under %q: more than %d", prefix, MaxTags)
 	}
-	var names []string
+	var out []TagRef
 	for _, r := range refs {
 		if name, ok := strings.CutPrefix(r.Ref, "refs/tags/"); ok {
-			names = append(names, name)
+			t := TagRef{Name: name}
+			if shaPattern.MatchString(r.Object.SHA) {
+				t.SHA = r.Object.SHA
+			}
+			out = append(out, t)
 		}
+	}
+	return out, nil
+}
+
+// Tags lists the names of the tags that start with prefix.
+func (c *Client) Tags(prefix string) ([]string, error) {
+	refs, err := c.TagRefs(prefix)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, r := range refs {
+		names = append(names, r.Name)
 	}
 	return names, nil
 }
 
-// NewPullRequest is what CreatePullRequest sends. PRs are always created as drafts.
-type NewPullRequest struct{ Title, Body, Head, Base string }
+func isNotFound(err error) bool {
+	var httpErr *api.HTTPError
+	return errors.As(err, &httpErr) && httpErr.StatusCode == 404
+}
+
+// MergedPullRequestForBranch finds the PR that was merged from branch. A PR
+// that was closed without merging does not count; two merged PRs are ambiguous.
+func (c *Client) MergedPullRequestForBranch(branch string) (PullRequest, error) {
+	if !validRef(branch) {
+		return PullRequest{}, fmt.Errorf("%q is not a branch name gh flow can look up", branch)
+	}
+	q := url.Values{"head": {c.owner + ":" + branch}, "state": {"all"}, "per_page": {fmt.Sprint(perPage)}}
+	var list []prJSON
+	if err := c.rest.Get("repos/"+c.repo+"/pulls?"+q.Encode(), &list); err != nil {
+		return PullRequest{}, fmt.Errorf("looking for the merged pull request of %q: %w", branch, err)
+	}
+	var found []PullRequest
+	for _, p := range list {
+		if pr := p.pr(); p.Head.Ref == branch && pr.Merged {
+			found = append(found, pr)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return PullRequest{}, ErrNoPullRequest
+	case 1:
+		return found[0], nil
+	}
+	return PullRequest{}, fmt.Errorf("several merged pull requests have %q as head; use --pr <number>", branch)
+}
+
+func (c *Client) createRef(ref, sha string) error {
+	if !validRef(strings.TrimPrefix(strings.TrimPrefix(ref, "refs/tags/"), "refs/heads/")) || !shaPattern.MatchString(sha) {
+		return fmt.Errorf("cannot create %q at %q: not a name and a full hash gh flow can send", ref, sha)
+	}
+	body, err := json.Marshal(map[string]string{"ref": ref, "sha": sha})
+	if err != nil {
+		return err
+	}
+	var out struct{}
+	if err := c.rest.Post("repos/"+c.repo+"/git/refs", bytes.NewReader(body), &out); err != nil {
+		return fmt.Errorf("creating %s: %w", ref, err)
+	}
+	return nil
+}
+
+// CreateTag creates a lightweight tag on a commit. It refuses to move one.
+func (c *Client) CreateTag(name, sha string) error { return c.createRef("refs/tags/"+name, sha) }
+
+// CreateBranch creates a branch at a commit.
+func (c *Client) CreateBranch(name, sha string) error { return c.createRef("refs/heads/"+name, sha) }
+
+// BranchExists asks the API whether the branch exists.
+func (c *Client) BranchExists(name string) (bool, error) {
+	if !validRef(name) {
+		return false, fmt.Errorf("%q is not a branch name gh flow can look up", name)
+	}
+	var out struct{}
+	err := c.rest.Get("repos/"+c.repo+"/git/ref/heads/"+name, &out)
+	switch {
+	case err == nil:
+		return true, nil
+	case isNotFound(err):
+		return false, nil
+	}
+	return false, fmt.Errorf("looking for branch %q: %w", name, err)
+}
+
+// ReleaseExists asks the API whether a GitHub Release exists for the tag.
+func (c *Client) ReleaseExists(tag string) (bool, error) {
+	if !validRef(tag) {
+		return false, fmt.Errorf("%q is not a tag name gh flow can look up", tag)
+	}
+	var out struct{}
+	err := c.rest.Get("repos/"+c.repo+"/releases/tags/"+tag, &out)
+	switch {
+	case err == nil:
+		return true, nil
+	case isNotFound(err):
+		return false, nil
+	}
+	return false, fmt.Errorf("looking for the release of %q: %w", tag, err)
+}
+
+// CreateRelease publishes a GitHub Release for an existing tag.
+func (c *Client) CreateRelease(tag, name, notes string) error {
+	if !validRef(tag) || strings.TrimSpace(name) == "" {
+		return fmt.Errorf("cannot create a release for %q", tag)
+	}
+	body, err := json.Marshal(map[string]any{"tag_name": tag, "name": name, "body": notes, "draft": false})
+	if err != nil {
+		return err
+	}
+	var out struct{}
+	if err := c.rest.Post("repos/"+c.repo+"/releases", bytes.NewReader(body), &out); err != nil {
+		return fmt.Errorf("creating the release of %q: %w", tag, err)
+	}
+	return nil
+}
+
+// NewPullRequest is what CreatePullRequest sends. PRs are drafts unless Ready is set.
+type NewPullRequest struct {
+	Title, Body, Head, Base string
+	Ready                   bool // open it ready for review instead of as a draft
+}
 
 // CreatePullRequest opens a draft PR. It fails closed: an answer without a PR
 // number is an error, never a success.
@@ -207,7 +347,7 @@ func (c *Client) CreatePullRequest(n NewPullRequest) (PullRequest, error) {
 	if strings.TrimSpace(n.Title) == "" || !validRef(n.Head) || !validRef(n.Base) {
 		return PullRequest{}, errors.New("cannot open a pull request with an empty title or a branch name gh flow cannot send")
 	}
-	body, err := json.Marshal(map[string]any{"title": n.Title, "body": n.Body, "head": n.Head, "base": n.Base, "draft": true})
+	body, err := json.Marshal(map[string]any{"title": n.Title, "body": n.Body, "head": n.Head, "base": n.Base, "draft": !n.Ready})
 	if err != nil {
 		return PullRequest{}, err
 	}

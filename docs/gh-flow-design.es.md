@@ -209,6 +209,14 @@ ejecuta automáticamente. También se puede correr a mano, por ejemplo si la PR 
 Es idempotente: si el tag ya existe sobre ese mismo commit, salta ese paso y sigue con los siguientes; si existe
 sobre otro commit, se detiene con error. Después de esto, el deploy parte del tag y no forma parte de `gh flow`.
 
+**Estado de la implementación de `tag` (2026-12-06, verificado en `github.com`):**
+- **Hecho:** los pasos 1 a 6, idempotentes, para `release/*` y `hotfix/*`. El tag va sobre `merge_commit_sha`: con merge commit coincide con la punta de `main` (2 padres); con squash es el commit de squash (1 padre, la rama no es alcanzable). Sin `--pr` busca la PR **mergeada** de la rama actual.
+- **Reglas que lo detienen sin crear nada:** la PR no está mergeada, se mergeó a otra rama que no es la principal, no es `release/*` ni `hotfix/*`, falla alguna regla de `check` (incluida `stale-version`), o el tag ya existe sobre **otro** commit (`gh flow` nunca mueve un tag).
+- **Repetirlo:** un tag que ya está sobre ese commit se conserva; el resto de pasos se crean solo si faltan. Un hotfix que se repite encuentra su propio tag en vez de incrementar otra vez.
+- **Hotfix:** solo con cero o un servicio en `.gh-flow`. Con varios servicios falla, porque a qué servicio pertenece un hotfix sigue siendo una decisión abierta (§10).
+- **PR de sincronización:** `automated/sync-<servicio>-<versión>` se crea en el commit de merge y la PR se abre lista para revisión, hacia `develop`.
+- **Pendiente:** las notas de la Release salen del `CHANGELOG` (T4b); hoy son `Release <tag>`. `finish` todavía no existe, así que nada llama a `tag` automáticamente. Si la PR de sincronización ya se mergeó, repetir `tag` intenta volver a abrirla.
+
 ### `gh flow abort [--yes]`
 
 Cierra la PR, borra la rama remota y la local, y vuelve a la rama base. Pide confirmación salvo que se pase

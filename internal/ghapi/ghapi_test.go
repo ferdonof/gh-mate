@@ -315,3 +315,129 @@ func TestAddLabels(t *testing.T) {
 		t.Errorf("nothing hostile may be sent: %v", f.posts)
 	}
 }
+
+const sha40 = "0123456789abcdef0123456789abcdef01234567"
+
+func TestPullRequestCarriesTheMergeCommitOnlyWhenItIsAHash(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"number":8,"state":"closed","merged":true,"merge_commit_sha":"` + sha40 + `","title":"t","head":{"ref":"a"},"base":{"ref":"b"}}`: sha40,
+		`{"number":8,"state":"closed","merged":true,"merge_commit_sha":"--upload-pack=x","head":{"ref":"a"},"base":{"ref":"b"}}`:           "",
+		`{"number":8,"state":"open","merge_commit_sha":null,"head":{"ref":"a"},"base":{"ref":"b"}}`:                                        "",
+	} {
+		c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/8": body})
+		pr, err := c.PullRequest(8)
+		if err != nil || pr.MergeSHA != want {
+			t.Errorf("%s: got %q, %v", body, pr.MergeSHA, err)
+		}
+	}
+}
+
+func TestMergedPullRequestForBranch(t *testing.T) {
+	list := `repos/acme/gh-flow/pulls?head=acme%3Arelease%2Fx-1.0.0&per_page=100&state=all`
+	one := func(n int, merged bool) string {
+		return fmt.Sprintf(`{"number":%d,"state":"closed","merged_at":%s,"head":{"ref":"release/x-1.0.0"},"base":{"ref":"main"}}`, n, map[bool]string{true: `"2026-01-01T00:00:00Z"`, false: "null"}[merged])
+	}
+	c, _ := newClient(t, map[string]string{list: "[" + one(5, false) + "," + one(4, true) + "]"})
+	pr, err := c.MergedPullRequestForBranch("release/x-1.0.0")
+	if err != nil || pr.Number != 4 {
+		t.Fatalf("a closed PR that was never merged must be skipped: %+v %v", pr, err)
+	}
+	c, _ = newClient(t, map[string]string{list: "[" + one(5, false) + "]"})
+	if _, err := c.MergedPullRequestForBranch("release/x-1.0.0"); !errors.Is(err, ErrNoPullRequest) {
+		t.Errorf("err = %v", err)
+	}
+	c, _ = newClient(t, map[string]string{list: "[" + one(6, true) + "," + one(4, true) + "]"})
+	if _, err := c.MergedPullRequestForBranch("release/x-1.0.0"); err == nil {
+		t.Error("two merged PRs for one branch is ambiguous: refuse")
+	}
+}
+
+func TestTagRefsCarryTheCommit(t *testing.T) {
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/git/matching-refs/tags/svc/": `[{"ref":"refs/tags/svc/1.0.0","object":{"sha":"` + sha40 + `","type":"commit"}},{"ref":"refs/tags/svc/1.1.0","object":{"sha":"zz","type":"commit"}}]`})
+	refs, err := c.TagRefs("svc/")
+	if err != nil || len(refs) != 2 || refs[0].Name != "svc/1.0.0" || refs[0].SHA != sha40 || refs[1].SHA != "" {
+		t.Errorf("%+v %v (a malformed sha must come back empty, never trusted)", refs, err)
+	}
+}
+
+func TestCreateTag(t *testing.T) {
+	c, f := newClient(t, nil)
+	f.postFn = func(string) (string, error) { return `{}`, nil }
+	if err := c.CreateTag("svc/1.2.0", sha40); err != nil {
+		t.Fatal(err)
+	}
+	want := `repos/acme/gh-flow/git/refs {"ref":"refs/tags/svc/1.2.0","sha":"` + sha40 + `"}`
+	if len(f.posts) != 1 || f.posts[0] != want {
+		t.Errorf("posts = %v", f.posts)
+	}
+	f.posts = nil
+	for _, bad := range [][2]string{{"--x", sha40}, {"a..b", sha40}, {"ok/1.0.0", "main"}, {"ok/1.0.0", ""}, {"ok/1.0.0", sha40 + "0"}} {
+		if err := c.CreateTag(bad[0], bad[1]); err == nil {
+			t.Errorf("%v: expected an error", bad)
+		}
+	}
+	if len(f.posts) != 0 {
+		t.Errorf("nothing hostile may be sent: %v", f.posts)
+	}
+}
+
+func TestReleaseExistsAndCreate(t *testing.T) {
+	c, f := newClient(t, map[string]string{
+		"repos/acme/gh-flow/releases/tags/svc/1.0.0": `{"id":1}`,
+		"repos/acme/gh-flow/releases/tags/svc/1.1.0": "HTTP 404",
+		"repos/acme/gh-flow/releases/tags/svc/1.2.0": "HTTP 500",
+	})
+	if ok, err := c.ReleaseExists("svc/1.0.0"); err != nil || !ok {
+		t.Errorf("exists = %v %v", ok, err)
+	}
+	if ok, err := c.ReleaseExists("svc/1.1.0"); err != nil || ok {
+		t.Errorf("a 404 means no release: %v %v", ok, err)
+	}
+	if _, err := c.ReleaseExists("svc/1.2.0"); err == nil {
+		t.Error("a server error must not look like 'no release'")
+	}
+	f.postFn = func(string) (string, error) { return `{"id":2}`, nil }
+	if err := c.CreateRelease("svc/1.1.0", "svc 1.1.0", "notes \"q\""); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.posts) != 1 || !strings.Contains(f.posts[0], `"tag_name":"svc/1.1.0"`) || !strings.Contains(f.posts[0], `"draft":false`) {
+		t.Errorf("posts = %v", f.posts)
+	}
+	if err := c.CreateRelease("--x", "n", "b"); err == nil {
+		t.Error("hostile tag")
+	}
+}
+
+func TestBranchExistsAndCreateBranch(t *testing.T) {
+	c, f := newClient(t, map[string]string{
+		"repos/acme/gh-flow/git/ref/heads/automated/sync-a": `{"ref":"refs/heads/automated/sync-a"}`,
+		"repos/acme/gh-flow/git/ref/heads/automated/sync-b": "HTTP 404",
+	})
+	if ok, err := c.BranchExists("automated/sync-a"); err != nil || !ok {
+		t.Errorf("%v %v", ok, err)
+	}
+	if ok, err := c.BranchExists("automated/sync-b"); err != nil || ok {
+		t.Errorf("%v %v", ok, err)
+	}
+	f.postFn = func(string) (string, error) { return `{}`, nil }
+	if err := c.CreateBranch("automated/sync-b", sha40); err != nil {
+		t.Fatal(err)
+	}
+	if f.posts[0] != `repos/acme/gh-flow/git/refs {"ref":"refs/heads/automated/sync-b","sha":"`+sha40+`"}` {
+		t.Errorf("posts = %v", f.posts)
+	}
+	if err := c.CreateBranch("a b", sha40); err == nil {
+		t.Error("hostile branch")
+	}
+}
+
+func TestCreatePullRequestCanBeReadyForReview(t *testing.T) {
+	c, f := newClient(t, nil)
+	f.postFn = func(string) (string, error) { return `{"number":3,"head":{"ref":"a"},"base":{"ref":"b"}}`, nil }
+	if _, err := c.CreatePullRequest(NewPullRequest{Title: "t", Head: "a", Base: "b", Ready: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.posts[0], `"draft":false`) {
+		t.Errorf("posts = %v", f.posts)
+	}
+}

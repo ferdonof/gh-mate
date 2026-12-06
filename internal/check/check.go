@@ -104,7 +104,7 @@ func listOrNone(found []string) string {
 // checkRelease validates release/<service>-<version> and that the version is
 // still the next one after the latest tag.
 func checkRelease(p model.Parsed, in Input, bump string, labelOK bool) ([]Violation, error) {
-	service, announced, ok := splitRelease(p.Name, in.Config.Services)
+	service, announced, ok := SplitRelease(p.Name, in.Config.Services)
 	if !ok {
 		shape := "release/<service>-<MAJOR.MINOR.PATCH> with a service listed in .gh-flow"
 		if len(in.Config.Services) == 0 {
@@ -142,11 +142,11 @@ func checkRelease(p model.Parsed, in Input, bump string, labelOK bool) ([]Violat
 	return nil, nil
 }
 
-// splitRelease reads the name of a release branch. With services configured it
+// SplitRelease reads the name of a release branch. With services configured it
 // is <service>-<version> (the service in lowercase, as the model requires); the
 // returned service keeps the name written in .gh-flow. Without services it is
 // just <version>.
-func splitRelease(name string, services []string) (service string, v version.Version, ok bool) {
+func SplitRelease(name string, services []string) (service string, v version.Version, ok bool) {
 	if len(services) == 0 {
 		v, err := version.Parse(name)
 		return "", v, err == nil

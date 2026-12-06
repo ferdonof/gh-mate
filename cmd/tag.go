@@ -1,0 +1,157 @@
+package cmd
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"gh-flow/internal/account"
+	"gh-flow/internal/config"
+	"gh-flow/internal/ghapi"
+	"gh-flow/internal/model"
+	"gh-flow/internal/release"
+)
+
+func newTag(d Deps) *cobra.Command {
+	var number int
+	c := &cobra.Command{
+		Use:   "tag [--pr <number>]",
+		Short: "Tag a merged release or hotfix, publish its GitHub Release and open the sync PR",
+		Long: "Tags the merge commit of a release/* or hotfix/* PR that is already merged into the main branch, " +
+			"publishes the GitHub Release for the tag and opens the automated/sync-* PR from the main branch to develop.\n\n" +
+			"The tag goes on the merge commit, never on the PR branch: after a squash the branch commits are not in the history of main. " +
+			"If the version of the branch is no longer the next one, it stops and creates nothing. " +
+			"It is safe to repeat: a tag already on that commit is kept, and each later step is created only if it is missing; " +
+			"a tag on any other commit stops it, because gh flow never moves a tag.\n\n" +
+			"Without --pr it uses the merged PR of the current branch.",
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			b, ok := account.FromContext(c.Context())
+			rest, okRest := restFrom(c.Context())
+			if !ok || !okRest {
+				return errors.New("internal error: the verified connection is missing")
+			}
+			client, err := ghapi.New(rest, b.Repo)
+			if err != nil {
+				return err
+			}
+
+			var pr ghapi.PullRequest
+			if c.Flags().Changed("pr") {
+				pr, err = client.PullRequest(number)
+			} else {
+				var branch string
+				if branch, err = currentBranch(d.Dir); err != nil {
+					return err
+				}
+				pr, err = client.MergedPullRequestForBranch(branch)
+				if errors.Is(err, ghapi.ErrNoPullRequest) {
+					return fmt.Errorf("no merged pull request for %q; pass --pr <number>", branch)
+				}
+			}
+			if err != nil {
+				return err
+			}
+
+			// The parameters come from the branch the PR was merged into.
+			data, _, err := client.File(".gh-flow", pr.Base)
+			if err != nil {
+				return err
+			}
+			cfg, err := config.Parse(data)
+			if err != nil {
+				return err
+			}
+
+			res, err := release.Decide(release.Input{
+				PR:     release.PR{Head: pr.Head, Base: pr.Base, Merged: pr.Merged, MergeSHA: pr.MergeSHA, Labels: pr.Labels},
+				Config: cfg,
+				Tags: func(prefix string) ([]release.Tag, error) {
+					refs, err := client.TagRefs(prefix)
+					if err != nil {
+						return nil, err
+					}
+					tags := make([]release.Tag, len(refs))
+					for i, r := range refs {
+						tags[i] = release.Tag{Name: r.Name, SHA: r.SHA}
+					}
+					return tags, nil
+				},
+			})
+			if err != nil {
+				return err
+			}
+
+			out := c.OutOrStdout()
+			again := func(err error) error {
+				return fmt.Errorf("%w (what was created stays; run gh flow tag again to finish)", err)
+			}
+
+			if res.AlreadyTagged {
+				fmt.Fprintf(out, "Tag %s already exists on the merge commit\n", res.Tag)
+			} else {
+				if err := client.CreateTag(res.Tag, res.Commit); err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "Tag %s created on %s\n", res.Tag, res.Commit[:12])
+			}
+
+			exists, err := client.ReleaseExists(res.Tag)
+			if err != nil {
+				return again(err)
+			}
+			if exists {
+				fmt.Fprintf(out, "GitHub Release %s already exists\n", res.Tag)
+			} else {
+				if err := client.CreateRelease(res.Tag, releaseName(res), "Release "+res.Tag); err != nil {
+					return again(err)
+				}
+				fmt.Fprintf(out, "GitHub Release %s created\n", res.Tag)
+			}
+
+			syncPR, err := ensureSyncPR(client, res, cfg.Main)
+			if err != nil {
+				return again(err)
+			}
+			fmt.Fprintf(out, "Sync PR #%d (%s -> %s): %s\n", syncPR.Number, cfg.Main, model.Develop, Sanitize(syncPR.URL))
+			return nil
+		},
+	}
+	c.Flags().IntVar(&number, "pr", 0, "number of the merged pull request (default: the merged PR of the current branch)")
+	return c
+}
+
+func releaseName(r release.Result) string {
+	if r.Service == "" {
+		return r.Version.String()
+	}
+	return fmt.Sprintf("%s %s", r.Service, r.Version)
+}
+
+// ensureSyncPR makes sure the sync branch and its PR to develop exist.
+func ensureSyncPR(client *ghapi.Client, r release.Result, main string) (ghapi.PullRequest, error) {
+	exists, err := client.BranchExists(r.SyncBranch)
+	if err != nil {
+		return ghapi.PullRequest{}, err
+	}
+	if !exists {
+		if err := client.CreateBranch(r.SyncBranch, r.Commit); err != nil {
+			return ghapi.PullRequest{}, err
+		}
+	}
+	pr, err := client.PullRequestForBranch(r.SyncBranch)
+	switch {
+	case err == nil:
+		return pr, nil
+	case !errors.Is(err, ghapi.ErrNoPullRequest):
+		return ghapi.PullRequest{}, err
+	}
+	return client.CreatePullRequest(ghapi.NewPullRequest{
+		Title: fmt.Sprintf("chore: sync %s into %s after %s", main, model.Develop, r.Tag),
+		Body:  fmt.Sprintf("Brings the release commit of %s back into %s.\n\nCreated with gh flow tag.", r.Tag, model.Develop),
+		Head:  r.SyncBranch,
+		Base:  model.Develop,
+		Ready: true,
+	})
+}

@@ -1,0 +1,213 @@
+package cmd
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+const (
+	mergeSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	oldSHA   = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+func mergedPR(head string, labels ...string) string {
+	var ls []string
+	for _, l := range labels {
+		ls = append(ls, fmt.Sprintf(`{"name":%q}`, l))
+	}
+	return fmt.Sprintf(`{"number":7,"state":"closed","merged":true,"merged_at":"2026-12-06T10:00:00Z","merge_commit_sha":%q,"head":{"ref":%q},"base":{"ref":"main"},"labels":[%s]}`,
+		mergeSHA, head, strings.Join(ls, ","))
+}
+
+func tagRefs(pairs ...string) string {
+	var items []string
+	for i := 0; i < len(pairs); i += 2 {
+		items = append(items, fmt.Sprintf(`{"ref":"refs/tags/%s","object":{"sha":%q,"type":"commit"}}`, pairs[i], pairs[i+1]))
+	}
+	return "[" + strings.Join(items, ",") + "]"
+}
+
+const (
+	tagsBilling  = "repos/acme/gh-flow/git/matching-refs/tags/billing/"
+	refsPost     = "repos/acme/gh-flow/git/refs"
+	releasesPost = "repos/acme/gh-flow/releases"
+	pullsPost    = "repos/acme/gh-flow/pulls"
+)
+
+// tagEnv serves a merged release PR for a repo whose .gh-flow lists billing.
+func tagEnv(t *testing.T, head string, labels ...string) *startEnv {
+	e := newStartEnv(t)
+	e.pages[prPath] = mergedPR(head, labels...)
+	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
+	e.postPages[refsPost] = `{}`
+	e.postPages[releasesPost] = `{"id":1}`
+	e.postPages[pullsPost] = prJSON(12, "automated/sync-billing-1.5.0", "develop")
+	return e
+}
+
+func (e *startEnv) serveTagSteps(releaseExists, branchExists bool, syncPRs string) {
+	rel := "repos/acme/gh-flow/releases/tags/billing/1.5.0"
+	br := "repos/acme/gh-flow/git/ref/heads/automated/sync-billing-1.5.0"
+	e.pages[rel], e.pages[br] = "HTTP 404", "HTTP 404"
+	if releaseExists {
+		e.pages[rel] = `{"id":1}`
+	}
+	if branchExists {
+		e.pages[br] = `{}`
+	}
+	q := url.Values{"head": {"acme:automated/sync-billing-1.5.0"}, "state": {"open"}, "per_page": {"100"}}
+	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = syncPRs
+}
+
+func TestTagCreatesTheTagTheReleaseAndTheSyncPR(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
+	e.serveTagSteps(false, false, "[]")
+	if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 4 {
+		t.Fatalf("posts = %v", e.posts)
+	}
+	if e.posts[0] != refsPost+` {"ref":"refs/tags/billing/1.5.0","sha":"`+mergeSHA+`"}` {
+		t.Errorf("the tag goes on the merge commit: %s", e.posts[0])
+	}
+	if !strings.HasPrefix(e.posts[1], releasesPost+" ") || !strings.Contains(e.posts[1], `"tag_name":"billing/1.5.0"`) {
+		t.Errorf("release: %s", e.posts[1])
+	}
+	if e.posts[2] != refsPost+` {"ref":"refs/heads/automated/sync-billing-1.5.0","sha":"`+mergeSHA+`"}` {
+		t.Errorf("sync branch: %s", e.posts[2])
+	}
+	if !strings.Contains(e.posts[3], `"base":"develop"`) || !strings.Contains(e.posts[3], `"head":"automated/sync-billing-1.5.0"`) || !strings.Contains(e.posts[3], `"draft":false`) {
+		t.Errorf("sync PR: %s", e.posts[3])
+	}
+	if out := e.out.String(); !strings.Contains(out, "billing/1.5.0") || !strings.Contains(out, "pull/12") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestTagTwiceCreatesNothingTheSecondTime(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA, "billing/1.5.0", mergeSHA)
+	e.serveTagSteps(true, true, "["+prJSON(12, "automated/sync-billing-1.5.0", "develop")+"]")
+	if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("a rerun must not write anything: %v", e.posts)
+	}
+}
+
+func TestTagResumesAfterAFailureInTheMiddle(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
+	e.serveTagSteps(false, false, "[]")
+	e.postPages[releasesPost] = "HTTP 500"
+	err := e.run(false, "", "tag", "--pr", "7")
+	if err == nil || !strings.Contains(err.Error(), "run gh flow tag again") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(e.posts) != 2 { // the tag was created, the release failed, nothing after
+		t.Errorf("posts = %v", e.posts)
+	}
+	// The tag now exists on the merge commit: the rerun only does the rest.
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA, "billing/1.5.0", mergeSHA)
+	e.postPages[releasesPost] = `{"id":1}`
+	e.posts = nil
+	if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range e.posts {
+		if strings.Contains(p, "refs/tags/") {
+			t.Errorf("the tag must not be created twice: %v", e.posts)
+		}
+	}
+	if len(e.posts) != 3 {
+		t.Errorf("posts = %v", e.posts)
+	}
+}
+
+func TestTagStopsOnAStaleVersionWithoutWritingAnything(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.5.0", oldSHA)
+	if err := e.run(false, "", "tag", "--pr", "7"); err == nil || !strings.Contains(err.Error(), "another commit") {
+		t.Errorf("err = %v", err)
+	}
+	e.pages[tagsBilling] = tagRefs("billing/1.6.0", oldSHA)
+	if err := e.run(false, "", "tag", "--pr", "7"); err == nil || !strings.Contains(err.Error(), "stale-version") {
+		t.Errorf("err = %v", err)
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("posts = %v", e.posts)
+	}
+}
+
+func TestTagRefusesAPRThatIsNotMerged(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[prPath] = `{"number":7,"state":"open","merged":false,"head":{"ref":"release/billing-1.5.0"},"base":{"ref":"main"},"labels":[]}`
+	if err := e.run(false, "", "tag", "--pr", "7"); err == nil || !strings.Contains(err.Error(), "not merged") {
+		t.Errorf("err = %v", err)
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("posts = %v", e.posts)
+	}
+}
+
+func TestTagFindsTheMergedPROfTheCurrentBranch(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.checkoutNew(t, "release/billing-1.5.0")
+	q := url.Values{"head": {"acme:release/billing-1.5.0"}, "state": {"all"}, "per_page": {"100"}}
+	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = "[" + mergedPR("release/billing-1.5.0", "release-type/minor") + "]"
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
+	e.serveTagSteps(false, false, "[]")
+	if err := e.run(false, "", "tag"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 4 {
+		t.Errorf("posts = %v", e.posts)
+	}
+}
+
+func (e *startEnv) checkoutNew(t *testing.T, branch string) {
+	t.Helper()
+	gitIn(t, e.dir, "switch", "-q", "-c", branch)
+}
+
+func TestTagHotfix(t *testing.T) {
+	e := newStartEnv(t)
+	e.pages[prPath] = mergedPR("hotfix/ops-9-crash", "release-type/patch")
+	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
+	e.pages[tagsBilling] = tagRefs("billing/1.5.0", oldSHA)
+	e.pages["repos/acme/gh-flow/releases/tags/billing/1.5.1"] = "HTTP 404"
+	e.pages["repos/acme/gh-flow/git/ref/heads/automated/sync-billing-1.5.1"] = "HTTP 404"
+	q := url.Values{"head": {"acme:automated/sync-billing-1.5.1"}, "state": {"open"}, "per_page": {"100"}}
+	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = "[]"
+	e.postPages[refsPost], e.postPages[releasesPost] = `{}`, `{"id":1}`
+	e.postPages[pullsPost] = prJSON(13, "automated/sync-billing-1.5.1", "develop")
+	if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.posts[0], `"refs/tags/billing/1.5.1"`) {
+		t.Errorf("posts = %v", e.posts)
+	}
+}
+
+func TestTagRefusesToRunUnregistered(t *testing.T) {
+	e := newStartEnv(t)
+	gitIn(t, e.dir, "config", "--local", "--unset-all", "gh-flow.login")
+	if err := e.run(false, "", "tag", "--pr", "7"); err == nil || !strings.Contains(err.Error(), "gh flow init") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestTagWithoutAMergedPRExplainsWhatToDo(t *testing.T) {
+	e := newStartEnv(t)
+	q := url.Values{"head": {"acme:develop"}, "state": {"all"}, "per_page": {"100"}}
+	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = "[]"
+	err := e.run(false, "", "tag")
+	if err == nil || strings.Contains(err.Error(), "open pull request") || !strings.Contains(err.Error(), "--pr") {
+		t.Errorf("err = %v", err)
+	}
+}
