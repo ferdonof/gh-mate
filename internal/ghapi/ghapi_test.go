@@ -20,6 +20,24 @@ type fake struct {
 	calls  []string
 	posts  []string // "path body" of every write
 	postFn func(path string) (string, error)
+	puts   []string // "path body" of every PUT
+	putErr error
+	dels   []string // path of every DELETE
+	delErr error
+}
+
+func (f *fake) Put(path string, body io.Reader, resp interface{}) error {
+	data, _ := io.ReadAll(body)
+	f.puts = append(f.puts, path+" "+string(data))
+	if f.putErr != nil {
+		return f.putErr
+	}
+	return json.Unmarshal([]byte(`{}`), resp)
+}
+
+func (f *fake) Delete(path string, resp interface{}) error {
+	f.dels = append(f.dels, path)
+	return f.delErr
 }
 
 func (f *fake) Post(path string, body io.Reader, resp interface{}) error {
@@ -472,5 +490,126 @@ func TestFileLimitIsRaisedOnlyWhereAskedFor(t *testing.T) {
 	data, found, err := c.FileUpTo("CHANGELOG.md", "main", MaxChangelogSize)
 	if err != nil || !found || len(data) != len(big) {
 		t.Errorf("%d %v %v", len(data), found, err)
+	}
+}
+
+const head40 = "cccccccccccccccccccccccccccccccccccccccc"
+
+func TestPullRequestReadsDraftHeadSHAAndHeadRepo(t *testing.T) {
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/5": `{"number":5,"state":"open","draft":true,"head":{"ref":"feature/x","sha":"` + head40 + `","repo":{"full_name":"acme/gh-flow"}},"base":{"ref":"develop"}}`})
+	pr, err := c.PullRequest(5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pr.Draft || pr.HeadSHA != head40 || pr.HeadRepo != "acme/gh-flow" {
+		t.Errorf("pr = %+v", pr)
+	}
+	c, _ = newClient(t, map[string]string{"repos/acme/gh-flow/pulls/5": `{"number":5,"head":{"ref":"x","sha":"--upload-pack=x"},"base":{"ref":"develop"}}`})
+	if pr, _ := c.PullRequest(5); pr.HeadSHA != "" {
+		t.Errorf("a head that is not a full hash must be dropped, got %q", pr.HeadSHA)
+	}
+}
+
+func TestMergePinsTheHeadAndTheMethod(t *testing.T) {
+	c, f := newClient(t, nil)
+	if err := c.Merge(7, "squash", head40); err != nil {
+		t.Fatal(err)
+	}
+	want := `repos/acme/gh-flow/pulls/7/merge {"merge_method":"squash","sha":"` + head40 + `"}`
+	if len(f.puts) != 1 || f.puts[0] != want {
+		t.Errorf("puts = %v, want %s", f.puts, want)
+	}
+	for _, bad := range []struct {
+		n      int
+		method string
+		sha    string
+	}{{0, "squash", head40}, {7, "force", head40}, {7, "", head40}, {7, "squash", ""}, {7, "squash", "abc"}} {
+		if err := c.Merge(bad.n, bad.method, bad.sha); err == nil {
+			t.Errorf("Merge(%+v) must fail", bad)
+		}
+	}
+	if len(f.puts) != 1 {
+		t.Errorf("a refused merge must not reach the API: %v", f.puts)
+	}
+	f.putErr = errors.New("HTTP 409")
+	if err := c.Merge(7, "merge", head40); err == nil || !strings.Contains(err.Error(), "409") {
+		t.Errorf("the API refusal must be returned: %v", err)
+	}
+}
+
+func TestDeleteBranch(t *testing.T) {
+	c, f := newClient(t, nil)
+	if err := c.DeleteBranch("feature/proj-1-x"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.dels) != 1 || f.dels[0] != "repos/acme/gh-flow/git/refs/heads/feature/proj-1-x" {
+		t.Errorf("dels = %v", f.dels)
+	}
+	for _, bad := range []string{"", "-x", "a..b", "a b", "x?y", "x#y"} {
+		if err := c.DeleteBranch(bad); err == nil {
+			t.Errorf("DeleteBranch(%q) must fail", bad)
+		}
+	}
+	if len(f.dels) != 1 {
+		t.Errorf("a refused name must not reach the API: %v", f.dels)
+	}
+}
+
+func TestChecksJoinCheckRunsAndStatuses(t *testing.T) {
+	c, _ := newClient(t, map[string]string{
+		"repos/acme/gh-flow/commits/" + head40 + "/check-runs?per_page=100": `{"total_count":2,"check_runs":[{"name":"build","status":"completed","conclusion":"success"},{"name":"test","status":"in_progress","conclusion":null}]}`,
+		"repos/acme/gh-flow/commits/" + head40 + "/status?per_page=100":     `{"total_count":3,"statuses":[{"context":"ci/a","state":"success"},{"context":"ci/b","state":"pending"},{"context":"ci/c","state":"error"}]}`,
+	})
+	got, err := c.Checks(head40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"build": "done:success", "test": "open:", "ci/a": "done:success", "ci/b": "open:", "ci/c": "done:failure"}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for _, ch := range got {
+		state := "open:"
+		if ch.Done {
+			state = "done:" + ch.Conclusion
+		}
+		if want[ch.Name] != state {
+			t.Errorf("%s = %s, want %s", ch.Name, state, want[ch.Name])
+		}
+	}
+}
+
+func TestChecksFailClosedWhenTheListIsTruncatedOrTheHashIsBad(t *testing.T) {
+	c, _ := newClient(t, map[string]string{
+		"repos/acme/gh-flow/commits/" + head40 + "/check-runs?per_page=100": `{"total_count":150,"check_runs":[{"name":"a","status":"completed","conclusion":"success"}]}`,
+		"repos/acme/gh-flow/commits/" + head40 + "/status?per_page=100":     `{"total_count":0,"statuses":[]}`,
+	})
+	if _, err := c.Checks(head40); err == nil {
+		t.Error("a partial list of checks must be an error, never a pass")
+	}
+	if _, err := c.Checks("--x"); err == nil {
+		t.Error("a bad hash")
+	}
+}
+
+func TestReviews(t *testing.T) {
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/7/reviews?per_page=100": `[{"user":{"login":"ann"},"state":"APPROVED"},{"user":null,"state":"COMMENTED"}]`})
+	got, err := c.Reviews(7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].User != "ann" || got[0].State != "APPROVED" || got[1].User != "" {
+		t.Errorf("got %+v", got)
+	}
+	full := "["
+	for i := 0; i < 100; i++ {
+		if i > 0 {
+			full += ","
+		}
+		full += `{"user":{"login":"u"},"state":"COMMENTED"}`
+	}
+	c, _ = newClient(t, map[string]string{"repos/acme/gh-flow/pulls/7/reviews?per_page=100": full + "]"})
+	if _, err := c.Reviews(7); err == nil {
+		t.Error("a full page may hide reviews: it must be an error")
 	}
 }

@@ -305,3 +305,68 @@ func TestDiscardRemovesANewFileAndRestoresATrackedOne(t *testing.T) {
 		}
 	}
 }
+
+func TestFastForwardBringsTheTargetUpAndRefusesADivergence(t *testing.T) {
+	clone, bare := newRepos(t)
+	r := Repo{Dir: clone}
+	other := filepath.Join(t.TempDir(), "other")
+	git(t, filepath.Dir(bare), "clone", "-q", bare, other)
+	git(t, other, "config", "user.name", "t")
+	git(t, other, "config", "user.email", "t@example.com")
+	git(t, other, "commit", "-q", "--allow-empty", "-m", "merged elsewhere")
+	git(t, other, "push", "-q", "origin", "develop")
+	want := git(t, other, "rev-parse", "HEAD")
+	if err := r.FastForward("develop"); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, clone, "rev-parse", "HEAD"); got != want {
+		t.Errorf("HEAD = %s, want %s", got, want)
+	}
+	// A local commit that origin does not have must never be rewritten.
+	git(t, clone, "commit", "-q", "--allow-empty", "-m", "local only")
+	git(t, other, "commit", "-q", "--allow-empty", "-m", "remote only")
+	git(t, other, "push", "-q", "origin", "develop")
+	before := git(t, clone, "rev-parse", "HEAD")
+	if err := r.FastForward("develop"); err == nil {
+		t.Error("a diverged branch must not be fast-forwarded")
+	}
+	if got := git(t, clone, "rev-parse", "HEAD"); got != before {
+		t.Error("a refused fast-forward must leave the branch alone")
+	}
+	if err := r.FastForward("--x"); err == nil {
+		t.Error("a bad branch name")
+	}
+}
+
+func TestDeleteLocalOnlyWhenTheTipIsTheMergedHead(t *testing.T) {
+	clone, _ := newRepos(t)
+	r := Repo{Dir: clone}
+	git(t, clone, "switch", "-q", "-c", "feature/proj-1-x")
+	git(t, clone, "commit", "-q", "--allow-empty", "-m", "work")
+	tip := git(t, clone, "rev-parse", "HEAD")
+	git(t, clone, "switch", "-q", "develop")
+	git(t, clone, "branch", "feature/proj-2-y", tip)
+
+	if err := r.DeleteLocal("feature/proj-1-x", oldHash); err == nil {
+		t.Error("a branch that moved after the merged head holds unpublished work: it must stay")
+	}
+	if ok, _ := r.LocalExists("feature/proj-1-x"); !ok {
+		t.Error("the branch must still exist")
+	}
+	if err := r.DeleteLocal("feature/proj-1-x", tip); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := r.LocalExists("feature/proj-1-x"); ok {
+		t.Error("the branch must be gone")
+	}
+	if err := r.DeleteLocal("feature/proj-3-none", tip); err != nil {
+		t.Errorf("a branch that is already gone is done: %v", err)
+	}
+	for _, bad := range [][2]string{{"--x", tip}, {"feature/a", ""}, {"feature/a", "abc"}} {
+		if err := r.DeleteLocal(bad[0], bad[1]); err == nil {
+			t.Errorf("DeleteLocal(%v) must fail", bad)
+		}
+	}
+}
+
+const oldHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

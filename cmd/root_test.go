@@ -30,6 +30,11 @@ type env struct {
 
 	postPages map[string]string // canned answers to writes by exact path
 	posts     []string          // "path body" of every write
+	putPages  map[string]string // canned answers to PUTs by exact path ("" is success)
+	puts      []string          // "path body" of every PUT
+	onPut     func(path string) // what the server does when it accepts a PUT
+	dels      []string          // path of every DELETE
+	delPages  map[string]string // canned answers to DELETEs; a missing path succeeds
 	origin    func(dir string) (account.Remote, error)
 	now       func() time.Time
 }
@@ -48,6 +53,37 @@ func (e *env) Post(path string, body io.Reader, resp interface{}) error {
 		return &api.HTTPError{StatusCode: code, Message: "stub"}
 	}
 	return json.Unmarshal([]byte(out), resp)
+}
+
+// Put records the write; a merge needs a canned answer, and onPut plays the
+// server's side effect (merging in the bare repository).
+func (e *env) Put(path string, body io.Reader, resp interface{}) error {
+	data, _ := io.ReadAll(body)
+	e.puts = append(e.puts, path+" "+string(data))
+	out, ok := e.putPages[path]
+	if !ok {
+		return errors.New("unexpected API PUT: " + path)
+	}
+	if strings.HasPrefix(out, "HTTP ") {
+		var code int
+		_, _ = fmt.Sscanf(out, "HTTP %d", &code)
+		return &api.HTTPError{StatusCode: code, Message: "stub"}
+	}
+	if e.onPut != nil {
+		e.onPut(path)
+	}
+	return nil
+}
+
+// Delete records the call.
+func (e *env) Delete(path string, _ interface{}) error {
+	e.dels = append(e.dels, path)
+	if out, ok := e.delPages[path]; ok && strings.HasPrefix(out, "HTTP ") {
+		var code int
+		_, _ = fmt.Sscanf(out, "HTTP %d", &code)
+		return &api.HTTPError{StatusCode: code, Message: "stub"}
+	}
+	return nil
 }
 
 // Get serves the canned pages; an unexpected path fails the test.

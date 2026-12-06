@@ -1,0 +1,330 @@
+package cmd
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const (
+	mergePath  = "repos/acme/gh-flow/pulls/7/merge"
+	featBranch = "feature/proj-31-login"
+)
+
+func openPR(head, base, sha string, draft bool, labels ...string) string {
+	var ls []string
+	for _, l := range labels {
+		ls = append(ls, fmt.Sprintf(`{"name":%q}`, l))
+	}
+	return fmt.Sprintf(`{"number":7,"state":"open","draft":%t,"html_url":"https://github.com/acme/gh-flow/pull/7","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/gh-flow"}},"base":{"ref":%q},"labels":[%s]}`,
+		draft, head, sha, base, strings.Join(ls, ","))
+}
+
+// workBranch creates the branch in the clone with one commit, publishes it and
+// leaves the clone on it. It returns the tip.
+func (e *startEnv) workBranch(t *testing.T, branch, base string) string {
+	t.Helper()
+	gitIn(t, e.dir, "switch", "-q", base)
+	gitIn(t, e.dir, "switch", "-q", "-c", branch)
+	if err := os.WriteFile(filepath.Join(e.dir, "work.txt"), []byte(branch), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, e.dir, "add", "work.txt")
+	gitIn(t, e.dir, "commit", "-q", "-m", "work")
+	gitIn(t, e.dir, "push", "-q", "-u", "origin", branch)
+	return gitIn(t, e.dir, "rev-parse", "HEAD")
+}
+
+// serverMerge plays GitHub: it merges the branch into target in the bare
+// repository, squashed or with a merge commit, and returns the new tip.
+func (e *startEnv) serverMerge(t *testing.T, branch, target, method string) string {
+	t.Helper()
+	srv := filepath.Join(t.TempDir(), "srv")
+	gitIn(t, filepath.Dir(srv), "clone", "-q", e.bare, srv)
+	gitIn(t, srv, "config", "user.name", "gh")
+	gitIn(t, srv, "config", "user.email", "gh@example.com")
+	gitIn(t, srv, "switch", "-q", target)
+	if method == "squash" {
+		gitIn(t, srv, "merge", "-q", "--squash", "origin/"+branch)
+		gitIn(t, srv, "commit", "-q", "-m", "squashed (#7)")
+	} else {
+		gitIn(t, srv, "merge", "-q", "--no-ff", "-m", "merged (#7)", "origin/"+branch)
+	}
+	gitIn(t, srv, "push", "-q", "origin", target)
+	return gitIn(t, srv, "rev-parse", "HEAD")
+}
+
+// finishEnv serves a ready feature PR on the current branch: green checks and
+// one approval. The merge is played against the real bare repository.
+func finishEnv(t *testing.T) (*startEnv, string) {
+	e := newStartEnv(t)
+	tip := e.workBranch(t, featBranch, "develop")
+	e.pages[e.prList(featBranch)] = "[" + openPR(featBranch, "develop", tip, false) + "]"
+	e.pages[cfgDevelop] = base64File("[services]\n    list = billing\n")
+	e.serveGate(tip, `{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`,
+		`{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
+	e.putPages = map[string]string{mergePath: ""}
+	e.onPut = func(string) { e.serverMerge(t, featBranch, "develop", "squash") }
+	return e, tip
+}
+
+func (e *startEnv) serveGate(sha, runs, statuses, reviews string) {
+	e.pages["repos/acme/gh-flow/commits/"+sha+"/check-runs?per_page=100"] = runs
+	e.pages["repos/acme/gh-flow/commits/"+sha+"/status?per_page=100"] = statuses
+	e.pages["repos/acme/gh-flow/pulls/7/reviews?per_page=100"] = reviews
+}
+
+func TestFinishMergesPinnedToTheCheckedHeadDeletesTheBranchesAndLandsOnTheTarget(t *testing.T) {
+	e, tip := finishEnv(t)
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatal(err)
+	}
+	want := mergePath + ` {"merge_method":"squash","sha":"` + tip + `"}`
+	if len(e.puts) != 1 || e.puts[0] != want {
+		t.Errorf("puts = %v, want %s", e.puts, want)
+	}
+	if len(e.dels) != 1 || e.dels[0] != "repos/acme/gh-flow/git/refs/heads/"+featBranch {
+		t.Errorf("dels = %v", e.dels)
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != "develop" {
+		t.Errorf("must end on develop, on %q", got)
+	}
+	if gitIn(t, e.dir, "rev-parse", "HEAD") != gitIn(t, e.bare, "rev-parse", "develop") {
+		t.Error("develop must be fast-forwarded to the merge")
+	}
+	if gitIn(t, e.dir, "branch", "--list", featBranch) != "" {
+		t.Error("the local branch must be deleted")
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("a feature is not tagged: %v", e.posts)
+	}
+}
+
+func TestFinishStopsAndListsWhatIsMissingWithoutWriting(t *testing.T) {
+	e, tip := finishEnv(t)
+	e.pages[e.prList(featBranch)] = "[" + openPR(featBranch, "develop", tip, true) + "]"
+	e.serveGate(tip, `{"total_count":1,"check_runs":[{"name":"build","status":"in_progress","conclusion":null}]}`, `{"total_count":0,"statuses":[]}`, `[]`)
+	err := e.run(false, "", "finish")
+	if err == nil {
+		t.Fatal("must stop")
+	}
+	out := e.out.String()
+	for _, w := range []string{"draft", `"build"`, "approving review"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+	if len(e.puts)+len(e.dels)+len(e.posts) != 0 {
+		t.Errorf("nothing may be written: %v %v %v", e.puts, e.dels, e.posts)
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != featBranch {
+		t.Errorf("the clone must stay where it was, on %q", got)
+	}
+}
+
+func TestFinishUnreviewedMergesWithoutAnApprovalButNotPastAChangeRequest(t *testing.T) {
+	e, tip := finishEnv(t)
+	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, `[]`)
+	if err := e.run(false, "", "finish"); err == nil {
+		t.Fatal("without --unreviewed an approval is required")
+	}
+	if err := e.run(false, "", "finish", "--unreviewed"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.puts) != 1 {
+		t.Errorf("puts = %v", e.puts)
+	}
+
+	e, tip = finishEnv(t)
+	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"bob"},"state":"CHANGES_REQUESTED"}]`)
+	if err := e.run(false, "", "finish", "--unreviewed"); err == nil || len(e.puts) != 0 {
+		t.Errorf("a requested change always stops: %v %v", err, e.puts)
+	}
+}
+
+func TestFinishRefusesAPRThatBreaksTheModelBeforeMerging(t *testing.T) {
+	e, tip := finishEnv(t)
+	e.pages[e.prList(featBranch)] = "[" + openPR(featBranch, "main", tip, false) + "]"
+	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
+	err := e.run(false, "", "finish")
+	if err == nil || len(e.puts) != 0 {
+		t.Fatalf("a feature aimed at main must not merge: %v %v", err, e.puts)
+	}
+	if !strings.Contains(e.out.String(), "[target]") {
+		t.Errorf("the broken rule must be listed: %q", e.out)
+	}
+}
+
+func TestFinishRefusesAHeadFromAnotherRepository(t *testing.T) {
+	e, tip := finishEnv(t)
+	forked := strings.Replace(openPR(featBranch, "develop", tip, false), `"full_name":"acme/gh-flow"`, `"full_name":"mallory/gh-flow"`, 1)
+	e.pages[e.prList(featBranch)] = "[" + forked + "]"
+	if err := e.run(false, "", "finish"); err == nil || len(e.puts)+len(e.dels) != 0 {
+		t.Errorf("a fork must not be merged or have a branch deleted: %v", err)
+	}
+}
+
+func TestFinishNeverMergesOrDeletesDevelop(t *testing.T) {
+	e := newStartEnv(t)
+	gitIn(t, e.dir, "switch", "-q", "develop")
+	tip := gitIn(t, e.dir, "rev-parse", "HEAD")
+	e.pages[e.prList("develop")] = "[" + openPR("develop", "main", tip, false) + "]"
+	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
+	if err := e.run(false, "", "finish"); err == nil || len(e.puts)+len(e.dels) != 0 {
+		t.Errorf("develop is not finished by gh flow: %v", err)
+	}
+}
+
+func TestFinishKeepsALocalBranchWithUnpublishedCommitsAndSaysSo(t *testing.T) {
+	e, tip := finishEnv(t)
+	e.onPut = func(string) {
+		gitIn(t, e.dir, "commit", "-q", "--allow-empty", "-m", "late local work")
+		e.serverMerge(t, featBranch, "develop", "squash")
+	}
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatal(err)
+	}
+	if gitIn(t, e.dir, "branch", "--list", featBranch) == "" {
+		t.Error("work that was never published must not be deleted")
+	}
+	if !strings.Contains(e.errOut.String(), "were not merged") {
+		t.Errorf("the user must be told: %q", e.errOut)
+	}
+	_ = tip
+}
+
+func TestFinishDoesNotFailWhenTheRemoteBranchIsAlreadyGone(t *testing.T) {
+	e, _ := finishEnv(t)
+	e.delPages = map[string]string{"repos/acme/gh-flow/git/refs/heads/" + featBranch: "HTTP 422"}
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatalf("the merge is done; a branch the repository already deleted is a warning: %v", err)
+	}
+	if !strings.Contains(e.errOut.String(), "could not delete") {
+		t.Errorf("warning expected: %q", e.errOut)
+	}
+}
+
+func TestFinishLeavesALocalCleanupToTheUserWhenTheTreeIsDirty(t *testing.T) {
+	e, _ := finishEnv(t)
+	if err := os.WriteFile(filepath.Join(e.dir, "a.txt"), []byte("dirty"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatalf("the merge is done: %v", err)
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != featBranch {
+		t.Errorf("a dirty clone must not be switched, on %q", got)
+	}
+	if !strings.Contains(e.errOut.String(), "uncommitted") {
+		t.Errorf("the user must be told: %q", e.errOut)
+	}
+}
+
+func TestFinishReportsAMergeThatTheServerRefuses(t *testing.T) {
+	e, _ := finishEnv(t)
+	e.putPages[mergePath] = "HTTP 405"
+	if err := e.run(false, "", "finish"); err == nil {
+		t.Fatal("the server's rules still apply")
+	}
+	if len(e.dels) != 0 {
+		t.Errorf("nothing is deleted when the merge failed: %v", e.dels)
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != featBranch {
+		t.Errorf("the clone must stay put, on %q", got)
+	}
+}
+
+// releaseFinish is a ready release PR: merged with a merge commit into main,
+// then tagged by the same command.
+func releaseFinish(t *testing.T) (*startEnv, string) {
+	e := newStartEnv(t)
+	branch := "release/billing-1.5.0"
+	tip := e.workBranch(t, branch, "develop")
+	e.pages[prPath] = openPR(branch, "main", tip, false, "release-type/minor")
+	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
+	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
+	e.putPages = map[string]string{mergePath: ""}
+	e.postPages[refsPost] = `{}`
+	e.postPages[releasesPost] = `{"id":1}`
+	e.postPages[pullsPost] = prJSON(12, "automated/sync-billing-1.5.0", "develop")
+	e.onPut = func(string) {
+		sha := e.serverMerge(t, branch, "main", "merge")
+		e.pages[prPath] = strings.Replace(mergedPR(branch, "release-type/minor"), mergeSHA, sha, 1)
+		e.pages[changelogAt(sha)] = "HTTP 404"
+		e.pages["repos/acme/gh-flow/releases/tags/billing/1.5.0"] = "HTTP 404"
+		e.pages["repos/acme/gh-flow/git/ref/heads/automated/sync-billing-1.5.0"] = "HTTP 404"
+		q := e.prList("automated/sync-billing-1.5.0")
+		e.pages[q] = "[]"
+	}
+	return e, branch
+}
+
+func TestFinishAReleaseMergesWithAMergeCommitThenTagsAndLandsOnMain(t *testing.T) {
+	e, branch := releaseFinish(t)
+	if err := e.run(false, "", "finish", "--pr", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.puts[0], `"merge_method":"merge"`) {
+		t.Errorf("a release is merged with a merge commit: %v", e.puts)
+	}
+	if len(e.posts) != 4 || !strings.Contains(e.posts[0], `"ref":"refs/tags/billing/1.5.0"`) {
+		t.Errorf("the tag, the release and the sync PR must follow: %v", e.posts)
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != "main" {
+		t.Errorf("a release lands on main, on %q", got)
+	}
+	if gitIn(t, e.dir, "branch", "--list", branch) != "" {
+		t.Error("the local release branch must be deleted")
+	}
+}
+
+func TestFinishAHotfixLandsOnDevelop(t *testing.T) {
+	e := newStartEnv(t)
+	branch := "hotfix/proj-9-urgent"
+	tip := e.workBranch(t, branch, "main")
+	e.pages[prPath] = openPR(branch, "main", tip, false, "release-type/patch")
+	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
+	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
+	e.putPages = map[string]string{mergePath: ""}
+	e.postPages[refsPost] = `{}`
+	e.postPages[releasesPost] = `{"id":1}`
+	e.postPages[pullsPost] = prJSON(12, "automated/sync-billing-1.4.1", "develop")
+	e.onPut = func(string) {
+		sha := e.serverMerge(t, branch, "main", "squash")
+		e.pages[prPath] = strings.Replace(mergedPR(branch, "release-type/patch"), mergeSHA, sha, 1)
+		e.pages[changelogAt(sha)] = "HTTP 404"
+		e.pages["repos/acme/gh-flow/releases/tags/billing/1.4.1"] = "HTTP 404"
+		e.pages["repos/acme/gh-flow/git/ref/heads/automated/sync-billing-1.4.1"] = "HTTP 404"
+		e.pages[e.prList("automated/sync-billing-1.4.1")] = "[]"
+	}
+	if err := e.run(false, "", "finish", "--pr", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != "develop" {
+		t.Errorf("a hotfix lands on develop (design §5), on %q", got)
+	}
+	if len(e.posts) != 4 {
+		t.Errorf("a hotfix is tagged too: %v", e.posts)
+	}
+}
+
+func TestFinishSaysTheMergeIsDoneWhenTheTagFailsAndHowToFinish(t *testing.T) {
+	e, _ := releaseFinish(t)
+	e.postPages[refsPost] = "HTTP 500"
+	err := e.run(false, "", "finish", "--pr", "7")
+	if err == nil {
+		t.Fatal("a failed tag is an error")
+	}
+	for _, w := range []string{"merged", "gh flow tag --pr 7"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("error lacks %q: %v", w, err)
+		}
+	}
+	if len(e.puts) != 1 {
+		t.Errorf("the merge must not be retried or undone: %v", e.puts)
+	}
+}

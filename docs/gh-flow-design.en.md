@@ -193,6 +193,15 @@ Marks the draft PR ready for review. The REST API does not allow it; it uses the
 3. Switches to `<target>` and fast-forwards it, or to `develop` for a hotfix, then deletes the local branch.
 4. For `release` and `hotfix`, runs `gh flow tag` automatically. If it fails, the merge is already done: it reports it and the user re-runs `gh flow tag`.
 
+**Implementation status of `finish` (2026-12-06, tested, also against real GitHub):**
+- **Before merging** it validates the model rules (the same as `check`), that the PR is not a draft, that no check failed or is still running (check runs and commit statuses), that nobody requested changes and that there is an approval. If anything is missing it lists it and **writes nothing**. A list of checks or reviews that does not fit in one page is an error, never a pass.
+- **`--unreviewed`** allows a merge with no approval, for repositories that do not require one. It never skips a requested change. This is my decision, still to confirm: the design says "the review is approved" and this keeps that as the default.
+- **The merge is pinned to the checked commit** (the head `sha`). If the branch moved after the checks, GitHub refuses.
+- **Only branches of the repository itself:** a PR from a fork is refused, and `develop` is never merged or deleted.
+- **Once merged, nothing is undone.** A failure deleting the remote branch is a warning. If `tag` fails, the error says it is merged and to run `gh flow tag --pr <n>`.
+- **Local:** only if the clone is on that branch and clean does it switch to the target (`develop` after a hotfix), fast-forward it with `--ff-only` and delete the local branch, and only if its tip is the one that was merged; with unmerged commits it keeps the branch and warns.
+- **Pending:** `--dry-run`, the list of *required* checks (today it counts all of them), and `--auto` (merge when the checks pass).
+
 ### `gh flow tag [--pr <number>]`
 
 Creates the tag and the GitHub Release of a `release/*` or `hotfix/*` already merged into the main branch.
@@ -215,7 +224,7 @@ not part of `gh flow`.
 - **Repeating it:** a tag already on that commit is kept; the other steps are created only if missing. A repeated hotfix finds its own tag instead of incrementing again.
 - **Hotfix:** only with zero or one service in `.gh-flow`. With several services it fails, because which service a hotfix belongs to is still an open decision (§10).
 - **Sync PR:** `automated/sync-<service>-<version>` is created at the merge commit and the PR is opened ready for review, into `develop`.
-- **Release notes:** they come from `CHANGELOG.md` (see *Changelog*). **Pending:** `finish` does not exist yet, so nothing calls `tag` automatically. If the sync PR was already merged, repeating `tag` tries to open it again.
+- **Release notes:** they come from `CHANGELOG.md` (see *Changelog*). `finish` calls `tag` automatically. **Pending:** if the sync PR was already merged, repeating `tag` tries to open it again.
 
 ### `gh flow abort [--yes]`
 

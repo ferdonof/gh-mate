@@ -56,76 +56,82 @@ func newTag(d Deps) *cobra.Command {
 				return err
 			}
 
-			// The parameters come from the branch the PR was merged into.
-			data, _, err := client.File(".gh-flow", pr.Base)
-			if err != nil {
-				return err
-			}
-			cfg, err := config.Parse(data)
-			if err != nil {
-				return err
-			}
-
-			res, err := release.Decide(release.Input{
-				PR:     release.PR{Head: pr.Head, Base: pr.Base, Merged: pr.Merged, MergeSHA: pr.MergeSHA, Labels: pr.Labels},
-				Config: cfg,
-				Tags: func(prefix string) ([]release.Tag, error) {
-					refs, err := client.TagRefs(prefix)
-					if err != nil {
-						return nil, err
-					}
-					tags := make([]release.Tag, len(refs))
-					for i, r := range refs {
-						tags[i] = release.Tag{Name: r.Name, SHA: r.SHA}
-					}
-					return tags, nil
-				},
-			})
-			if err != nil {
-				return err
-			}
-
-			out := c.OutOrStdout()
-			again := func(err error) error {
-				return fmt.Errorf("%w (what was created stays; run gh flow tag again to finish)", err)
-			}
-
-			if res.AlreadyTagged {
-				fmt.Fprintf(out, "Tag %s already exists on the merge commit\n", res.Tag)
-			} else {
-				if err := client.CreateTag(res.Tag, res.Commit); err != nil {
-					return err
-				}
-				fmt.Fprintf(out, "Tag %s created on %s\n", res.Tag, res.Commit[:12])
-			}
-
-			exists, err := client.ReleaseExists(res.Tag)
-			if err != nil {
-				return again(err)
-			}
-			if exists {
-				fmt.Fprintf(out, "GitHub Release %s already exists\n", res.Tag)
-			} else {
-				notes, err := releaseNotes(c.ErrOrStderr(), client, res)
-				if err != nil {
-					return again(err)
-				}
-				if err := client.CreateRelease(res.Tag, releaseName(res), notes); err != nil {
-					return again(err)
-				}
-				fmt.Fprintf(out, "GitHub Release %s created\n", res.Tag)
-			}
-
-			syncPR, err := ensureSyncPR(client, res, cfg.Main)
-			if err != nil {
-				return again(err)
-			}
-			fmt.Fprintf(out, "Sync PR #%d (%s -> %s): %s\n", syncPR.Number, cfg.Main, model.Develop, Sanitize(syncPR.URL))
-			return nil
+			return tagMerged(c.OutOrStdout(), c.ErrOrStderr(), client, pr)
 		},
 	}
 	c.Flags().IntVar(&number, "pr", 0, "number of the merged pull request (default: the merged PR of the current branch)")
 	return c
+}
+
+// tagMerged tags a PR that is merged into the main branch, publishes its
+// GitHub Release and opens the sync PR. Both gh flow tag and gh flow finish use
+// it, so a finish that stops after the merge is finished by gh flow tag.
+func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest) error {
+	// The parameters come from the branch the PR was merged into.
+	data, _, err := client.File(".gh-flow", pr.Base)
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Parse(data)
+	if err != nil {
+		return err
+	}
+
+	res, err := release.Decide(release.Input{
+		PR:     release.PR{Head: pr.Head, Base: pr.Base, Merged: pr.Merged, MergeSHA: pr.MergeSHA, Labels: pr.Labels},
+		Config: cfg,
+		Tags: func(prefix string) ([]release.Tag, error) {
+			refs, err := client.TagRefs(prefix)
+			if err != nil {
+				return nil, err
+			}
+			tags := make([]release.Tag, len(refs))
+			for i, r := range refs {
+				tags[i] = release.Tag{Name: r.Name, SHA: r.SHA}
+			}
+			return tags, nil
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	again := func(err error) error {
+		return fmt.Errorf("%w (what was created stays; run gh flow tag again to finish)", err)
+	}
+
+	if res.AlreadyTagged {
+		fmt.Fprintf(out, "Tag %s already exists on the merge commit\n", res.Tag)
+	} else {
+		if err := client.CreateTag(res.Tag, res.Commit); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Tag %s created on %s\n", res.Tag, res.Commit[:12])
+	}
+
+	exists, err := client.ReleaseExists(res.Tag)
+	if err != nil {
+		return again(err)
+	}
+	if exists {
+		fmt.Fprintf(out, "GitHub Release %s already exists\n", res.Tag)
+	} else {
+		notes, err := releaseNotes(errOut, client, res)
+		if err != nil {
+			return again(err)
+		}
+		if err := client.CreateRelease(res.Tag, releaseName(res), notes); err != nil {
+			return again(err)
+		}
+		fmt.Fprintf(out, "GitHub Release %s created\n", res.Tag)
+	}
+
+	syncPR, err := ensureSyncPR(client, res, cfg.Main)
+	if err != nil {
+		return again(err)
+	}
+	fmt.Fprintf(out, "Sync PR #%d (%s -> %s): %s\n", syncPR.Number, cfg.Main, model.Develop, Sanitize(syncPR.URL))
+	return nil
 }
 
 // releaseNotes is the CHANGELOG.md section of the version, read at the merge

@@ -37,6 +37,8 @@ const (
 type REST interface {
 	Get(path string, response interface{}) error
 	Post(path string, body io.Reader, response interface{}) error
+	Put(path string, body io.Reader, response interface{}) error
+	Delete(path string, response interface{}) error
 }
 
 // ErrNoPullRequest means the branch has no open PR.
@@ -78,6 +80,12 @@ type PullRequest struct {
 	Head     string // head branch
 	Base     string // base branch
 	Labels   []string
+	Draft    bool
+	// HeadSHA is the tip of the head branch; empty unless it is a full
+	// 40-digit hash. HeadRepo is the repository the head lives in (a fork
+	// differs from the base repository).
+	HeadSHA  string
+	HeadRepo string
 }
 
 type prJSON struct {
@@ -89,8 +97,13 @@ type prJSON struct {
 	MergedAt *string `json:"merged_at"`
 	Title    string  `json:"title"`
 	MergeSHA *string `json:"merge_commit_sha"`
+	Draft    bool    `json:"draft"`
 	Head     struct {
-		Ref string `json:"ref"`
+		Ref  string `json:"ref"`
+		SHA  string `json:"sha"`
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo"`
 	} `json:"head"`
 	Base struct {
 		Ref string `json:"ref"`
@@ -101,7 +114,13 @@ type prJSON struct {
 }
 
 func (p prJSON) pr() PullRequest {
-	out := PullRequest{URL: p.HTMLURL, Number: p.Number, State: p.State, Merged: p.Merged || p.MergedAt != nil, Title: p.Title, Head: p.Head.Ref, Base: p.Base.Ref}
+	out := PullRequest{URL: p.HTMLURL, Number: p.Number, State: p.State, Merged: p.Merged || p.MergedAt != nil, Title: p.Title, Head: p.Head.Ref, Base: p.Base.Ref, Draft: p.Draft}
+	if shaPattern.MatchString(p.Head.SHA) {
+		out.HeadSHA = p.Head.SHA
+	}
+	if p.Head.Repo != nil {
+		out.HeadRepo = p.Head.Repo.FullName
+	}
 	if p.MergeSHA != nil && shaPattern.MatchString(*p.MergeSHA) {
 		out.MergeSHA = *p.MergeSHA
 	}
@@ -406,6 +425,128 @@ func (c *Client) PullsOfCommit(sha string) ([]PullRequest, error) {
 	out := make([]PullRequest, len(list))
 	for i, p := range list {
 		out[i] = p.pr()
+	}
+	return out, nil
+}
+
+// Merge merges a PR. The merge is pinned to sha, the head that was checked: if
+// the branch moved after the checks, GitHub refuses instead of merging code
+// nobody looked at.
+func (c *Client) Merge(number int, method, sha string) error {
+	if number <= 0 || !shaPattern.MatchString(sha) {
+		return fmt.Errorf("cannot merge #%d at %q: not a pull request number and a full hash", number, sha)
+	}
+	if method != "squash" && method != "merge" && method != "rebase" {
+		return fmt.Errorf("%q is not a merge method", method)
+	}
+	body, err := json.Marshal(map[string]string{"merge_method": method, "sha": sha})
+	if err != nil {
+		return err
+	}
+	var out struct{}
+	if err := c.rest.Put(fmt.Sprintf("repos/%s/pulls/%d/merge", c.repo, number), bytes.NewReader(body), &out); err != nil {
+		return fmt.Errorf("merging pull request #%d: %w", number, err)
+	}
+	return nil
+}
+
+// DeleteBranch deletes a branch of the repository.
+func (c *Client) DeleteBranch(name string) error {
+	if !validRef(name) || strings.ContainsAny(name, "?#% ") {
+		return fmt.Errorf("%q is not a branch name gh flow will delete", name)
+	}
+	if err := c.rest.Delete("repos/"+c.repo+"/git/refs/heads/"+name, nil); err != nil {
+		return fmt.Errorf("deleting branch %s: %w", name, err)
+	}
+	return nil
+}
+
+// Check is one check run or commit status of a commit.
+type Check struct {
+	Name       string
+	Done       bool
+	Conclusion string
+}
+
+// Checks lists the check runs and the commit statuses of a commit. A list that
+// is longer than one page is an error: a check that was not read must never
+// count as a pass.
+func (c *Client) Checks(sha string) ([]Check, error) {
+	if !shaPattern.MatchString(sha) {
+		return nil, fmt.Errorf("%q is not a full commit hash", sha)
+	}
+	var runs struct {
+		Total int `json:"total_count"`
+		Runs  []struct {
+			Name       string  `json:"name"`
+			Status     string  `json:"status"`
+			Conclusion *string `json:"conclusion"`
+		} `json:"check_runs"`
+	}
+	if err := c.rest.Get(fmt.Sprintf("repos/%s/commits/%s/check-runs?per_page=%d", c.repo, sha, perPage), &runs); err != nil {
+		return nil, fmt.Errorf("reading the checks of %s: %w", sha[:12], err)
+	}
+	var sts struct {
+		Total    int `json:"total_count"`
+		Statuses []struct {
+			Context string `json:"context"`
+			State   string `json:"state"`
+		} `json:"statuses"`
+	}
+	if err := c.rest.Get(fmt.Sprintf("repos/%s/commits/%s/status?per_page=%d", c.repo, sha, perPage), &sts); err != nil {
+		return nil, fmt.Errorf("reading the statuses of %s: %w", sha[:12], err)
+	}
+	if runs.Total > len(runs.Runs) || sts.Total > len(sts.Statuses) {
+		return nil, fmt.Errorf("commit %s has more than %d checks; gh flow will not guess which ones pass", sha[:12], perPage)
+	}
+	var out []Check
+	for _, r := range runs.Runs {
+		ch := Check{Name: r.Name, Done: r.Status == "completed"}
+		if r.Conclusion != nil {
+			ch.Conclusion = *r.Conclusion
+		}
+		out = append(out, ch)
+	}
+	for _, s := range sts.Statuses {
+		ch := Check{Name: s.Context}
+		switch s.State {
+		case "success":
+			ch.Done, ch.Conclusion = true, "success"
+		case "failure", "error":
+			ch.Done, ch.Conclusion = true, "failure"
+		}
+		out = append(out, ch)
+	}
+	return out, nil
+}
+
+// Review is one review of a PR; User is empty when the account was deleted.
+type Review struct{ User, State string }
+
+// Reviews lists the reviews of a PR, oldest first. A full page is an error,
+// because an unread review could be a requested change.
+func (c *Client) Reviews(number int) ([]Review, error) {
+	if number <= 0 {
+		return nil, fmt.Errorf("%d is not a valid pull request number", number)
+	}
+	var list []struct {
+		User *struct {
+			Login string `json:"login"`
+		} `json:"user"`
+		State string `json:"state"`
+	}
+	if err := c.rest.Get(fmt.Sprintf("repos/%s/pulls/%d/reviews?per_page=%d", c.repo, number, perPage), &list); err != nil {
+		return nil, fmt.Errorf("reading the reviews of #%d: %w", number, err)
+	}
+	if len(list) >= perPage {
+		return nil, fmt.Errorf("pull request #%d has %d or more reviews; gh flow will not guess which ones count", number, perPage)
+	}
+	out := make([]Review, len(list))
+	for i, r := range list {
+		out[i].State = r.State
+		if r.User != nil {
+			out[i].User = r.User.Login
+		}
 	}
 	return out, nil
 }

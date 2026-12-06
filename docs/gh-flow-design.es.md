@@ -194,6 +194,15 @@ Marca la PR en draft como lista para revisión. La API REST no lo permite; usa l
 3. Cambia a `<destino>` y lo adelanta (fast-forward), o a `develop` en el caso de un hotfix; después borra la rama local.
 4. Para `release` y `hotfix`, ejecuta `gh flow tag` automáticamente. Si falla, el merge ya está hecho: lo informa y el usuario repite `gh flow tag`.
 
+**Estado de la implementación de `finish` (2026-12-06, probado con tests y contra GitHub real):**
+- **Antes de mergear** valida las reglas del modelo (las mismas que `check`), que no sea draft, que ningún check haya fallado ni esté en curso (check runs y estados de commit), que nadie haya pedido cambios y que haya una aprobación. Si falta algo lo lista y **no escribe nada**. Una lista de checks o de reviews que no cabe en una página es un error, nunca un pase.
+- **`--unreviewed`** permite mergear sin aprobación, para repositorios que no la exigen. Nunca salta un cambio pedido. Es una decisión mía pendiente de confirmar: el diseño dice "la revisión esté aprobada" y esto lo mantiene por defecto.
+- **El merge va atado al commit revisado** (`sha` de la cabeza). Si la rama se movió después de los checks, GitHub lo rechaza.
+- **Solo ramas del propio repositorio:** una PR desde un fork se rechaza, y `develop` nunca se mergea ni se borra.
+- **Desde el merge nada se deshace.** Si falla el borrado de la rama remota es un aviso. Si falla `tag`, el error dice que ya está mergeada y que hay que ejecutar `gh flow tag --pr <n>`.
+- **Local:** solo si el clon está en esa rama y limpio cambia al destino (`develop` tras un hotfix), lo adelanta con `--ff-only` y borra la rama local, pero únicamente si su punta es la que se mergeó; si tiene commits sin mergear la conserva y avisa.
+- **Pendiente:** `--dry-run`, la lista de checks *requeridos* (hoy cuenta todos), y `--auto` (merge cuando pasen los checks).
+
 ### `gh flow tag [--pr <número>]`
 
 Crea el tag y la GitHub Release de una `release/*` o `hotfix/*` ya mergeada a la rama principal. `finish` lo
@@ -215,7 +224,7 @@ sobre otro commit, se detiene con error. Después de esto, el deploy parte del t
 - **Repetirlo:** un tag que ya está sobre ese commit se conserva; el resto de pasos se crean solo si faltan. Un hotfix que se repite encuentra su propio tag en vez de incrementar otra vez.
 - **Hotfix:** solo con cero o un servicio en `.gh-flow`. Con varios servicios falla, porque a qué servicio pertenece un hotfix sigue siendo una decisión abierta (§10).
 - **PR de sincronización:** `automated/sync-<servicio>-<versión>` se crea en el commit de merge y la PR se abre lista para revisión, hacia `develop`.
-- **Release notes:** salen del `CHANGELOG.md` (ver *Registro de cambios*). **Pendiente:** `finish` todavía no existe, así que nada llama a `tag` automáticamente. Si la PR de sincronización ya se mergeó, repetir `tag` intenta volver a abrirla.
+- **Release notes:** salen del `CHANGELOG.md` (ver *Registro de cambios*). `finish` llama a `tag` automáticamente. **Pendiente:** si la PR de sincronización ya se mergeó, repetir `tag` intenta volver a abrirla.
 
 ### `gh flow abort [--yes]`
 

@@ -102,7 +102,7 @@ func NewRoot(d Deps) *cobra.Command {
 			return nil
 		},
 	}
-	root.AddCommand(newInit(d), newCheck(d), newStart(d), newTag(d))
+	root.AddCommand(newInit(d), newCheck(d), newStart(d), newTag(d), newFinish(d))
 	return root
 }
 

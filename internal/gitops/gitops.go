@@ -235,3 +235,49 @@ func (r Repo) Discard(path string) error {
 	_, err := r.run("restore", "--source=HEAD", "--staged", "--worktree", "--", path)
 	return err
 }
+
+// FastForward brings the checked-out branch up to origin/<branch> and nothing
+// else: a local commit that origin does not have is never rewritten or merged.
+func (r Repo) FastForward(branch string) error {
+	if err := validBranch(branch); err != nil {
+		return err
+	}
+	if err := r.Fetch(branch); err != nil {
+		return err
+	}
+	cur, err := r.run("branch", "--show-current")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(cur) != branch {
+		return fmt.Errorf("%s is not the checked-out branch", branch)
+	}
+	_, err = r.run("merge", "--ff-only", "--quiet", "refs/remotes/origin/"+branch)
+	return err
+}
+
+// DeleteLocal deletes a local branch, but only when its tip is expect, the
+// head that was merged. A branch that moved holds work nobody published: it
+// stays, and the error says so. A branch that is already gone is done.
+func (r Repo) DeleteLocal(branch, expect string) error {
+	if err := validBranch(branch); err != nil {
+		return err
+	}
+	if !hexPattern.MatchString(expect) {
+		return fmt.Errorf("%q is not a full commit hash", expect)
+	}
+	ok, err := r.LocalExists(branch)
+	if err != nil || !ok {
+		return err
+	}
+	tip, err := r.run("rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(tip) != expect {
+		return fmt.Errorf("local branch %s has commits that were not merged; it was kept", branch)
+	}
+	// -D because after a squash the branch is not an ancestor of the target.
+	_, err = r.run("branch", "-D", "--", branch)
+	return err
+}

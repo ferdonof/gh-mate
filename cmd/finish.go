@@ -1,0 +1,206 @@
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/spf13/cobra"
+
+	"gh-flow/internal/account"
+	"gh-flow/internal/check"
+	"gh-flow/internal/config"
+	"gh-flow/internal/finish"
+	"gh-flow/internal/ghapi"
+	"gh-flow/internal/gitops"
+	"gh-flow/internal/model"
+)
+
+func newFinish(d Deps) *cobra.Command {
+	var number int
+	var unreviewed bool
+	c := &cobra.Command{
+		Use:   "finish [--pr <number>] [--unreviewed]",
+		Short: "Merge a ready pull request, delete its branch and tag a release or hotfix",
+		Long: "Checks that the PR follows the Gitflow model, is not a draft, has no check that failed or is still running, " +
+			"has no requested change and has an approving review. If anything is missing it stops and lists it; nothing is written.\n\n" +
+			"Then it merges the PR with the method of its type (squash, or a merge commit for a release), pinned to the head that was checked, " +
+			"so a branch that moved after the checks is refused. The server's rules still apply. It deletes the remote branch, " +
+			"and for a release or hotfix it runs gh flow tag. Last, if the clone is on the branch and clean, it switches to the target " +
+			"(develop after a hotfix), fast-forwards it and deletes the local branch, unless that branch has commits that were not merged.\n\n" +
+			"Once the merge is done nothing is undone. If a later step fails, the error says which command finishes the job.\n\n" +
+			"--unreviewed allows a merge with no approving review, for repositories that do not require one. It never overrides a requested change.",
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			b, ok := account.FromContext(c.Context())
+			rest, okRest := restFrom(c.Context())
+			if !ok || !okRest {
+				return errors.New("internal error: the verified connection is missing")
+			}
+			client, err := ghapi.New(rest, b.Repo)
+			if err != nil {
+				return err
+			}
+
+			var pr ghapi.PullRequest
+			if c.Flags().Changed("pr") {
+				pr, err = client.PullRequest(number)
+			} else {
+				var branch string
+				if branch, err = currentBranch(d.Dir); err != nil {
+					return err
+				}
+				pr, err = client.PullRequestForBranch(branch)
+				if errors.Is(err, ghapi.ErrNoPullRequest) {
+					return fmt.Errorf("%w: %q; if it was merged already, run gh flow tag", err, branch)
+				}
+			}
+			if err != nil {
+				return err
+			}
+			if pr.State != "open" {
+				return fmt.Errorf("PR #%d is not open (it is %s); if it was merged, run: gh flow tag --pr %d", pr.Number, map[bool]string{true: "merged", false: "closed"}[pr.Merged], pr.Number)
+			}
+
+			parsed, err := model.Parse(pr.Head)
+			if err != nil {
+				return fmt.Errorf("PR #%d: %w", pr.Number, err)
+			}
+			if parsed.Kind == model.Develop || parsed.Def.Merge == "" {
+				return fmt.Errorf("gh flow finish does not merge %s PRs", parsed.Kind)
+			}
+			// A fork's branch is not ours to delete, and its head is not code
+			// this repository's checks ran on.
+			if pr.HeadRepo != b.Repo {
+				return fmt.Errorf("PR #%d comes from another repository; gh flow finish only merges branches of %s", pr.Number, b.Repo)
+			}
+			if pr.HeadSHA == "" {
+				return fmt.Errorf("PR #%d has no readable head commit; nothing was merged", pr.Number)
+			}
+
+			data, _, err := client.File(".gh-flow", pr.Base)
+			if err != nil {
+				return err
+			}
+			cfg, err := config.Parse(data)
+			if err != nil {
+				return err
+			}
+
+			out, errOut := c.OutOrStdout(), c.ErrOrStderr()
+			violations, err := check.Validate(check.Input{Head: pr.Head, Base: pr.Base, Labels: pr.Labels, Config: cfg, Tags: client.Tags})
+			if err != nil {
+				return err
+			}
+			checks, err := client.Checks(pr.HeadSHA)
+			if err != nil {
+				return err
+			}
+			reviews, err := client.Reviews(pr.Number)
+			if err != nil {
+				return err
+			}
+			in := finish.Input{Draft: pr.Draft, Unreviewed: unreviewed}
+			for _, ch := range checks {
+				in.Checks = append(in.Checks, finish.Check{Name: ch.Name, Done: ch.Done, Conclusion: ch.Conclusion})
+			}
+			for _, r := range reviews {
+				in.Reviews = append(in.Reviews, finish.Review{User: r.User, State: r.State})
+			}
+			missing := finish.Gate(in)
+			if len(violations)+len(missing) > 0 {
+				fmt.Fprintf(out, "PR #%d is not ready to finish:\n", pr.Number)
+				for _, v := range violations {
+					fmt.Fprintf(out, "  [%s] %s\n", v.Rule, v.Message)
+				}
+				for _, m := range missing {
+					fmt.Fprintf(out, "  %s\n", m)
+				}
+				return fmt.Errorf("%d thing(s) stand in the way; nothing was merged", len(violations)+len(missing))
+			}
+
+			if err := client.Merge(pr.Number, parsed.Def.Merge, pr.HeadSHA); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "PR #%d merged into %s (%s)\n", pr.Number, pr.Base, parsed.Def.Merge)
+
+			// From here the merge is done and is never undone: every failure
+			// is reported with the command that finishes the job.
+			if err := client.DeleteBranch(pr.Head); err != nil {
+				fmt.Fprintf(errOut, "warning: could not delete the remote branch %s (the repository may have deleted it already): %s\n", pr.Head, Sanitize(err.Error()))
+			} else {
+				fmt.Fprintf(out, "Remote branch %s deleted\n", pr.Head)
+			}
+
+			if parsed.Kind == "release" || parsed.Kind == "hotfix" {
+				merged, err := client.PullRequest(pr.Number)
+				if err == nil && !merged.Merged {
+					err = errors.New("the API does not report the PR as merged yet")
+				}
+				if err == nil {
+					err = tagMerged(out, errOut, client, merged)
+				}
+				if err != nil {
+					return fmt.Errorf("PR #%d is merged, but tagging failed: %w; run: gh flow tag --pr %d", pr.Number, err, pr.Number)
+				}
+			}
+
+			landing := pr.Base
+			if parsed.Kind == "hotfix" {
+				landing = model.Develop
+			}
+			landLocally(errOut, out, d.Dir, pr, landing)
+			return nil
+		},
+	}
+	c.Flags().IntVar(&number, "pr", 0, "number of the pull request (default: the open PR of the current branch)")
+	c.Flags().BoolVar(&unreviewed, "unreviewed", false, "merge without an approving review (a requested change still stops it)")
+	return c
+}
+
+// landLocally switches the clone to the branch the work landed on, fast-forwards
+// it and deletes the merged local branch. The merge is already done, so nothing
+// here fails the command: each problem is a warning that says what is left.
+func landLocally(warn, out io.Writer, dir string, pr ghapi.PullRequest, landing string) {
+	r := gitops.Repo{Dir: dir}
+	cur, err := currentBranch(dir)
+	if err != nil || cur != pr.Head {
+		// Not on the branch: there is nothing to leave. A stale local copy
+		// is still removed, if it has nothing unmerged.
+		deleteLocal(warn, out, r, pr)
+		return
+	}
+	if err := r.Clean(); err != nil {
+		fmt.Fprintf(warn, "warning: the clone has uncommitted changes, so it was left on %s; switch to %s and update it yourself\n", pr.Head, landing)
+		return
+	}
+	if err := r.Fetch(landing); err != nil {
+		fmt.Fprintf(warn, "warning: could not fetch %s: %s\n", landing, Sanitize(err.Error()))
+		return
+	}
+	exists, err := r.LocalExists(landing)
+	if err == nil {
+		if exists {
+			err = r.Switch(landing)
+		} else {
+			err = r.SwitchRemote(landing)
+		}
+	}
+	if err == nil {
+		err = r.FastForward(landing)
+	}
+	if err != nil {
+		fmt.Fprintf(warn, "warning: could not bring the clone to %s: %s\n", landing, Sanitize(err.Error()))
+		return
+	}
+	fmt.Fprintf(out, "Clone is on %s, up to date\n", landing)
+	deleteLocal(warn, out, r, pr)
+}
+
+func deleteLocal(warn, out io.Writer, r gitops.Repo, pr ghapi.PullRequest) {
+	if err := r.DeleteLocal(pr.Head, pr.HeadSHA); err != nil {
+		fmt.Fprintf(warn, "warning: %s\n", Sanitize(err.Error()))
+		return
+	}
+	fmt.Fprintf(out, "Local branch %s deleted\n", pr.Head)
+}
