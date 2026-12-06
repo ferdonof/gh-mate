@@ -1,0 +1,85 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestDefaultsWithoutFile(t *testing.T) {
+	c, err := Load(filepath.Join(t.TempDir(), ".gh-flow"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Main != "main" || len(c.Services) != 0 {
+		t.Errorf("got %+v", c)
+	}
+}
+
+func TestParseDesignExample(t *testing.T) {
+	src := `[flow]
+    main = master            # o master; por defecto, main
+
+[services]                 # solo en monorepos
+    list = billing mailController reportworker
+`
+	c, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Main != "master" {
+		t.Errorf("main = %q", c.Main)
+	}
+	want := []string{"billing", "mailController", "reportworker"}
+	if !reflect.DeepEqual(c.Services, want) {
+		t.Errorf("services = %v", c.Services)
+	}
+}
+
+func TestParseEmptyKeepsDefaults(t *testing.T) {
+	c, err := Parse([]byte(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Main != "main" || len(c.Services) != 0 {
+		t.Errorf("got %+v", c)
+	}
+}
+
+func TestParseIgnoresModelRules(t *testing.T) {
+	c, err := Parse([]byte("[model]\n    namePattern = x\n    maxBranchLength = 5\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Main != "main" {
+		t.Errorf("got %+v", c)
+	}
+}
+
+func TestParseInvalidSyntax(t *testing.T) {
+	if _, err := Parse([]byte("[flow\n main = x\n")); err == nil {
+		t.Error("expected syntax error")
+	}
+}
+
+func TestParseInvalidMain(t *testing.T) {
+	for _, bad := range []string{"Main", "a b", "-x"} {
+		_, err := Parse([]byte("[flow]\n    main = \"" + bad + "\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "flow.main") {
+			t.Errorf("main=%q: err = %v", bad, err)
+		}
+	}
+}
+
+func TestLoadReadsFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), ".gh-flow")
+	if err := os.WriteFile(p, []byte("[flow]\n    main = master\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(p)
+	if err != nil || c.Main != "master" {
+		t.Errorf("got %+v, %v", c, err)
+	}
+}
