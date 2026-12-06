@@ -153,3 +153,40 @@ func TestFetchLogin(t *testing.T) {
 		t.Error("expected an error for an empty login")
 	}
 }
+
+func TestTrustedHost(t *testing.T) {
+	known := []string{"ghe.example.com", "Other.Corp.net"}
+	cases := []struct {
+		host string
+		want bool
+	}{
+		{"github.com", true},
+		{"GitHub.com", true},
+		{"acme.ghe.com", true},
+		{"ghe.example.com", true},
+		{"other.corp.net", true},
+		{"evil.example.org", false},
+		{"github.com.evil.org", false},
+		{"ghe.example.com.evil.org", false},
+		{"", false},
+	}
+	for _, c := range cases {
+		if got := trustedHost(c.host, known); got != c.want {
+			t.Errorf("%q: got %v, want %v", c.host, got, c.want)
+		}
+	}
+	if trustedHost("ghe.example.com", nil) {
+		t.Error("an unknown enterprise host must not be trusted")
+	}
+}
+
+func TestActiveRefusesUnknownHostsWithoutSendingCredentials(t *testing.T) {
+	t.Setenv("GH_ENTERPRISE_TOKEN", "must-not-leave-this-machine")
+	t.Setenv("GITHUB_ENTERPRISE_TOKEN", "must-not-leave-this-machine")
+	t.Setenv("GH_HOST", "")
+	t.Setenv("GH_CONFIG_DIR", t.TempDir()) // no hosts.yml: gh knows no enterprise host
+	_, err := Active("evil.example.org")
+	if err == nil || !strings.Contains(err.Error(), "not a host gh knows") {
+		t.Fatalf("err = %v", err)
+	}
+}

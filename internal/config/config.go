@@ -3,7 +3,6 @@
 package config
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -55,7 +54,7 @@ func Parse(content []byte) (Config, error) {
 		return Config{}, err
 	}
 
-	cmd := exec.Command("git", "config", "-f", tmp.Name(), "--list")
+	cmd := exec.Command("git", "config", "-f", tmp.Name(), "--list", "-z")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -63,9 +62,10 @@ func Parse(content []byte) (Config, error) {
 		return Config{}, fmt.Errorf(".gh-flow: invalid syntax: %s", strings.TrimSpace(stderr.String()))
 	}
 
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	for sc.Scan() {
-		key, value, _ := strings.Cut(sc.Text(), "=")
+	// -z separates entries with NUL and key from value with a newline, so a
+	// value that contains a newline cannot pass for another entry.
+	for _, entry := range bytes.Split(out, []byte{0}) {
+		key, value, _ := strings.Cut(string(entry), "\n")
 		switch key {
 		case "flow.main":
 			if !mainPattern.MatchString(value) {
@@ -76,5 +76,5 @@ func Parse(content []byte) (Config, error) {
 			cfg.Services = strings.Fields(value)
 		}
 	}
-	return cfg, sc.Err()
+	return cfg, nil
 }

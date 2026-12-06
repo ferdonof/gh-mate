@@ -137,8 +137,32 @@ func FetchLogin(g Getter) (string, error) {
 	return resp.Login, nil
 }
 
+// trustedHost says whether gh credentials may be sent to host. The host comes
+// from the clone's origin remote, which a malicious repository controls, and
+// go-gh hands out GH_ENTERPRISE_TOKEN for ANY non-github.com host. So only
+// github.com, GitHub-hosted tenancies and the hosts gh itself knows (hosts.yml
+// or GH_HOST) are allowed.
+func trustedHost(host string, known []string) bool {
+	h := auth.NormalizeHostname(host)
+	if h == "" {
+		return false
+	}
+	if h == "github.com" || auth.IsTenancy(h) {
+		return true
+	}
+	for _, k := range known {
+		if auth.NormalizeHostname(k) == h {
+			return true
+		}
+	}
+	return false
+}
+
 // Active returns the login of the account gh would use on host.
 func Active(host string) (string, error) {
+	if !trustedHost(host, auth.KnownHosts()) {
+		return "", fmt.Errorf("%s is not a host gh knows, so no credentials are sent to it; if it is yours, run: gh auth login --hostname %s", host, host)
+	}
 	token, _ := auth.TokenForHost(host)
 	if token == "" {
 		return "", fmt.Errorf("no gh login for %s; run: gh auth login --hostname %s", host, host)

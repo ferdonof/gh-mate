@@ -83,3 +83,36 @@ func TestLoadReadsFile(t *testing.T) {
 		t.Errorf("got %+v, %v", c, err)
 	}
 }
+
+func TestParseDoesNotLetAValueForgeAnotherKey(t *testing.T) {
+	// A quoted value with an escaped newline must stay one value.
+	c, err := Parse([]byte("[flow]\n    main = \"x\\nservices.list=forged\"\n"))
+	if err == nil {
+		t.Fatalf("expected the value to be rejected as a branch name, got %+v", c)
+	}
+	if len(c.Services) != 0 {
+		t.Errorf("services were forged: %v", c.Services)
+	}
+	c, err = Parse([]byte("[services]\n    list = \"a\\nflow.main=Bad b\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Main != "main" {
+		t.Errorf("main was forged: %q", c.Main)
+	}
+}
+
+func TestParseDoesNotFollowIncludes(t *testing.T) {
+	dir := t.TempDir()
+	inc := filepath.Join(dir, "inc")
+	if err := os.WriteFile(inc, []byte("[flow]\n    main = included\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Parse([]byte("[include]\n    path = " + inc + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Main != "main" {
+		t.Errorf("an include was followed: %+v", c)
+	}
+}
