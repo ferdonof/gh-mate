@@ -2,29 +2,58 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"io"
 	"os"
+	"os/exec"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
 	"gh-flow/internal/account"
+	"gh-flow/internal/ghapi"
 )
 
 // Deps are the outside-world dependencies of the commands, injected so tests
 // can replace them.
 type Deps struct {
-	Dir         string                            // repository directory; "" means the current one
-	Identity    func(host string) (string, error) // login of the account gh would use on host
-	Interactive bool                              // stdin and stdout are a terminal
+	Dir         string                          // repository directory; "" means the current one
+	Connect     func(host string) (Conn, error) // the account gh would use on host, and the client that proved it
+	Interactive bool                            // stdin and stdout are a terminal
 	In          io.Reader
+}
+
+// Conn is a verified connection: the login and the very client that proved it.
+// Commands must use this client, so the account that was checked is the
+// account that does the work.
+type Conn struct {
+	Login string
+	REST  ghapi.REST
+}
+
+func connectDefault(host string) (Conn, error) {
+	login, client, err := account.Connect(host)
+	if err != nil {
+		return Conn{}, err
+	}
+	return Conn{Login: login, REST: client}, nil
+}
+
+type restKey struct{}
+
+func restFrom(ctx context.Context) (ghapi.REST, bool) {
+	r, ok := ctx.Value(restKey{}).(ghapi.REST)
+	return r, ok
 }
 
 // DefaultDeps are the real dependencies.
 func DefaultDeps() Deps {
 	return Deps{
 		Dir:         ".",
-		Identity:    account.Active,
+		Connect:     connectDefault,
 		Interactive: isTerminal(os.Stdin) && isTerminal(os.Stdout),
 		In:          os.Stdin,
 	}
@@ -54,16 +83,17 @@ func NewRoot(d Deps) *cobra.Command {
 			if runsWithoutAccount(c) {
 				return nil
 			}
-			b, err := requireAccount(d)
+			b, conn, err := requireAccount(d)
 			if err != nil {
 				return err
 			}
-			c.SetContext(account.WithBinding(c.Context(), b))
+			ctx := account.WithBinding(c.Context(), b)
+			c.SetContext(context.WithValue(ctx, restKey{}, conn.REST))
 			c.PrintErrf("gh flow: %s · %s · as %s\n", b.Host, b.Repo, b.Login)
 			return nil
 		},
 	}
-	root.AddCommand(newInit(d))
+	root.AddCommand(newInit(d), newCheck(d))
 	return root
 }
 
@@ -84,25 +114,54 @@ func runsWithoutAccount(c *cobra.Command) bool {
 }
 
 // requireAccount verifies the clone is registered and that the origin and the
-// active gh account still match the registration.
-func requireAccount(d Deps) (account.Binding, error) {
+// active gh account still match the registration. It returns the verified
+// connection, whose client the command must keep using.
+func requireAccount(d Deps) (account.Binding, Conn, error) {
 	b, ok, err := account.Load(d.Dir)
 	if err != nil {
-		return account.Binding{}, err
+		return account.Binding{}, Conn{}, err
 	}
 	if !ok {
-		return account.Binding{}, account.ErrNotRegistered
+		return account.Binding{}, Conn{}, account.ErrNotRegistered
 	}
 	remote, err := account.Origin(d.Dir)
 	if err != nil {
-		return account.Binding{}, err
+		return account.Binding{}, Conn{}, err
 	}
-	active, err := d.Identity(b.Host)
+	conn, err := d.Connect(b.Host)
 	if err != nil {
-		return account.Binding{}, err
+		return account.Binding{}, Conn{}, err
 	}
-	if err := account.Check(b, remote, active); err != nil {
-		return account.Binding{}, err
+	if err := account.Check(b, remote, conn.Login); err != nil {
+		return account.Binding{}, Conn{}, err
 	}
-	return b, nil
+	return b, conn, nil
+}
+
+// currentBranch is the branch checked out in dir.
+func currentBranch(dir string) (string, error) {
+	out, err := exec.Command("git", "-C", dir, "branch", "--show-current").Output() // #nosec G204 -- dir is the clone path chosen by this program, argument list, no shell
+	if err != nil {
+		return "", errors.New("cannot read the current branch")
+	}
+	branch := strings.TrimSpace(string(out))
+	if branch == "" {
+		return "", errors.New("not on a branch (detached HEAD); pass --pr <number>")
+	}
+	return branch, nil
+}
+
+// Sanitize makes a message safe to print: error text can come from the API
+// server, and a control character in it could rewrite the user's terminal.
+func Sanitize(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == utf8.RuneError, r < 0x20, r == 0x7f, r >= 0x80 && r < 0xa0:
+			b.WriteRune('?')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

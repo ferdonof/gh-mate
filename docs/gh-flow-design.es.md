@@ -219,6 +219,11 @@ cero y explica qué regla falla.
 
 - **En CI:** lo ejecuta la GitHub Action de `gh-flow`, configurada como check obligatorio. Toma los parámetros de `.gh-flow` desde la rama destino.
 - **En local:** sin `--pr`, valida la PR de la rama actual, así el developer ve el resultado antes que CI.
+- **Reglas** (cada una con su nombre en la salida): `branch-name` (tipo y nombre válidos); `target` (la PR apunta al destino del tipo, con la rama principal tomada de `.gh-flow`); `label` (`release` y `develop` llevan exactamente una `release-type/{major,minor,patch}`; `hotfix`, exactamente `release-type/patch`); `release-name` (`release/<servicio>-<versión>` con un servicio de `.gh-flow`); `stale-version` (la versión es la siguiente al último tag `<servicio>/*` según la label).
+- **Supuesto, por confirmar:** sin la sección `[services]`, la rama de release es `release/<versión>` y los tags son `<versión>` sin prefijo. El diseño no lo definía.
+- **Sin tag previo,** `stale-version` no se puede comprobar y no falla: la primera versión es una decisión abierta.
+- **Falla en cerrado:** si la API falla al leer la PR, `.gh-flow` o los tags, el comando termina con error y nunca con "todo bien". Los nombres de servicio de `.gh-flow` se validan, porque terminan en rutas de la API.
+- **Modo CI, pendiente:** hoy `check` exige el clon registrado con `gh flow init`. Su ejecución en la GitHub Action (sin registro, con el token de la Action y `GH_HOST`) se implementa junto con la Action.
 
 ### Registro de cambios (`CHANGELOG.md`)
 

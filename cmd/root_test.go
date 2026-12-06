@@ -2,12 +2,16 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/spf13/cobra"
 
 	"gh-flow/internal/account"
@@ -19,6 +23,23 @@ type env struct {
 	ran    bool   // the probe command ran
 	out    *bytes.Buffer
 	errOut *bytes.Buffer
+	pages  map[string]string // canned API answers by exact request path
+	calls  []string          // API paths requested
+}
+
+// Get serves the canned pages; an unexpected path fails the test.
+func (e *env) Get(path string, resp interface{}) error {
+	e.calls = append(e.calls, path)
+	body, ok := e.pages[path]
+	if !ok {
+		return errors.New("unexpected API request: " + path)
+	}
+	if strings.HasPrefix(body, "HTTP ") {
+		var code int
+		_, _ = fmt.Sscanf(body, "HTTP %d", &code)
+		return &api.HTTPError{StatusCode: code, Message: "stub"}
+	}
+	return json.Unmarshal([]byte(body), resp)
 }
 
 func newEnv(t *testing.T, origin string) *env {
@@ -37,11 +58,11 @@ func newEnv(t *testing.T, origin string) *env {
 func (e *env) run(interactive bool, stdin string, args ...string) error {
 	root := NewRoot(Deps{
 		Dir: e.dir,
-		Identity: func(host string) (string, error) {
+		Connect: func(host string) (Conn, error) {
 			if e.active == "" {
-				return "", errors.New("no gh login for " + host)
+				return Conn{}, errors.New("no gh login for " + host)
 			}
-			return e.active, nil
+			return Conn{Login: e.active, REST: e}, nil
 		},
 		Interactive: interactive,
 		In:          strings.NewReader(stdin),
@@ -222,5 +243,192 @@ func TestIsTerminalIsFalseForDevNull(t *testing.T) {
 	defer f.Close()
 	if isTerminal(f) {
 		t.Error("/dev/null is a character device but not a terminal")
+	}
+}
+
+// ---- gh flow check
+
+func (e *env) register(t *testing.T) {
+	t.Helper()
+	if err := e.run(false, "", "init", "--login", "alice"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) checkout(t *testing.T, branch string) {
+	t.Helper()
+	if out, err := exec.Command("git", "-C", e.dir, "checkout", "-q", "-b", branch).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+}
+
+const prPath = "repos/acme/gh-flow/pulls/7"
+const cfgDevelop = "repos/acme/gh-flow/contents/.gh-flow?ref=develop"
+const cfgMain = "repos/acme/gh-flow/contents/.gh-flow?ref=main"
+
+func pr(head, base string, labels ...string) string {
+	var ls []string
+	for _, l := range labels {
+		ls = append(ls, fmt.Sprintf(`{"name":%q}`, l))
+	}
+	return fmt.Sprintf(`{"number":7,"head":{"ref":%q},"base":{"ref":%q},"labels":[%s]}`, head, base, strings.Join(ls, ","))
+}
+
+func TestCheckPassesAValidPR(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e.register(t)
+	e.pages = map[string]string{prPath: pr("feature/proj-31-login", "develop"), cfgDevelop: "HTTP 404"}
+	if err := e.run(false, "", "check", "--pr", "7"); err != nil {
+		t.Fatalf("err = %v\n%s", err, e.out)
+	}
+	if !strings.Contains(e.out.String(), "follows the Gitflow model") {
+		t.Errorf("out = %q", e.out)
+	}
+}
+
+func TestCheckFailsAndExplainsEveryBrokenRule(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e.register(t)
+	e.pages = map[string]string{prPath: pr("release/billing-1.5.0", "develop"), cfgDevelop: "[services]\n"}
+	e.pages[cfgDevelop] = "HTTP 404"
+	err := e.run(false, "", "check", "--pr", "7")
+	if err == nil {
+		t.Fatal("expected a failure")
+	}
+	for _, w := range []string{"[target]", "[label]", "main"} {
+		if !strings.Contains(e.out.String(), w) {
+			t.Errorf("output missing %q:\n%s", w, e.out)
+		}
+	}
+	if !strings.Contains(err.Error(), "failed") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestCheckReadsTheConfigFromTheTargetBranchNeverFromTheHead(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e.register(t)
+	e.pages = map[string]string{
+		prPath:  pr("release/billing-1.5.0", "main", "release-type/minor"),
+		cfgMain: base64File("[services]\n    list = billing\n"),
+		"repos/acme/gh-flow/git/matching-refs/tags/billing/?page=1&per_page=100": `[{"ref":"refs/tags/billing/1.4.0"}]`,
+	}
+	if err := e.run(false, "", "check", "--pr", "7"); err != nil {
+		t.Fatalf("err = %v\n%s", err, e.out)
+	}
+	for _, c := range e.calls {
+		if strings.Contains(c, "release") {
+			t.Errorf("the head branch must never be used to read the config: %s", c)
+		}
+	}
+}
+
+func base64File(content string) string {
+	return fmt.Sprintf(`{"type":"file","encoding":"base64","content":%q}`, base64.StdEncoding.EncodeToString([]byte(content)))
+}
+
+func TestCheckCatchesAStaleRelease(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e.register(t)
+	e.pages = map[string]string{
+		prPath:  pr("release/billing-1.5.0", "main", "release-type/minor"),
+		cfgMain: base64File("[services]\n    list = billing\n"),
+		"repos/acme/gh-flow/git/matching-refs/tags/billing/?page=1&per_page=100": `[{"ref":"refs/tags/billing/1.5.0"}]`,
+	}
+	if err := e.run(false, "", "check", "--pr", "7"); err == nil || !strings.Contains(e.out.String(), "[stale-version]") {
+		t.Fatalf("err = %v\n%s", err, e.out)
+	}
+}
+
+func TestCheckFailsClosedWhenTheAPIFails(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e.register(t)
+	e.pages = map[string]string{
+		prPath:  pr("release/billing-1.5.0", "main", "release-type/minor"),
+		cfgMain: base64File("[services]\n    list = billing\n"),
+		"repos/acme/gh-flow/git/matching-refs/tags/billing/?page=1&per_page=100": "HTTP 500",
+	}
+	err := e.run(false, "", "check", "--pr", "7")
+	if err == nil || strings.Contains(e.out.String(), "follows the Gitflow model") {
+		t.Fatalf("an API failure must never pass: err=%v out=%q", err, e.out)
+	}
+	e.pages = map[string]string{prPath: "HTTP 500"}
+	if err := e.run(false, "", "check", "--pr", "7"); err == nil {
+		t.Error("an unreadable PR must fail")
+	}
+}
+
+func TestCheckUsesTheCurrentBranchWithoutPR(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e.register(t)
+	e.checkout(t, "feature/proj-31-login")
+	e.pages = map[string]string{
+		"repos/acme/gh-flow/pulls?head=acme%3Afeature%2Fproj-31-login&per_page=100&state=open": "[" + pr("feature/proj-31-login", "develop") + "]",
+		cfgDevelop: "HTTP 404",
+	}
+	if err := e.run(false, "", "check"); err != nil {
+		t.Fatalf("err = %v\n%s", err, e.out)
+	}
+}
+
+func TestCheckWithoutPRTellsWhenThereIsNone(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e.register(t)
+	e.checkout(t, "feature/proj-31-login")
+	e.pages = map[string]string{"repos/acme/gh-flow/pulls?head=acme%3Afeature%2Fproj-31-login&per_page=100&state=open": "[]"}
+	err := e.run(false, "", "check")
+	if err == nil || !strings.Contains(err.Error(), "--pr") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestCheckRejectsABadPRNumber(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e.register(t)
+	for _, n := range []string{"0", "-4", "abc"} {
+		if err := e.run(false, "", "check", "--pr", n); err == nil {
+			t.Errorf("--pr %s: expected an error", n)
+		}
+	}
+	if len(e.calls) != 0 {
+		t.Errorf("a bad number must not reach the API: %v", e.calls)
+	}
+}
+
+func TestCheckNeedsARegisteredClone(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	err := e.run(false, "", "check", "--pr", "7")
+	if err == nil || !strings.Contains(err.Error(), "gh flow init") {
+		t.Errorf("err = %v", err)
+	}
+	if len(e.calls) != 0 {
+		t.Errorf("nothing may be requested before the registration is verified: %v", e.calls)
+	}
+}
+
+func TestCheckPrintsNoRawControlCharactersFromTheAPI(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e.register(t)
+	e.pages = map[string]string{prPath: pr("feature/proj-1-x", "dev\x1b[31m"), "repos/acme/gh-flow/contents/.gh-flow?ref=dev%1B%5B31m": "HTTP 404"}
+	_ = e.run(false, "", "check", "--pr", "7")
+	if strings.ContainsAny(e.out.String()+e.errOut.String(), "\x1b") {
+		t.Errorf("raw escape in the output: %q %q", e.out, e.errOut)
+	}
+}
+
+func TestSanitizeNeverLetsControlCharactersReachTheTerminal(t *testing.T) {
+	cases := map[string]string{
+		"plain error":              "plain error",
+		"a\x1b[31mred\x1b[0m":      "a?[31mred?[0m",
+		"line1\nline2\r\n":         "line1?line2??",
+		"bell\x07 nul\x00 del\x7f": "bell? nul? del?",
+		"c1 \u009b31m":             "c1 ?31m",
+		"unicode ok: año, 日本語, ✓":  "unicode ok: año, 日本語, ✓",
+		"bad utf8 \xff\xfe":        "bad utf8 ??",
+	}
+	for in, want := range cases {
+		if got := Sanitize(in); got != want {
+			t.Errorf("Sanitize(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

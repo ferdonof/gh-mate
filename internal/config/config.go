@@ -12,7 +12,10 @@ import (
 	"strings"
 )
 
-var mainPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]*$`)
+var (
+	mainPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]*$`)
+	servicePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+)
 
 // Config holds the per-repository parameters.
 type Config struct {
@@ -73,8 +76,29 @@ func Parse(content []byte) (Config, error) {
 			}
 			cfg.Main = value
 		case "services.list":
-			cfg.Services = strings.Fields(value)
+			services, err := parseServices(value)
+			if err != nil {
+				return Config{}, err
+			}
+			cfg.Services = services
 		}
 	}
 	return cfg, nil
+}
+
+// parseServices checks every service name: they end up in branch names, tag
+// prefixes and API paths, and the file comes from a branch anyone can push to.
+func parseServices(value string) ([]string, error) {
+	services := strings.Fields(value)
+	seen := map[string]bool{}
+	for _, s := range services {
+		if !servicePattern.MatchString(s) {
+			return nil, fmt.Errorf(".gh-flow: services.list has the invalid service name %q", s)
+		}
+		if seen[strings.ToLower(s)] {
+			return nil, fmt.Errorf(".gh-flow: services.list has %q twice (names are compared ignoring case)", s)
+		}
+		seen[strings.ToLower(s)] = true
+	}
+	return services, nil
 }

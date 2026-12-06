@@ -219,6 +219,11 @@ explains which rule fails.
 
 - **In CI:** the `gh-flow` GitHub Action runs it as a required check. It takes the `.gh-flow` parameters from the target branch.
 - **Locally:** without `--pr`, it validates the current branch's PR, so the developer sees the result before CI does.
+- **Rules** (each named in the output): `branch-name` (valid type and name); `target` (the PR targets the type's target, with the main branch taken from `.gh-flow`); `label` (`release` and `develop` carry exactly one `release-type/{major,minor,patch}`; `hotfix` exactly `release-type/patch`); `release-name` (`release/<service>-<version>` with a service from `.gh-flow`); `stale-version` (the version is the next one after the latest `<service>/*` tag for the label).
+- **Assumption, to confirm:** without a `[services]` section, the release branch is `release/<version>` and the tags are plain `<version>`. The design did not define it.
+- **With no previous tag,** `stale-version` cannot be checked and does not fail: the first version is an open decision.
+- **Fails closed:** if the API fails while reading the PR, `.gh-flow` or the tags, the command ends with an error, never with "all good". Service names from `.gh-flow` are validated, because they end up in API paths.
+- **CI mode, pending:** today `check` requires the clone to be registered with `gh flow init`. Running it in the GitHub Action (no registration, with the Action's token and `GH_HOST`) is implemented together with the Action.
 
 ### Changelog (`CHANGELOG.md`)
 

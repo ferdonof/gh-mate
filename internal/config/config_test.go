@@ -94,10 +94,8 @@ func TestParseDoesNotLetAValueForgeAnotherKey(t *testing.T) {
 		t.Errorf("services were forged: %v", c.Services)
 	}
 	c, err = Parse([]byte("[services]\n    list = \"a\\nflow.main=Bad b\"\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Main != "main" {
+	// Rejecting the file is the safest outcome; accepting it must not forge main.
+	if err == nil && c.Main != "main" {
 		t.Errorf("main was forged: %q", c.Main)
 	}
 }
@@ -114,5 +112,18 @@ func TestParseDoesNotFollowIncludes(t *testing.T) {
 	}
 	if c.Main != "main" {
 		t.Errorf("an include was followed: %+v", c)
+	}
+}
+
+func TestParseRejectsHostileServiceNames(t *testing.T) {
+	for _, list := range []string{"../x", "a/b", "-x", "a?b", "a#b", "ok ../evil", "a\\\\u001b[31m", "billing Billing"} {
+		_, err := Parse([]byte("[services]\n    list = \"" + list + "\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "services.list") {
+			t.Errorf("%q: err = %v", list, err)
+		}
+	}
+	c, err := Parse([]byte("[services]\n    list = billing mailController x.y_z-1\n"))
+	if err != nil || len(c.Services) != 3 {
+		t.Errorf("valid names: %+v %v", c, err)
 	}
 }

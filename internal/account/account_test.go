@@ -180,12 +180,12 @@ func TestTrustedHost(t *testing.T) {
 	}
 }
 
-func TestActiveRefusesUnknownHostsWithoutSendingCredentials(t *testing.T) {
+func TestConnectRefusesUnknownHostsWithoutSendingCredentials(t *testing.T) {
 	t.Setenv("GH_ENTERPRISE_TOKEN", "must-not-leave-this-machine")
 	t.Setenv("GITHUB_ENTERPRISE_TOKEN", "must-not-leave-this-machine")
 	t.Setenv("GH_HOST", "")
 	t.Setenv("GH_CONFIG_DIR", t.TempDir()) // no hosts.yml: gh knows no enterprise host
-	_, err := Active("evil.example.org")
+	_, _, err := Connect("evil.example.org")
 	if err == nil || !strings.Contains(err.Error(), "not a host gh knows") {
 		t.Fatalf("err = %v", err)
 	}

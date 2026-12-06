@@ -1,0 +1,78 @@
+// Package version handles the semantic versions gh flow publishes as tags.
+// Only plain MAJOR.MINOR.PATCH is accepted: no prefix, no pre-release, no build metadata.
+package version
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Version is MAJOR.MINOR.PATCH.
+type Version struct{ Major, Minor, Patch int }
+
+var pattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// Parse reads a strict MAJOR.MINOR.PATCH.
+func Parse(s string) (Version, error) {
+	m := pattern.FindStringSubmatch(s)
+	if m == nil {
+		return Version{}, fmt.Errorf("%q is not a MAJOR.MINOR.PATCH version", s)
+	}
+	var n [3]int
+	for i := range n {
+		v, err := strconv.Atoi(m[i+1])
+		if err != nil {
+			return Version{}, fmt.Errorf("%q: number out of range", s)
+		}
+		n[i] = v
+	}
+	return Version{n[0], n[1], n[2]}, nil
+}
+
+func (v Version) String() string { return fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch) }
+
+// Bump applies "major", "minor" or "patch".
+func (v Version) Bump(kind string) (Version, error) {
+	switch kind {
+	case "major":
+		return Version{v.Major + 1, 0, 0}, nil
+	case "minor":
+		return Version{v.Major, v.Minor + 1, 0}, nil
+	case "patch":
+		return Version{v.Major, v.Minor, v.Patch + 1}, nil
+	}
+	return Version{}, fmt.Errorf("unknown increment %q: expected major, minor or patch", kind)
+}
+
+// Less orders versions numerically.
+func (v Version) Less(o Version) bool {
+	if v.Major != o.Major {
+		return v.Major < o.Major
+	}
+	if v.Minor != o.Minor {
+		return v.Minor < o.Minor
+	}
+	return v.Patch < o.Patch
+}
+
+// Latest returns the highest version among tags named prefix+MAJOR.MINOR.PATCH
+// (prefix is "<service>/" in a monorepo and "" otherwise). Other tags are ignored.
+func Latest(prefix string, tags []string) (Version, bool) {
+	var best Version
+	found := false
+	for _, tag := range tags {
+		if !strings.HasPrefix(tag, prefix) {
+			continue
+		}
+		v, err := Parse(tag[len(prefix):])
+		if err != nil {
+			continue
+		}
+		if !found || best.Less(v) {
+			best, found = v, true
+		}
+	}
+	return best, found
+}

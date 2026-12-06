@@ -9,7 +9,7 @@ import (
 
 func main() {
 	if err := cmd.NewRoot(cmd.DefaultDeps()).Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, cmd.Sanitize(err.Error()))
 		os.Exit(1)
 	}
 }

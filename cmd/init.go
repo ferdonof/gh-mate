@@ -26,10 +26,11 @@ func newInit(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			active, err := d.Identity(remote.Host)
+			conn, err := d.Connect(remote.Host)
 			if err != nil {
 				return err
 			}
+			active := conn.Login
 			switch {
 			case login != "":
 				if !strings.EqualFold(login, active) {

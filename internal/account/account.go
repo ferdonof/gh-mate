@@ -80,6 +80,12 @@ func Origin(dir string) (Remote, error) {
 // Binding is the registration of a clone: which host, account and repository.
 type Binding struct{ Host, Login, Repo string }
 
+// ValidFullName reports whether s is a safe <owner>/<repo>.
+func ValidFullName(s string) bool {
+	owner, repo, ok := strings.Cut(s, "/")
+	return ok && ownerPattern.MatchString(owner) && validRepoName(repo)
+}
+
 // Validate checks every field against the strict patterns.
 func (b Binding) Validate() error {
 	owner, repo, ok := strings.Cut(b.Repo, "/")
@@ -200,20 +206,27 @@ func trustedHost(host string, known []string) bool {
 	return false
 }
 
-// Active returns the login of the account gh would use on host.
-func Active(host string) (string, error) {
+// Connect returns the login of the account gh would use on host together with
+// the client that proved it. Later API calls must reuse this client: looking
+// the token up again would let a "gh auth switch" slip in between the identity
+// check and the work.
+func Connect(host string) (string, *api.RESTClient, error) {
 	if !trustedHost(host, auth.KnownHosts()) {
-		return "", fmt.Errorf("%s is not a host gh knows, so no credentials are sent to it; if it is yours, run: gh auth login --hostname %s", host, host)
+		return "", nil, fmt.Errorf("%s is not a host gh knows, so no credentials are sent to it; if it is yours, run: gh auth login --hostname %s", host, host)
 	}
 	token, _ := auth.TokenForHost(host)
 	if token == "" {
-		return "", fmt.Errorf("no gh login for %s; run: gh auth login --hostname %s", host, host)
+		return "", nil, fmt.Errorf("no gh login for %s; run: gh auth login --hostname %s", host, host)
 	}
 	client, err := api.NewRESTClient(api.ClientOptions{Host: host, AuthToken: token, Timeout: 15 * time.Second})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return FetchLogin(client)
+	login, err := FetchLogin(client)
+	if err != nil {
+		return "", nil, err
+	}
+	return login, client, nil
 }
 
 type ctxKey struct{}

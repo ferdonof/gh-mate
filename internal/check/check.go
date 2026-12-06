@@ -1,0 +1,168 @@
+// Package check validates a pull request against the fixed Gitflow model.
+// It is pure: everything it needs comes in through Input, so the same rules
+// run in the developer's terminal and in CI.
+package check
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"gh-flow/internal/config"
+	"gh-flow/internal/model"
+	"gh-flow/internal/version"
+)
+
+// Input is everything the rules need to know about a PR.
+type Input struct {
+	Head   string // head branch of the PR
+	Base   string // base (target) branch of the PR
+	Labels []string
+	Config config.Config // read from the PR's TARGET branch, never from its head
+	// Tags returns the names of the tags that start with prefix.
+	Tags func(prefix string) ([]string, error)
+}
+
+// Violation is one broken rule.
+type Violation struct{ Rule, Message string }
+
+const labelPrefix = "release-type/"
+
+var (
+	releaseName = regexp.MustCompile(`^(.+)-([0-9]+\.[0-9]+\.[0-9]+)$`)
+	increments  = map[string]bool{"major": true, "minor": true, "patch": true}
+)
+
+// Validate returns every broken rule. An error means the PR could not be
+// validated (for example the tags could not be read); it is never a pass.
+func Validate(in Input) ([]Violation, error) {
+	p, err := model.Parse(in.Head)
+	if err != nil {
+		return []Violation{{"branch-name", err.Error()}}, nil
+	}
+	var vs []Violation
+
+	want := model.ResolveBranch(p.Def.Target, in.Config.Main)
+	if in.Base != want {
+		vs = append(vs, Violation{"target", fmt.Sprintf("a %s PR must target %s, not %q", describe(p), want, in.Base)})
+	}
+
+	bump, labelOK, lv := checkLabels(p, in.Labels)
+	vs = append(vs, lv...)
+
+	if p.Kind == "release" {
+		rv, err := checkRelease(p, in, bump, labelOK)
+		if err != nil {
+			return nil, err
+		}
+		vs = append(vs, rv...)
+	}
+	return vs, nil
+}
+
+func describe(p model.Parsed) string {
+	if p.Kind == model.Develop {
+		return model.Develop + " branch"
+	}
+	return p.Kind + "/* branch"
+}
+
+// checkLabels returns the increment the release-type label announces.
+func checkLabels(p model.Parsed, labels []string) (bump string, ok bool, vs []Violation) {
+	var found []string
+	for _, l := range labels {
+		if strings.HasPrefix(l, labelPrefix) {
+			found = append(found, strings.TrimPrefix(l, labelPrefix))
+		}
+	}
+	switch p.Kind {
+	case "release", model.Develop:
+		if len(found) != 1 || !increments[found[0]] {
+			return "", false, []Violation{{"label", fmt.Sprintf("a %s PR needs exactly one of release-type/major, release-type/minor or release-type/patch, found %s", describe(p), listOrNone(found))}}
+		}
+		return found[0], true, nil
+	case "hotfix":
+		if len(found) != 1 || found[0] != "patch" {
+			return "", false, []Violation{{"label", fmt.Sprintf("a hotfix/* PR needs exactly the label release-type/patch, found %s", listOrNone(found))}}
+		}
+		return "patch", true, nil
+	}
+	return "", false, nil
+}
+
+func listOrNone(found []string) string {
+	if len(found) == 0 {
+		return "none"
+	}
+	quoted := make([]string, len(found))
+	for i, f := range found {
+		quoted[i] = fmt.Sprintf("%q", labelPrefix+f) // labels come from the API: never print them raw
+	}
+	return strings.Join(quoted, ", ")
+}
+
+// checkRelease validates release/<service>-<version> and that the version is
+// still the next one after the latest tag.
+func checkRelease(p model.Parsed, in Input, bump string, labelOK bool) ([]Violation, error) {
+	service, announced, ok := splitRelease(p.Name, in.Config.Services)
+	if !ok {
+		shape := "release/<service>-<MAJOR.MINOR.PATCH> with a service listed in .gh-flow"
+		if len(in.Config.Services) == 0 {
+			shape = "release/<MAJOR.MINOR.PATCH>"
+		}
+		return []Violation{{"release-name", fmt.Sprintf("release branch %q must look like %s", in.Head, shape)}}, nil
+	}
+	if !labelOK {
+		return nil, nil // the label rule already failed; there is no increment to compare with
+	}
+	prefix := ""
+	if service != "" {
+		prefix = service + "/"
+	}
+	tags, err := in.Tags(prefix)
+	if err != nil {
+		return nil, fmt.Errorf("reading the tags of %q: %w", strings.TrimSuffix(prefix, "/"), err)
+	}
+	current, found := version.Latest(prefix, tags)
+	if !found {
+		return nil, nil // the first version of a service is an open decision; nothing to compare
+	}
+	next, err := current.Bump(bump)
+	if err != nil {
+		return nil, err
+	}
+	if announced != next {
+		name := service
+		if name == "" {
+			name = "the repository"
+		}
+		return []Violation{{"stale-version", fmt.Sprintf("%s announces %s, but the next version of %s after %s with %s%s is %s; recreate the branch with gh flow start",
+			in.Head, announced, name, current, labelPrefix, bump, next)}}, nil
+	}
+	return nil, nil
+}
+
+// splitRelease reads the name of a release branch. With services configured it
+// is <service>-<version> (the service in lowercase, as the model requires); the
+// returned service keeps the name written in .gh-flow. Without services it is
+// just <version>.
+func splitRelease(name string, services []string) (service string, v version.Version, ok bool) {
+	if len(services) == 0 {
+		v, err := version.Parse(name)
+		return "", v, err == nil
+	}
+	m := releaseName.FindStringSubmatch(name)
+	if m == nil {
+		return "", version.Version{}, false
+	}
+	v, err := version.Parse(m[2])
+	if err != nil {
+		return "", version.Version{}, false
+	}
+	for _, s := range services {
+		if strings.EqualFold(s, m[1]) {
+			return s, v, true
+		}
+	}
+	return "", version.Version{}, false
+}
