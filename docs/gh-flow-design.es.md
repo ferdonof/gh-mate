@@ -158,6 +158,14 @@ Para iniciar una release: `gh flow start release <servicio> <major|minor|patch>`
 - **El nombre de la rama es informativo, no la fuente de la versión.** Al mergear, CI calcula la versión a partir de la label y del último tag, no del nombre. Si otra release entra antes, el nombre queda desactualizado y `gh flow check` falla (ver abajo) en lugar de dejar que se publique una versión distinta de la anunciada.
 - Actualiza el `CHANGELOG.md` en la rama con un commit (ver *Registro de cambios* más abajo).
 
+**Estado de la implementación de `start` (2026-12-06, verificado en `github.com`):**
+- **Hecho:** los pasos 1 a 8 para `feature`, `bugfix`, `chore`, `hotfix` y `release`, idempotentes (retoma una rama local, una rama solo remota, un push que falló, una PR que falló y una rama sin el commit vacío). El título es `feat(PROJ-31): login` (la clave como *scope*, para que la lea el CHANGELOG sin ambigüedad) y `release: <servicio> <versión>`. La PR siempre se crea en draft, con la label del tipo.
+- **Dónde lee `.gh-flow`:** de la rama `develop`, porque hace falta antes de saber cuál es la rama principal. `check` lo lee de la rama **destino** de la PR; las dos copias convergen con las PRs `automated/sync-*`.
+- **Árbol limpio:** solo cuentan los cambios en archivos **versionados**; los archivos sin seguimiento no impiden cambiar de rama.
+- **Release sin tag previo:** falla y no crea nada, porque la primera versión es una decisión abierta (§10). Hay que crear el primer tag a mano.
+- **Credenciales:** `gh flow` usa el token de `gh` para la API, pero `git push` usa las credenciales de `git`. Si falla, ejecuta `gh auth setup-git` o usa un remoto SSH; el comando se puede repetir.
+- **Pendiente:** el `CHANGELOG.md` de la release (T4), el formulario interactivo, `--dry-run`, la plantilla de PR, y detectar que una rama existente se creó desde otra base (hoy se retoma tal cual). Si la label `release-type/*` no existe en el repositorio, el comportamiento de GitHub al añadirla no está verificado.
+
 ### `gh flow status`
 
 Muestra, para la rama actual:

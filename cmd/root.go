@@ -20,9 +20,10 @@ import (
 // Deps are the outside-world dependencies of the commands, injected so tests
 // can replace them.
 type Deps struct {
-	Dir         string                          // repository directory; "" means the current one
-	Connect     func(host string) (Conn, error) // the account gh would use on host, and the client that proved it
-	Interactive bool                            // stdin and stdout are a terminal
+	Dir         string                                   // repository directory; "" means the current one
+	Connect     func(host string) (Conn, error)          // the account gh would use on host, and the client that proved it
+	Origin      func(dir string) (account.Remote, error) // the repository origin points to; account.Origin when nil
+	Interactive bool                                     // stdin and stdout are a terminal
 	In          io.Reader
 }
 
@@ -71,6 +72,9 @@ func NewRoot(d Deps) *cobra.Command {
 	if d.Dir == "" {
 		d.Dir = "."
 	}
+	if d.Origin == nil {
+		d.Origin = account.Origin
+	}
 	root := &cobra.Command{
 		Use:           "flow",
 		Short:         "Guide developers through the Gitflow branch lifecycle",
@@ -93,7 +97,7 @@ func NewRoot(d Deps) *cobra.Command {
 			return nil
 		},
 	}
-	root.AddCommand(newInit(d), newCheck(d))
+	root.AddCommand(newInit(d), newCheck(d), newStart(d))
 	return root
 }
 
@@ -124,7 +128,7 @@ func requireAccount(d Deps) (account.Binding, Conn, error) {
 	if !ok {
 		return account.Binding{}, Conn{}, account.ErrNotRegistered
 	}
-	remote, err := account.Origin(d.Dir)
+	remote, err := d.Origin(d.Dir)
 	if err != nil {
 		return account.Binding{}, Conn{}, err
 	}

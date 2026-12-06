@@ -98,6 +98,9 @@ func Parse(branch string) (Parsed, error) {
 	return Parsed{Kind: kind, Name: name, Def: d}, nil
 }
 
+// ValidName reports whether name is a valid branch name part on its own.
+func ValidName(name string) bool { return namePattern.MatchString(name) }
+
 // JiraKey extracts the Jira key a branch name starts with, in uppercase.
 func JiraKey(name string) (string, bool) {
 	m := jiraPattern.FindStringSubmatch(name)

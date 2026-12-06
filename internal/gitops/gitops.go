@@ -1,0 +1,164 @@
+// Package gitops runs the few git commands gh flow needs. Every branch name is
+// checked against a strict pattern before it reaches git, git is started
+// without a shell, and "--" is used wherever git accepts it.
+package gitops
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var branchPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]*$`)
+
+func validBranch(b string) error {
+	if !branchPattern.MatchString(b) || strings.Contains(b, "..") || strings.Contains(b, "//") ||
+		strings.HasSuffix(b, "/") || strings.HasSuffix(b, ".") || strings.HasSuffix(b, ".lock") {
+		return fmt.Errorf("%q is not a branch name gh flow will pass to git", b)
+	}
+	return nil
+}
+
+func validBranches(bs ...string) error {
+	for _, b := range bs {
+		if err := validBranch(b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Repo is a clone on disk.
+type Repo struct{ Dir string }
+
+func (r Repo) run(args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", r.Dir}, args...)...) // #nosec G204 -- every argument is a constant or a validated branch name, no shell
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return stdout.String(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.String(), nil
+}
+
+// Clean fails when tracked files have uncommitted changes. Untracked files do
+// not block a branch switch.
+func (r Repo) Clean() error {
+	out, err := r.run("status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(out) != "" {
+		return errors.New("the working tree has uncommitted changes; commit or stash them first (gh flow never stashes for you)")
+	}
+	return nil
+}
+
+// Fetch updates origin/<branch>.
+func (r Repo) Fetch(branch string) error {
+	if err := validBranch(branch); err != nil {
+		return err
+	}
+	_, err := r.run("fetch", "--quiet", "--no-tags", "--", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
+	return err
+}
+
+// LocalExists reports whether the branch exists in the clone.
+func (r Repo) LocalExists(branch string) (bool, error) {
+	if err := validBranch(branch); err != nil {
+		return false, err
+	}
+	cmd := exec.Command("git", "-C", r.Dir, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch) // #nosec G204 -- validated branch name, no shell
+	err := cmd.Run()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &ee) && ee.ExitCode() == 1:
+		return false, nil
+	}
+	return false, fmt.Errorf("looking for branch %q: %w", branch, err)
+}
+
+// RemoteExists asks origin whether it has the branch.
+func (r Repo) RemoteExists(branch string) (bool, error) {
+	if err := validBranch(branch); err != nil {
+		return false, err
+	}
+	ref := "refs/heads/" + branch
+	out, err := r.run("ls-remote", "--heads", "--", "origin", ref)
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if _, name, ok := strings.Cut(line, "\t"); ok && name == ref {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// CreateFrom creates the branch at origin/<base> and switches to it, without
+// tracking the base.
+func (r Repo) CreateFrom(branch, base string) error {
+	if err := validBranches(branch, base); err != nil {
+		return err
+	}
+	_, err := r.run("switch", "--no-track", "-c", branch, "refs/remotes/origin/"+base)
+	return err
+}
+
+// Switch checks out an existing local branch.
+func (r Repo) Switch(branch string) error {
+	if err := validBranch(branch); err != nil {
+		return err
+	}
+	_, err := r.run("switch", branch)
+	return err
+}
+
+// SwitchRemote creates a local branch that tracks origin/<branch>.
+func (r Repo) SwitchRemote(branch string) error {
+	if err := validBranch(branch); err != nil {
+		return err
+	}
+	_, err := r.run("switch", "--track", "-c", branch, "refs/remotes/origin/"+branch)
+	return err
+}
+
+// Ahead counts the commits the branch has that origin/<base> does not.
+func (r Repo) Ahead(branch, base string) (int, error) {
+	if err := validBranches(branch, base); err != nil {
+		return 0, err
+	}
+	out, err := r.run("rev-list", "--count", "refs/remotes/origin/"+base+"..refs/heads/"+branch)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return 0, fmt.Errorf("unexpected rev-list output %q", out)
+	}
+	return n, nil
+}
+
+// EmptyCommit commits nothing, so the branch differs from its base and GitHub
+// accepts a PR for it. It honours the user's signing configuration.
+func (r Repo) EmptyCommit(message string) error {
+	_, err := r.run("commit", "--allow-empty", "-m", message)
+	return err
+}
+
+// Push publishes the branch and sets its upstream. Pushing what is already
+// there changes nothing.
+func (r Repo) Push(branch string) error {
+	if err := validBranch(branch); err != nil {
+		return err
+	}
+	_, err := r.run("push", "--set-upstream", "--", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
+	return err
+}

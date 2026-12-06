@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -25,6 +26,26 @@ type env struct {
 	errOut *bytes.Buffer
 	pages  map[string]string // canned API answers by exact request path
 	calls  []string          // API paths requested
+
+	postPages map[string]string // canned answers to writes by exact path
+	posts     []string          // "path body" of every write
+	origin    func(dir string) (account.Remote, error)
+}
+
+// Post records the write and serves the canned answer.
+func (e *env) Post(path string, body io.Reader, resp interface{}) error {
+	data, _ := io.ReadAll(body)
+	e.posts = append(e.posts, path+" "+string(data))
+	out, ok := e.postPages[path]
+	if !ok {
+		return errors.New("unexpected API write: " + path)
+	}
+	if strings.HasPrefix(out, "HTTP ") {
+		var code int
+		_, _ = fmt.Sscanf(out, "HTTP %d", &code)
+		return &api.HTTPError{StatusCode: code, Message: "stub"}
+	}
+	return json.Unmarshal([]byte(out), resp)
 }
 
 // Get serves the canned pages; an unexpected path fails the test.
@@ -64,6 +85,7 @@ func (e *env) run(interactive bool, stdin string, args ...string) error {
 			}
 			return Conn{Login: e.active, REST: e}, nil
 		},
+		Origin:      e.origin,
 		Interactive: interactive,
 		In:          strings.NewReader(stdin),
 	})

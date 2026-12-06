@@ -22,7 +22,7 @@ func newInit(d Deps) *cobra.Command {
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{skipAccount: "true"},
 		RunE: func(c *cobra.Command, _ []string) error {
-			remote, err := account.Origin(d.Dir)
+			remote, err := d.Origin(d.Dir)
 			if err != nil {
 				return err
 			}

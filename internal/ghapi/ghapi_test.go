@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -14,9 +15,24 @@ import (
 // fake serves canned JSON by exact request path; an unexpected path fails the
 // test, so a wrong or unescaped URL cannot slip through.
 type fake struct {
-	t     *testing.T
-	pages map[string]string
-	calls []string
+	t      *testing.T
+	pages  map[string]string
+	calls  []string
+	posts  []string // "path body" of every write
+	postFn func(path string) (string, error)
+}
+
+func (f *fake) Post(path string, body io.Reader, resp interface{}) error {
+	data, _ := io.ReadAll(body)
+	f.posts = append(f.posts, path+" "+string(data))
+	if f.postFn == nil {
+		return errors.New("unexpected write")
+	}
+	out, err := f.postFn(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(out), resp)
 }
 
 func (f *fake) Get(path string, resp interface{}) error {
@@ -228,5 +244,74 @@ func TestTagsRejectsAResponseWithOtherRefs(t *testing.T) {
 	tags, err := c.Tags("billing/")
 	if err != nil || len(tags) != 1 || tags[0] != "billing/1.5.0" {
 		t.Errorf("only refs/tags/ entries count: %v %v", tags, err)
+	}
+}
+
+func TestCreatePullRequestSendsADraftWithTheGivenFields(t *testing.T) {
+	c, f := newClient(t, nil)
+	f.postFn = func(string) (string, error) {
+		return `{"number":9,"state":"open","html_url":"https://github.com/acme/gh-flow/pull/9","head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"},"labels":[]}`, nil
+	}
+	pr, err := c.CreatePullRequest(NewPullRequest{Title: "feat: \"x\"", Body: "b", Head: "feature/proj-1-x", Base: "develop"})
+	if err != nil || pr.Number != 9 || pr.URL != "https://github.com/acme/gh-flow/pull/9" {
+		t.Fatalf("%+v %v", pr, err)
+	}
+	if len(f.posts) != 1 || !strings.HasPrefix(f.posts[0], "repos/acme/gh-flow/pulls ") {
+		t.Fatalf("posts = %v", f.posts)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(f.posts[0], "repos/acme/gh-flow/pulls ")), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent["draft"] != true || sent["head"] != "feature/proj-1-x" || sent["base"] != "develop" || sent["title"] != `feat: "x"` {
+		t.Errorf("sent = %v", sent)
+	}
+}
+
+func TestCreatePullRequestRefusesHostileRefsAndFailsClosed(t *testing.T) {
+	c, f := newClient(t, nil)
+	for _, in := range []NewPullRequest{
+		{Title: "t", Head: "--x", Base: "develop"},
+		{Title: "t", Head: "a..b", Base: "develop"},
+		{Title: "t", Head: "ok", Base: "b d"},
+		{Title: "", Head: "ok", Base: "develop"},
+	} {
+		if _, err := c.CreatePullRequest(in); err == nil {
+			t.Errorf("%+v: expected an error", in)
+		}
+	}
+	if len(f.posts) != 0 {
+		t.Errorf("nothing hostile may be sent: %v", f.posts)
+	}
+	f.postFn = func(string) (string, error) { return "", &api.HTTPError{StatusCode: 422, Message: "stub"} }
+	if _, err := c.CreatePullRequest(NewPullRequest{Title: "t", Head: "ok", Base: "develop"}); err == nil {
+		t.Error("an API error must be an error")
+	}
+	f.postFn = func(string) (string, error) { return `{"number":0}`, nil }
+	if _, err := c.CreatePullRequest(NewPullRequest{Title: "t", Head: "ok", Base: "develop"}); err == nil {
+		t.Error("an answer with no PR number must be an error")
+	}
+}
+
+func TestAddLabels(t *testing.T) {
+	c, f := newClient(t, nil)
+	f.postFn = func(string) (string, error) { return `[]`, nil }
+	if err := c.AddLabels(9, "release-type/minor"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.posts) != 1 || f.posts[0] != `repos/acme/gh-flow/issues/9/labels {"labels":["release-type/minor"]}` {
+		t.Errorf("posts = %v", f.posts)
+	}
+	f.posts = nil
+	for _, bad := range []string{"", "--x", "a\nb", "x\x1b[2J"} {
+		if err := c.AddLabels(9, bad); err == nil {
+			t.Errorf("label %q: expected an error", bad)
+		}
+	}
+	if err := c.AddLabels(0, "ok"); err == nil {
+		t.Error("PR number 0")
+	}
+	if len(f.posts) != 0 {
+		t.Errorf("nothing hostile may be sent: %v", f.posts)
 	}
 }

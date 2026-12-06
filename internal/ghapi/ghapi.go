@@ -5,9 +5,12 @@
 package ghapi
 
 import (
+	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"regexp"
 	"strings"
@@ -30,6 +33,7 @@ const (
 // REST is the part of the API client that is used.
 type REST interface {
 	Get(path string, response interface{}) error
+	Post(path string, body io.Reader, response interface{}) error
 }
 
 // ErrNoPullRequest means the branch has no open PR.
@@ -58,6 +62,7 @@ func New(rest REST, repo string) (*Client, error) {
 
 // PullRequest is the part of a PR that the rules look at.
 type PullRequest struct {
+	URL    string // html_url, to be printed (sanitized by the caller)
 	Number int
 	State  string // "open" or "closed"
 	Merged bool
@@ -67,10 +72,11 @@ type PullRequest struct {
 }
 
 type prJSON struct {
-	Number int    `json:"number"`
-	State  string `json:"state"`
-	Merged bool   `json:"merged"`
-	Head   struct {
+	HTMLURL string `json:"html_url"`
+	Number  int    `json:"number"`
+	State   string `json:"state"`
+	Merged  bool   `json:"merged"`
+	Head    struct {
 		Ref string `json:"ref"`
 	} `json:"head"`
 	Base struct {
@@ -82,7 +88,7 @@ type prJSON struct {
 }
 
 func (p prJSON) pr() PullRequest {
-	out := PullRequest{Number: p.Number, State: p.State, Merged: p.Merged, Head: p.Head.Ref, Base: p.Base.Ref}
+	out := PullRequest{URL: p.HTMLURL, Number: p.Number, State: p.State, Merged: p.Merged, Head: p.Head.Ref, Base: p.Base.Ref}
 	for _, l := range p.Labels {
 		out.Labels = append(out.Labels, l.Name)
 	}
@@ -190,4 +196,51 @@ func (c *Client) Tags(prefix string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// NewPullRequest is what CreatePullRequest sends. PRs are always created as drafts.
+type NewPullRequest struct{ Title, Body, Head, Base string }
+
+// CreatePullRequest opens a draft PR. It fails closed: an answer without a PR
+// number is an error, never a success.
+func (c *Client) CreatePullRequest(n NewPullRequest) (PullRequest, error) {
+	if strings.TrimSpace(n.Title) == "" || !validRef(n.Head) || !validRef(n.Base) {
+		return PullRequest{}, errors.New("cannot open a pull request with an empty title or a branch name gh flow cannot send")
+	}
+	body, err := json.Marshal(map[string]any{"title": n.Title, "body": n.Body, "head": n.Head, "base": n.Base, "draft": true})
+	if err != nil {
+		return PullRequest{}, err
+	}
+	var p prJSON
+	if err := c.rest.Post("repos/"+c.repo+"/pulls", bytes.NewReader(body), &p); err != nil {
+		return PullRequest{}, fmt.Errorf("opening the pull request for %q: %w", n.Head, err)
+	}
+	if p.Number <= 0 {
+		return PullRequest{}, errors.New("the API did not return the number of the new pull request")
+	}
+	return p.pr(), nil
+}
+
+var labelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/ -]*$`)
+
+// AddLabels adds labels to a PR. Adding one that is already there changes
+// nothing, so it is safe to repeat.
+func (c *Client) AddLabels(number int, labels ...string) error {
+	if number <= 0 {
+		return fmt.Errorf("%d is not a valid pull request number", number)
+	}
+	for _, l := range labels {
+		if !labelPattern.MatchString(l) || len(l) > 50 {
+			return fmt.Errorf("%q is not a label gh flow can send", l)
+		}
+	}
+	body, err := json.Marshal(map[string]any{"labels": labels})
+	if err != nil {
+		return err
+	}
+	var out []struct{}
+	if err := c.rest.Post(fmt.Sprintf("repos/%s/issues/%d/labels", c.repo, number), bytes.NewReader(body), &out); err != nil {
+		return fmt.Errorf("labelling pull request #%d: %w", number, err)
+	}
+	return nil
 }

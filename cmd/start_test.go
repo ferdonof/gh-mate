@@ -1,0 +1,337 @@
+package cmd
+
+import (
+	"bytes"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gh-flow/internal/account"
+)
+
+// startEnv is an env whose clone has a REAL bare repository as origin, so the
+// git side of `gh flow start` runs for real. The origin the registration check
+// sees is the GitHub one, injected.
+type startEnv struct {
+	*env
+	bare string
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func newStartEnv(t *testing.T) *startEnv {
+	t.Helper()
+	// Hermetic: the user's own git configuration (signing, hooks, aliases) must
+	// not leak into the tests.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	root := t.TempDir()
+	bare := filepath.Join(root, "remote.git")
+	seed := filepath.Join(root, "seed")
+	clone := filepath.Join(root, "clone")
+	gitIn(t, root, "init", "-q", "--bare", "-b", "develop", bare)
+	gitIn(t, root, "init", "-q", "-b", "develop", seed)
+	gitIn(t, seed, "config", "user.name", "t")
+	gitIn(t, seed, "config", "user.email", "t@example.com")
+	if err := os.WriteFile(filepath.Join(seed, "a.txt"), []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, seed, "add", ".")
+	gitIn(t, seed, "commit", "-q", "-m", "init")
+	gitIn(t, seed, "branch", "main")
+	gitIn(t, seed, "remote", "add", "origin", bare)
+	gitIn(t, seed, "push", "-q", "origin", "develop", "main")
+	gitIn(t, root, "clone", "-q", bare, clone)
+	gitIn(t, clone, "config", "user.name", "t")
+	gitIn(t, clone, "config", "user.email", "t@example.com")
+
+	e := &env{dir: clone, active: "alice", out: nil, errOut: nil,
+		pages: map[string]string{}, postPages: map[string]string{},
+		origin: func(string) (account.Remote, error) {
+			return account.Remote{Host: "github.com", Owner: "acme", Repo: "gh-flow"}, nil
+		}}
+	e.out, e.errOut = &bytes.Buffer{}, &bytes.Buffer{}
+	if err := account.Save(clone, account.Binding{Host: "github.com", Login: "alice", Repo: "acme/gh-flow"}); err != nil {
+		t.Fatal(err)
+	}
+	return &startEnv{env: e, bare: bare}
+}
+
+func (e *startEnv) prList(branch string) string {
+	q := url.Values{"head": {"acme:" + branch}, "state": {"open"}, "per_page": {"100"}}
+	return "repos/acme/gh-flow/pulls?" + q.Encode()
+}
+
+func prJSON(number int, head, base string) string {
+	return fmt.Sprintf(`{"number":%d,"state":"open","html_url":"https://github.com/acme/gh-flow/pull/%d","head":{"ref":%q},"base":{"ref":%q},"labels":[]}`, number, number, head, base)
+}
+
+// serve answers the reads of a start of branch with no PR yet and no .gh-flow.
+func (e *startEnv) serve(branch string) {
+	e.pages[cfgDevelop] = "HTTP 404"
+	e.pages[e.prList(branch)] = "[]"
+}
+
+func (e *startEnv) remoteHas(t *testing.T, branch string) bool {
+	t.Helper()
+	return gitIn(t, e.bare, "branch", "--list", branch) != ""
+}
+
+func (e *startEnv) commitsAhead(t *testing.T, branch, base string) string {
+	t.Helper()
+	return gitIn(t, e.dir, "rev-list", "--count", "origin/"+base+".."+branch)
+}
+
+func TestStartFeatureCreatesBranchCommitPushAndDraftPR(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("feature/proj-31-login")
+	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(9, "feature/proj-31-login", "develop")
+
+	if err := e.run(false, "", "start", "feature", "login", "--jira", "PROJ-31"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != "feature/proj-31-login" {
+		t.Errorf("current branch = %q", got)
+	}
+	if !e.remoteHas(t, "feature/proj-31-login") || e.commitsAhead(t, "feature/proj-31-login", "develop") != "1" {
+		t.Error("the branch must be pushed with exactly one empty commit")
+	}
+	if msg := gitIn(t, e.dir, "log", "-1", "--format=%s"); msg != "chore: start feature/proj-31-login" {
+		t.Errorf("commit = %q", msg)
+	}
+	if len(e.posts) != 1 || !strings.Contains(e.posts[0], `"draft":true`) || !strings.Contains(e.posts[0], `"base":"develop"`) ||
+		!strings.Contains(e.posts[0], `"head":"feature/proj-31-login"`) || !strings.Contains(e.posts[0], `"title":"feat(PROJ-31): login"`) {
+		t.Errorf("posts = %v", e.posts)
+	}
+	out := e.out.String()
+	if !strings.Contains(out, "feature/proj-31-login") || !strings.Contains(out, "https://github.com/acme/gh-flow/pull/9") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestStartIsIdempotent(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("feature/proj-31-login")
+	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(9, "feature/proj-31-login", "develop")
+	if err := e.run(false, "", "start", "feature", "login", "--jira", "PROJ-31"); err != nil {
+		t.Fatal(err)
+	}
+	tip := gitIn(t, e.dir, "rev-parse", "HEAD")
+
+	e.pages[e.prList("feature/proj-31-login")] = "[" + prJSON(9, "feature/proj-31-login", "develop") + "]"
+	e.posts = nil
+	gitIn(t, e.dir, "switch", "-q", "develop")
+	if err := e.run(false, "", "start", "feature", "login", "--jira", "PROJ-31"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("an existing PR must not be created again: %v", e.posts)
+	}
+	if got := gitIn(t, e.dir, "rev-parse", "HEAD"); got != tip || e.commitsAhead(t, "feature/proj-31-login", "develop") != "1" {
+		t.Error("running start again must not add commits")
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != "feature/proj-31-login" {
+		t.Errorf("start must leave the user on the branch, on %q", got)
+	}
+	if !strings.Contains(e.out.String(), "pull/9") {
+		t.Errorf("output = %q", e.out)
+	}
+}
+
+func TestStartResumesWhenCreatingThePRFailed(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("chore/bump-deps")
+	e.postPages["repos/acme/gh-flow/pulls"] = "HTTP 500"
+	if err := e.run(false, "", "start", "chore", "bump-deps"); err == nil {
+		t.Fatal("a failed PR creation must be an error")
+	}
+	if !e.remoteHas(t, "chore/bump-deps") {
+		t.Fatal("the branch stays pushed when the PR fails (design §6)")
+	}
+	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(4, "chore/bump-deps", "develop")
+	e.posts = nil
+	if err := e.run(false, "", "start", "chore", "bump-deps"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 1 || e.commitsAhead(t, "chore/bump-deps", "develop") != "1" {
+		t.Errorf("only the PR is created on the second run: posts=%v ahead=%s", e.posts, e.commitsAhead(t, "chore/bump-deps", "develop"))
+	}
+}
+
+func TestStartAddsTheEmptyCommitWhenTheBranchHasNone(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("chore/x")
+	gitIn(t, e.dir, "switch", "-q", "-c", "chore/x", "origin/develop") // a start that died before its commit
+	gitIn(t, e.dir, "switch", "-q", "develop")
+	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(5, "chore/x", "develop")
+	if err := e.run(false, "", "start", "chore", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if e.commitsAhead(t, "chore/x", "develop") != "1" {
+		t.Error("GitHub rejects a PR without commits: start must add the empty commit")
+	}
+}
+
+func TestStartRefusesADirtyTreeAndChangesNothing(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("chore/x")
+	if err := os.WriteFile(filepath.Join(e.dir, "a.txt"), []byte("dirty"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := e.run(false, "", "start", "chore", "x")
+	if err == nil || !strings.Contains(err.Error(), "uncommitted") {
+		t.Fatalf("err = %v", err)
+	}
+	if e.remoteHas(t, "chore/x") || len(e.posts) != 0 || gitIn(t, e.dir, "branch", "--show-current") != "develop" {
+		t.Error("nothing may change when the tree is dirty")
+	}
+}
+
+func TestStartRejectsBadInputBeforeTouchingGitOrTheAPI(t *testing.T) {
+	cases := [][]string{
+		{"start"},
+		{"start", "feature"},
+		{"start", "feature", "x"}, // Jira required
+		{"start", "feature", "x;rm", "--jira", "P-1"},
+		{"start", "feature", "--jira=-P-1", "x"},
+		{"start", "automated", "x"},
+		{"start", "nope", "x"},
+		{"start", "chore", "UPPER"},
+		{"start", "chore", "x", "--title", "bad\x1b[2J"},
+	}
+	for _, args := range cases {
+		e := newStartEnv(t)
+		e.pages[cfgDevelop] = "HTTP 404"
+		before := gitIn(t, e.dir, "for-each-ref")
+		if err := e.run(false, "", args...); err == nil {
+			t.Errorf("%v: expected an error", args)
+		}
+		if len(e.posts) != 0 || gitIn(t, e.dir, "for-each-ref") != before {
+			t.Errorf("%v: nothing may change", args)
+		}
+	}
+}
+
+func TestStartStopsWhenThePRTargetsAnotherBranch(t *testing.T) {
+	e := newStartEnv(t)
+	e.pages[cfgDevelop] = "HTTP 404"
+	e.pages[e.prList("chore/x")] = "[" + prJSON(2, "chore/x", "main") + "]"
+	err := e.run(false, "", "start", "chore", "x")
+	if err == nil || !strings.Contains(err.Error(), "targets") {
+		t.Errorf("err = %v", err)
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("posts = %v", e.posts)
+	}
+}
+
+func TestStartHotfixBranchesFromMainAndLabelsThePR(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("hotfix/ops-9-crash")
+	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(6, "hotfix/ops-9-crash", "main")
+	e.postPages["repos/acme/gh-flow/issues/6/labels"] = `[]`
+	if err := e.run(false, "", "start", "hotfix", "crash", "--jira", "OPS-9"); err != nil {
+		t.Fatal(err)
+	}
+	if e.commitsAhead(t, "hotfix/ops-9-crash", "main") != "1" {
+		t.Error("a hotfix is cut from main")
+	}
+	if len(e.posts) != 2 || !strings.Contains(e.posts[0], `"base":"main"`) ||
+		e.posts[1] != `repos/acme/gh-flow/issues/6/labels {"labels":["release-type/patch"]}` {
+		t.Errorf("posts = %v", e.posts)
+	}
+}
+
+func TestStartReleaseComputesTheVersionFromTheTags(t *testing.T) {
+	e := newStartEnv(t)
+	e.pages[cfgDevelop] = base64File("[services]\n    list = billing\n")
+	e.pages["repos/acme/gh-flow/git/matching-refs/tags/billing/"] = `[{"ref":"refs/tags/billing/1.4.0"},{"ref":"refs/tags/billing/1.10.0"}]`
+	e.pages[e.prList("release/billing-1.11.0")] = "[]"
+	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(8, "release/billing-1.11.0", "main")
+	e.postPages["repos/acme/gh-flow/issues/8/labels"] = `[]`
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err != nil {
+		t.Fatal(err)
+	}
+	if !e.remoteHas(t, "release/billing-1.11.0") || e.commitsAhead(t, "release/billing-1.11.0", "develop") != "1" {
+		t.Error("the release branch is cut from develop and pushed")
+	}
+	if len(e.posts) != 2 || !strings.Contains(e.posts[0], `"base":"main"`) || !strings.Contains(e.posts[0], `"title":"release: billing 1.11.0"`) ||
+		!strings.Contains(e.posts[1], `"release-type/minor"`) {
+		t.Errorf("posts = %v", e.posts)
+	}
+}
+
+func TestStartReleaseWithoutATagStopsBeforeCreatingAnything(t *testing.T) {
+	e := newStartEnv(t)
+	e.pages[cfgDevelop] = base64File("[services]\n    list = billing\n")
+	e.pages["repos/acme/gh-flow/git/matching-refs/tags/billing/"] = `[]`
+	before := gitIn(t, e.dir, "for-each-ref")
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err == nil || !strings.Contains(err.Error(), "no tag yet") {
+		t.Errorf("err = %v", err)
+	}
+	if len(e.posts) != 0 || gitIn(t, e.dir, "for-each-ref") != before {
+		t.Error("nothing may change")
+	}
+}
+
+func TestStartFailsClosedWhenTheConfigCannotBeRead(t *testing.T) {
+	e := newStartEnv(t)
+	e.pages[cfgDevelop] = "HTTP 500"
+	if err := e.run(false, "", "start", "chore", "x"); err == nil {
+		t.Error("a failing API read must not look like 'no .gh-flow'")
+	}
+	if e.remoteHas(t, "chore/x") {
+		t.Error("nothing may be pushed")
+	}
+}
+
+func TestStartRefusesToRunUnregistered(t *testing.T) {
+	e := newStartEnv(t)
+	gitIn(t, e.dir, "config", "--local", "--unset-all", "gh-flow.login")
+	if err := e.run(false, "", "start", "chore", "x"); err == nil || !strings.Contains(err.Error(), "gh flow init") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestStartExplainsAPushFailure(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("chore/x")
+	if err := os.RemoveAll(e.bare); err != nil { // the remote vanishes after the fetch would have worked
+		t.Fatal(err)
+	}
+	err := e.run(false, "", "start", "chore", "x")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("no PR may be opened when git cannot reach origin: %v", e.posts)
+	}
+}
+
+func TestStartExplainsThatGitUsesItsOwnCredentials(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("chore/x")
+	// Fetch works (origin is fine) but the push is refused by a hook.
+	hook := filepath.Join(e.bare, "hooks", "pre-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho denied >&2\nexit 1\n"), 0o700); err != nil { // #nosec G306 -- test hook
+		t.Fatal(err)
+	}
+	err := e.run(false, "", "start", "chore", "x")
+	if err == nil || !strings.Contains(err.Error(), "gh auth setup-git") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("posts = %v", e.posts)
+	}
+}

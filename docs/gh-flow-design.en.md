@@ -157,6 +157,14 @@ To start a release: `gh flow start release <service> <major|minor|patch>`.
 - **The branch name is informational, not the source of the version.** On merge, CI computes the version from the label and the latest tag, not from the name. If another release lands first, the name goes stale and `gh flow check` fails (see below) instead of letting a version different from the announced one be published.
 - Updates `CHANGELOG.md` on the branch with a commit (see *Changelog* below).
 
+**Implementation status of `start` (2026-12-06, verified on `github.com`):**
+- **Done:** steps 1 to 8 for `feature`, `bugfix`, `chore`, `hotfix` and `release`, idempotent (it resumes a local branch, a remote-only branch, a failed push, a failed PR and a branch without the empty commit). The title is `feat(PROJ-31): login` (the key as the *scope*, so the CHANGELOG reads it unambiguously) and `release: <service> <version>`. The PR is always created as a draft, with the type's label.
+- **Where it reads `.gh-flow`:** from the `develop` branch, because it is needed before the main branch is known. `check` reads it from the PR's **target** branch; the two copies converge through the `automated/sync-*` PRs.
+- **Clean tree:** only changes to **tracked** files count; untracked files do not prevent a branch switch.
+- **Release with no previous tag:** it fails and creates nothing, because the first version is an open decision (§10). Create the first tag by hand.
+- **Credentials:** `gh flow` uses the `gh` token for the API, but `git push` uses git's own credentials. If it fails, run `gh auth setup-git` or use an SSH remote; the command can be repeated.
+- **Pending:** the release `CHANGELOG.md` (T4), the interactive form, `--dry-run`, the PR template, and detecting that an existing branch was created from another base (today it is resumed as is). If the `release-type/*` label does not exist in the repository, what GitHub does when it is added is not verified.
+
 ### `gh flow status`
 
 Shows, for the current branch:

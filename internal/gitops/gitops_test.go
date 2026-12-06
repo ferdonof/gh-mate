@@ -1,0 +1,175 @@
+package gitops
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// newRepos returns a clone whose origin is a bare repository holding develop.
+func newRepos(t *testing.T) (clone, bare string) {
+	t.Helper()
+	root := t.TempDir()
+	bare = filepath.Join(root, "remote.git")
+	seed := filepath.Join(root, "seed")
+	clone = filepath.Join(root, "clone")
+	git(t, root, "init", "-q", "--bare", "-b", "develop", bare)
+	git(t, root, "init", "-q", "-b", "develop", seed)
+	if err := os.WriteFile(filepath.Join(seed, "a.txt"), []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, seed, "add", ".")
+	git(t, seed, "commit", "-q", "-m", "init")
+	git(t, seed, "remote", "add", "origin", bare)
+	git(t, seed, "push", "-q", "origin", "develop")
+	git(t, root, "clone", "-q", bare, clone)
+	git(t, clone, "config", "user.name", "t")
+	git(t, clone, "config", "user.email", "t@example.com")
+	git(t, clone, "config", "commit.gpgsign", "false")
+	return clone, bare
+}
+
+func TestNewBranchLifecycle(t *testing.T) {
+	clone, bare := newRepos(t)
+	r := Repo{Dir: clone}
+	if err := r.Clean(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Fetch("develop"); err != nil {
+		t.Fatal(err)
+	}
+	for _, where := range []func(string) (bool, error){r.LocalExists, r.RemoteExists} {
+		if ok, err := where("feature/proj-1-x"); err != nil || ok {
+			t.Fatalf("the branch must not exist yet: %v %v", ok, err)
+		}
+	}
+	if err := r.CreateFrom("feature/proj-1-x", "develop"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := r.Ahead("feature/proj-1-x", "develop"); err != nil || n != 0 {
+		t.Fatalf("ahead = %d %v", n, err)
+	}
+	if err := r.EmptyCommit("chore: start feature/proj-1-x"); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := r.Ahead("feature/proj-1-x", "develop"); n != 1 {
+		t.Errorf("ahead = %d", n)
+	}
+	if err := r.Push("feature/proj-1-x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Push("feature/proj-1-x"); err != nil {
+		t.Errorf("pushing twice must be harmless: %v", err)
+	}
+	if ok, err := r.RemoteExists("feature/proj-1-x"); err != nil || !ok {
+		t.Errorf("remote exists = %v %v", ok, err)
+	}
+	if got := git(t, bare, "log", "-1", "--format=%s", "feature/proj-1-x"); got != "chore: start feature/proj-1-x" {
+		t.Errorf("remote tip = %q", got)
+	}
+	if up := git(t, clone, "rev-parse", "--abbrev-ref", "feature/proj-1-x@{upstream}"); up != "origin/feature/proj-1-x" {
+		t.Errorf("upstream = %q", up)
+	}
+}
+
+func TestResumeFromTheRemote(t *testing.T) {
+	clone, bare := newRepos(t)
+	other := filepath.Join(t.TempDir(), "other")
+	git(t, filepath.Dir(bare), "clone", "-q", bare, other)
+	git(t, other, "checkout", "-q", "-b", "feature/proj-2-y")
+	git(t, other, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "work")
+	git(t, other, "push", "-q", "origin", "feature/proj-2-y")
+
+	r := Repo{Dir: clone}
+	if ok, _ := r.LocalExists("feature/proj-2-y"); ok {
+		t.Fatal("not local yet")
+	}
+	if ok, err := r.RemoteExists("feature/proj-2-y"); err != nil || !ok {
+		t.Fatalf("remote exists = %v %v", ok, err)
+	}
+	if err := r.Fetch("feature/proj-2-y"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SwitchRemote("feature/proj-2-y"); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, clone, "branch", "--show-current"); got != "feature/proj-2-y" {
+		t.Errorf("current = %q", got)
+	}
+	if err := r.Switch("develop"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCleanRefusesTrackedChangesButNotUntrackedFiles(t *testing.T) {
+	clone, _ := newRepos(t)
+	r := Repo{Dir: clone}
+	if err := os.WriteFile(filepath.Join(clone, "new.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Clean(); err != nil {
+		t.Errorf("an untracked file does not block a branch switch: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(clone, "a.txt"), []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Clean(); err == nil || !strings.Contains(err.Error(), "uncommitted") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestEveryMethodRefusesHostileBranchNames(t *testing.T) {
+	clone, _ := newRepos(t)
+	r := Repo{Dir: clone}
+	before := git(t, clone, "for-each-ref")
+	for _, b := range []string{"", "--force", "-x", "a b", "a..b", "a\nb", "x;rm", "a:b", "a^b", "a~b", "a?b", "a*b", "a[b", "a\\b", "@{u}", "/x", "x/", "x.lock", "a//b"} {
+		calls := map[string]error{
+			"Fetch":        r.Fetch(b),
+			"CreateFrom":   r.CreateFrom(b, "develop"),
+			"CreateFrom2":  r.CreateFrom("feature/ok", b),
+			"Switch":       r.Switch(b),
+			"SwitchRemote": r.SwitchRemote(b),
+			"Push":         r.Push(b),
+		}
+		_, calls["LocalExists"] = r.LocalExists(b)
+		_, calls["RemoteExists"] = r.RemoteExists(b)
+		_, calls["Ahead"] = r.Ahead(b, "develop")
+		_, calls["Ahead2"] = r.Ahead("develop", b)
+		for name, err := range calls {
+			if err == nil {
+				t.Errorf("%s(%q): expected an error", name, b)
+			}
+		}
+	}
+	if after := git(t, clone, "for-each-ref"); after != before {
+		t.Errorf("a refused call must change nothing:\n%s\n%s", before, after)
+	}
+}
+
+func TestPushFailureIsAnError(t *testing.T) {
+	clone, bare := newRepos(t)
+	r := Repo{Dir: clone}
+	if err := r.CreateFrom("feature/proj-3-z", "develop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(bare); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Push("feature/proj-3-z"); err == nil {
+		t.Error("a failed push must be an error")
+	}
+}
