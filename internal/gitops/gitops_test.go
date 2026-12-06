@@ -262,3 +262,46 @@ func TestFetchTagRefusesToMoveALocalTagAndSaysWhy(t *testing.T) {
 		t.Error("a local tag must never be moved")
 	}
 }
+
+func TestDiscardRemovesANewFileAndRestoresATrackedOne(t *testing.T) {
+	clone, _ := newRepos(t)
+	r := Repo{Dir: clone}
+	path := filepath.Join(clone, "CHANGELOG.md")
+	if err := os.WriteFile(path, []byte("new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, clone, "add", "CHANGELOG.md")
+	if err := r.Discard("CHANGELOG.md"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(path); err == nil {
+		t.Error("a file that is not in HEAD must be removed")
+	}
+	if got := git(t, clone, "status", "--porcelain"); got != "" {
+		t.Errorf("status = %q", got)
+	}
+	if err := os.WriteFile(path, []byte("v1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CommitFile("CHANGELOG.md", "docs: v1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("v2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, clone, "add", "CHANGELOG.md")
+	if err := r.Discard("CHANGELOG.md"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "v1\n" {
+		t.Errorf("content = %q", b)
+	}
+	if got := git(t, clone, "status", "--porcelain"); got != "" {
+		t.Errorf("status = %q", got)
+	}
+	for _, bad := range []string{"", "-x", "../x", "a/b"} {
+		if err := r.Discard(bad); err == nil {
+			t.Errorf("Discard(%q) must fail", bad)
+		}
+	}
+}

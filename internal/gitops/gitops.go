@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -214,5 +216,22 @@ func (r Repo) CommitFile(path, message string) error {
 		return err
 	}
 	_, err := r.run("commit", "-m", message, "--", path)
+	return err
+}
+
+// Discard throws away the staged and working-tree changes of one file of the
+// repository root, so a failed commit leaves nothing behind. A file that is not
+// in HEAD is removed.
+func (r Repo) Discard(path string) error {
+	if !pathPattern.MatchString(path) {
+		return fmt.Errorf("%q is not a file gh flow will discard", path)
+	}
+	if _, err := r.run("cat-file", "-e", "HEAD:"+path); err != nil {
+		if _, err := r.run("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", path); err != nil {
+			return err
+		}
+		return os.Remove(filepath.Join(r.Dir, path))
+	}
+	_, err := r.run("restore", "--source=HEAD", "--staged", "--worktree", "--", path)
 	return err
 }

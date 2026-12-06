@@ -419,3 +419,27 @@ func TestStartReleaseNeverWritesThroughASymlink(t *testing.T) {
 		t.Errorf("the file behind the symlink was overwritten: %q", got)
 	}
 }
+
+func TestStartReleaseRerunCommitsAChangelogLeftBehindByAFailedCommit(t *testing.T) {
+	e, _ := releaseWithHistory(t)
+	hook := filepath.Join(e.dir, ".git", "hooks", "pre-commit")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\n! git diff --cached --name-only | grep -q CHANGELOG.md\n"), 0o755); err != nil { // #nosec G306 -- test hook
+		t.Fatal(err)
+	}
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err == nil {
+		t.Fatal("the failing commit hook must fail start")
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	e.posts = nil
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err != nil {
+		t.Fatalf("the rerun must finish the job: %v", err)
+	}
+	if !strings.Contains(gitIn(t, e.bare, "show", "release/billing-1.1.0:CHANGELOG.md"), "billing 1.1.0") {
+		t.Error("the rerun must commit and push the changelog")
+	}
+	if out := gitIn(t, e.dir, "status", "--porcelain"); out != "" {
+		t.Errorf("the worktree must be clean after the rerun: %q", out)
+	}
+}

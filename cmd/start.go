@@ -240,6 +240,11 @@ func writeChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo
 		return err
 	}
 	if err := r.CommitFile(changelogFile, "docs: changelog for "+p.Branch); err != nil {
+		// Leave nothing behind: a staged file would make the rerun refuse a
+		// dirty tree, and a written one would make it believe the job is done.
+		if derr := r.Discard(changelogFile); derr != nil {
+			return fmt.Errorf("%w (and the changelog could not be discarded: %v; run git restore --staged --worktree -- %s)", err, derr, changelogFile)
+		}
 		return err
 	}
 	return r.Push(p.Branch)
