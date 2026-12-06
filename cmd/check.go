@@ -50,6 +50,10 @@ func newCheck(d Deps) *cobra.Command {
 				return err
 			}
 
+			if pr.State != "open" {
+				return fmt.Errorf("PR #%d is not open (it is %s); check only validates open pull requests", pr.Number, map[bool]string{true: "merged", false: "closed"}[pr.Merged])
+			}
+
 			// The rules come from the target branch, never from the PR's own branch.
 			data, _, err := client.File(".gh-flow", pr.Base)
 			if err != nil {

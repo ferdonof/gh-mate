@@ -221,6 +221,8 @@ explains which rule fails.
 - **Locally:** without `--pr`, it validates the current branch's PR, so the developer sees the result before CI does.
 - **Rules** (each named in the output): `branch-name` (valid type and name); `target` (the PR targets the type's target, with the main branch taken from `.gh-flow`); `label` (`release` and `develop` carry exactly one `release-type/{major,minor,patch}`; `hotfix` exactly `release-type/patch`); `release-name` (`release/<service>-<version>` with a service from `.gh-flow`); `stale-version` (the version is the next one after the latest `<service>/*` tag for the label).
 - **Assumption, to confirm:** without a `[services]` section, the release branch is `release/<version>` and the tags are plain `<version>`. The design did not define it.
+- **Open PRs only:** on an already merged or closed PR, `check` ends with a clear error. It used to re-evaluate it against the current tags and fail with `stale-version` once the tag existed.
+- **Tags:** `git/matching-refs` returns **every** tag in a single response and ignores `page` and `per_page` (measured with 130 tags on `github.com`), so there is exactly one request, with a 10,000 limit that errors and never truncates.
 - **With no previous tag,** `stale-version` cannot be checked and does not fail: the first version is an open decision.
 - **Fails closed:** if the API fails while reading the PR, `.gh-flow` or the tags, the command ends with an error, never with "all good". Service names from `.gh-flow` are validated, because they end up in API paths.
 - **CI mode, pending:** today `check` requires the clone to be registered with `gh flow init`. Running it in the GitHub Action (no registration, with the Action's token and `GH_HOST`) is implemented together with the Action.
@@ -233,7 +235,7 @@ Records which Jira cards reach production in each version.
 - **Where it comes from:** the PRs merged into `develop` since the service's latest tag, queried through the API. The Jira key comes from each PR's branch name (`head.ref`; for example `feature/proj-31-login` → `PROJ-31`).
 - **Format:** one section per version (`## billing 1.5.0 - 2026-12-06`), with one line per PR grouped by type: `PROJ-31: <title> (#123)`. A PR without a key (`chore/*`) appears without one.
 - **Release notes:** `gh flow tag` uses that version's section as the GitHub Release notes.
-- **To verify:** that the PR keeps `head.ref` after a squash merge and branch deletion. Test it on the GHE sandbox before implementing, because the whole record depends on it.
+- **Verified on `github.com` (2026-12-06):** the PR keeps `head.ref` after a squash merge and branch deletion. Still to verify on GHE.
 
 ### Interactive mode (TUI)
 

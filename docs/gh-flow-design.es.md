@@ -221,6 +221,8 @@ cero y explica qué regla falla.
 - **En local:** sin `--pr`, valida la PR de la rama actual, así el developer ve el resultado antes que CI.
 - **Reglas** (cada una con su nombre en la salida): `branch-name` (tipo y nombre válidos); `target` (la PR apunta al destino del tipo, con la rama principal tomada de `.gh-flow`); `label` (`release` y `develop` llevan exactamente una `release-type/{major,minor,patch}`; `hotfix`, exactamente `release-type/patch`); `release-name` (`release/<servicio>-<versión>` con un servicio de `.gh-flow`); `stale-version` (la versión es la siguiente al último tag `<servicio>/*` según la label).
 - **Supuesto, por confirmar:** sin la sección `[services]`, la rama de release es `release/<versión>` y los tags son `<versión>` sin prefijo. El diseño no lo definía.
+- **Solo PRs abiertas:** sobre una PR ya mergeada o cerrada, `check` termina con un error claro. Antes la reevaluaba contra los tags actuales y fallaba con `stale-version` una vez creado el tag.
+- **Tags:** `git/matching-refs` devuelve **todos** los tags en una sola respuesta e ignora `page` y `per_page` (medido con 130 tags en `github.com`), así que hay una sola petición, con un límite de 10 000 que da error y nunca trunca.
 - **Sin tag previo,** `stale-version` no se puede comprobar y no falla: la primera versión es una decisión abierta.
 - **Falla en cerrado:** si la API falla al leer la PR, `.gh-flow` o los tags, el comando termina con error y nunca con "todo bien". Los nombres de servicio de `.gh-flow` se validan, porque terminan en rutas de la API.
 - **Modo CI, pendiente:** hoy `check` exige el clon registrado con `gh flow init`. Su ejecución en la GitHub Action (sin registro, con el token de la Action y `GH_HOST`) se implementa junto con la Action.
@@ -233,7 +235,7 @@ Registra qué tarjetas de Jira llegan a producción en cada versión.
 - **De dónde sale:** de las PRs mergeadas a `develop` desde el último tag del servicio, consultadas por la API. La clave de Jira sale del nombre de la rama de cada PR (`head.ref`; por ejemplo `feature/proj-31-login` → `PROJ-31`).
 - **Formato:** una sección por versión (`## billing 1.5.0 - 2026-12-06`), con una línea por PR agrupada por tipo: `PROJ-31: <título> (#123)`. Una PR sin clave (`chore/*`) va sin clave.
 - **Release notes:** `gh flow tag` usa la sección de esa versión como notas de la GitHub Release.
-- **Por verificar:** que la PR conserve `head.ref` después del merge con squash y de borrar la rama. Probarlo en el sandbox de GHE antes de implementar, porque el registro entero depende de eso.
+- **Verificado en `github.com` (2026-12-06):** la PR conserva `head.ref` después del merge con squash y de borrar la rama. Por verificar todavía en GHE.
 
 ### Modo interactivo (TUI)
 

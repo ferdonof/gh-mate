@@ -271,7 +271,7 @@ func pr(head, base string, labels ...string) string {
 	for _, l := range labels {
 		ls = append(ls, fmt.Sprintf(`{"name":%q}`, l))
 	}
-	return fmt.Sprintf(`{"number":7,"head":{"ref":%q},"base":{"ref":%q},"labels":[%s]}`, head, base, strings.Join(ls, ","))
+	return fmt.Sprintf(`{"number":7,"state":"open","head":{"ref":%q},"base":{"ref":%q},"labels":[%s]}`, head, base, strings.Join(ls, ","))
 }
 
 func TestCheckPassesAValidPR(t *testing.T) {
@@ -311,7 +311,7 @@ func TestCheckReadsTheConfigFromTheTargetBranchNeverFromTheHead(t *testing.T) {
 	e.pages = map[string]string{
 		prPath:  pr("release/billing-1.5.0", "main", "release-type/minor"),
 		cfgMain: base64File("[services]\n    list = billing\n"),
-		"repos/acme/gh-flow/git/matching-refs/tags/billing/?page=1&per_page=100": `[{"ref":"refs/tags/billing/1.4.0"}]`,
+		"repos/acme/gh-flow/git/matching-refs/tags/billing/": `[{"ref":"refs/tags/billing/1.4.0"}]`,
 	}
 	if err := e.run(false, "", "check", "--pr", "7"); err != nil {
 		t.Fatalf("err = %v\n%s", err, e.out)
@@ -333,7 +333,7 @@ func TestCheckCatchesAStaleRelease(t *testing.T) {
 	e.pages = map[string]string{
 		prPath:  pr("release/billing-1.5.0", "main", "release-type/minor"),
 		cfgMain: base64File("[services]\n    list = billing\n"),
-		"repos/acme/gh-flow/git/matching-refs/tags/billing/?page=1&per_page=100": `[{"ref":"refs/tags/billing/1.5.0"}]`,
+		"repos/acme/gh-flow/git/matching-refs/tags/billing/": `[{"ref":"refs/tags/billing/1.5.0"}]`,
 	}
 	if err := e.run(false, "", "check", "--pr", "7"); err == nil || !strings.Contains(e.out.String(), "[stale-version]") {
 		t.Fatalf("err = %v\n%s", err, e.out)
@@ -346,7 +346,7 @@ func TestCheckFailsClosedWhenTheAPIFails(t *testing.T) {
 	e.pages = map[string]string{
 		prPath:  pr("release/billing-1.5.0", "main", "release-type/minor"),
 		cfgMain: base64File("[services]\n    list = billing\n"),
-		"repos/acme/gh-flow/git/matching-refs/tags/billing/?page=1&per_page=100": "HTTP 500",
+		"repos/acme/gh-flow/git/matching-refs/tags/billing/": "HTTP 500",
 	}
 	err := e.run(false, "", "check", "--pr", "7")
 	if err == nil || strings.Contains(e.out.String(), "follows the Gitflow model") {
@@ -379,6 +379,22 @@ func TestCheckWithoutPRTellsWhenThereIsNone(t *testing.T) {
 	err := e.run(false, "", "check")
 	if err == nil || !strings.Contains(err.Error(), "--pr") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestCheckOnlyValidatesOpenPRs(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e.register(t)
+	for _, state := range []string{`"state":"closed","merged":true`, `"state":"closed","merged":false`} {
+		e.pages = map[string]string{prPath: fmt.Sprintf(`{"number":7,%s,"head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"},"labels":[]}`, state)}
+		err := e.run(false, "", "check", "--pr", "7")
+		if err == nil || !strings.Contains(err.Error(), "not open") {
+			t.Errorf("%s: err = %v", state, err)
+		}
+		if len(e.calls) != 1 {
+			t.Errorf("a PR that is not open must not trigger more requests: %v", e.calls)
+		}
+		e.calls = nil
 	}
 }
 

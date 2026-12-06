@@ -20,9 +20,11 @@ import (
 const (
 	// MaxFileSize is the biggest file read from the repository (.gh-flow is tiny).
 	MaxFileSize = 64 * 1024
-	// MaxTagPages bounds the tag listing: 50 pages of 100.
-	MaxTagPages = 50
-	perPage     = 100
+	// MaxTags bounds the tag listing. GitHub returns every matching tag in one
+	// response, so the bound protects memory; hitting it is an error, never a
+	// silent truncation (a missing latest tag would hide a stale version).
+	MaxTags = 10000
+	perPage = 100
 )
 
 // REST is the part of the API client that is used.
@@ -57,13 +59,17 @@ func New(rest REST, repo string) (*Client, error) {
 // PullRequest is the part of a PR that the rules look at.
 type PullRequest struct {
 	Number int
+	State  string // "open" or "closed"
+	Merged bool
 	Head   string // head branch
 	Base   string // base branch
 	Labels []string
 }
 
 type prJSON struct {
-	Number int `json:"number"`
+	Number int    `json:"number"`
+	State  string `json:"state"`
+	Merged bool   `json:"merged"`
 	Head   struct {
 		Ref string `json:"ref"`
 	} `json:"head"`
@@ -76,7 +82,7 @@ type prJSON struct {
 }
 
 func (p prJSON) pr() PullRequest {
-	out := PullRequest{Number: p.Number, Head: p.Head.Ref, Base: p.Base.Ref}
+	out := PullRequest{Number: p.Number, State: p.State, Merged: p.Merged, Head: p.Head.Ref, Base: p.Base.Ref}
 	for _, l := range p.Labels {
 		out.Labels = append(out.Labels, l.Name)
 	}
@@ -161,30 +167,27 @@ func (c *Client) File(path, ref string) (data []byte, found bool, err error) {
 }
 
 // Tags lists the names of the tags that start with prefix ("" for all, or
-// "<service>/"), following every page.
+// "<service>/"). Measured against github.com: git/matching-refs returns every
+// matching ref in a single response and ignores page and per_page, so there is
+// exactly one request.
 func (c *Client) Tags(prefix string) ([]string, error) {
 	if !prefixPattern.MatchString(prefix) || strings.Contains(prefix, "..") {
 		return nil, fmt.Errorf("%q is not a tag prefix gh flow can list", prefix)
 	}
+	var refs []struct {
+		Ref string `json:"ref"`
+	}
+	if err := c.rest.Get("repos/"+c.repo+"/git/matching-refs/tags/"+prefix, &refs); err != nil {
+		return nil, fmt.Errorf("listing the tags under %q: %w", prefix, err)
+	}
+	if len(refs) > MaxTags {
+		return nil, fmt.Errorf("too many tags under %q: more than %d", prefix, MaxTags)
+	}
 	var names []string
-	for page := 1; ; page++ {
-		if page > MaxTagPages {
-			return nil, fmt.Errorf("too many tags under %q: more than %d", prefix, MaxTagPages*perPage)
-		}
-		q := url.Values{"page": {fmt.Sprint(page)}, "per_page": {fmt.Sprint(perPage)}}
-		var refs []struct {
-			Ref string `json:"ref"`
-		}
-		if err := c.rest.Get("repos/"+c.repo+"/git/matching-refs/tags/"+prefix+"?"+q.Encode(), &refs); err != nil {
-			return nil, fmt.Errorf("listing the tags under %q: %w", prefix, err)
-		}
-		for _, r := range refs {
-			if name, ok := strings.CutPrefix(r.Ref, "refs/tags/"); ok {
-				names = append(names, name)
-			}
-		}
-		if len(refs) < perPage {
-			return names, nil
+	for _, r := range refs {
+		if name, ok := strings.CutPrefix(r.Ref, "refs/tags/"); ok {
+			names = append(names, name)
 		}
 	}
+	return names, nil
 }

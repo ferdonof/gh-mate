@@ -59,7 +59,7 @@ func TestPullRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pr.Number != 7 || pr.Head != "feature/proj-1-x" || pr.Base != "develop" || len(pr.Labels) != 2 || pr.Labels[1] != "release-type/minor" {
+	if pr.State != "open" || pr.Number != 7 || pr.Head != "feature/proj-1-x" || pr.Base != "develop" || len(pr.Labels) != 2 || pr.Labels[1] != "release-type/minor" {
 		t.Errorf("got %+v", pr)
 	}
 	if _, err := c.PullRequest(0); err == nil {
@@ -67,6 +67,14 @@ func TestPullRequest(t *testing.T) {
 	}
 	if _, err := c.PullRequest(-3); err == nil {
 		t.Error("a PR number must be positive")
+	}
+}
+
+func TestPullRequestState(t *testing.T) {
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/8": `{"number":8,"state":"closed","merged":true,"head":{"ref":"a"},"base":{"ref":"b"}}`})
+	pr, err := c.PullRequest(8)
+	if err != nil || pr.State != "closed" || !pr.Merged {
+		t.Errorf("got %+v, %v", pr, err)
 	}
 }
 
@@ -169,7 +177,7 @@ func refs(prefix string, from, to int) string {
 
 func TestTags(t *testing.T) {
 	c, _ := newClient(t, map[string]string{
-		"repos/acme/gh-flow/git/matching-refs/tags/billing/?page=1&per_page=100": `[{"ref":"refs/tags/billing/1.4.0"},{"ref":"refs/tags/billing/1.5.0"}]`,
+		"repos/acme/gh-flow/git/matching-refs/tags/billing/": `[{"ref":"refs/tags/billing/1.4.0"},{"ref":"refs/tags/billing/1.5.0"}]`,
 	})
 	tags, err := c.Tags("billing/")
 	if err != nil || strings.Join(tags, ",") != "billing/1.4.0,billing/1.5.0" {
@@ -177,33 +185,29 @@ func TestTags(t *testing.T) {
 	}
 }
 
-func TestTagsFollowsPagination(t *testing.T) {
-	c, f := newClient(t, map[string]string{
-		"repos/acme/gh-flow/git/matching-refs/tags/?page=1&per_page=100": refs("", 0, 100),
-		"repos/acme/gh-flow/git/matching-refs/tags/?page=2&per_page=100": refs("", 100, 103),
-	})
+// Measured against github.com: matching-refs returns EVERY matching ref in one
+// response (130 of 130) and ignores page and per_page. Asking for pages would
+// loop on the same answer.
+func TestTagsReadsEverythingInOneRequest(t *testing.T) {
+	c, f := newClient(t, map[string]string{"repos/acme/gh-flow/git/matching-refs/tags/": refs("", 0, 130)})
 	tags, err := c.Tags("")
-	if err != nil || len(tags) != 103 {
+	if err != nil || len(tags) != 130 {
 		t.Fatalf("got %d tags, %v", len(tags), err)
 	}
-	if len(f.calls) != 2 {
+	if len(f.calls) != 1 || strings.Contains(f.calls[0], "page") {
 		t.Errorf("calls = %v", f.calls)
 	}
 }
 
 func TestTagsFailClosed(t *testing.T) {
-	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/git/matching-refs/tags/billing/?page=1&per_page=100": "HTTP 500"})
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/git/matching-refs/tags/billing/": "HTTP 500"})
 	if _, err := c.Tags("billing/"); err == nil {
 		t.Error("an API error must not look like 'no tags'")
 	}
 
-	pages := map[string]string{}
-	for p := 1; p <= MaxTagPages+1; p++ {
-		pages[fmt.Sprintf("repos/acme/gh-flow/git/matching-refs/tags/?page=%d&per_page=100", p)] = refs("", 0, 100)
-	}
-	c, _ = newClient(t, pages)
+	c, _ = newClient(t, map[string]string{"repos/acme/gh-flow/git/matching-refs/tags/": refs("", 0, MaxTags+1)})
 	if _, err := c.Tags(""); err == nil || !strings.Contains(err.Error(), "too many") {
-		t.Errorf("an endless list must stop: %v", err)
+		t.Errorf("an unbounded list must be refused, not truncated: %v", err)
 	}
 
 	c, f := newClient(t, map[string]string{})
@@ -219,7 +223,7 @@ func TestTagsFailClosed(t *testing.T) {
 
 func TestTagsRejectsAResponseWithOtherRefs(t *testing.T) {
 	c, _ := newClient(t, map[string]string{
-		"repos/acme/gh-flow/git/matching-refs/tags/billing/?page=1&per_page=100": `[{"ref":"refs/heads/billing/1.4.0"},{"ref":"refs/tags/billing/1.5.0"}]`,
+		"repos/acme/gh-flow/git/matching-refs/tags/billing/": `[{"ref":"refs/heads/billing/1.4.0"},{"ref":"refs/tags/billing/1.5.0"}]`,
 	})
 	tags, err := c.Tags("billing/")
 	if err != nil || len(tags) != 1 || tags[0] != "billing/1.5.0" {
