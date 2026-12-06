@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -210,5 +211,16 @@ func TestInitCanReplaceTheRegisteredAccount(t *testing.T) {
 	}
 	if b, _, _ := account.Load(e.dir); b.Login != "bob" {
 		t.Errorf("binding = %+v", b)
+	}
+}
+
+func TestIsTerminalIsFalseForDevNull(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Error("/dev/null is a character device but not a terminal")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"gh-flow/internal/account"
 )
@@ -21,10 +22,17 @@ type Deps struct {
 
 // DefaultDeps are the real dependencies.
 func DefaultDeps() Deps {
-	st, err := os.Stdin.Stat()
-	interactive := err == nil && st.Mode()&os.ModeCharDevice != 0
-	return Deps{Dir: ".", Identity: account.Active, Interactive: interactive, In: os.Stdin}
+	return Deps{
+		Dir:         ".",
+		Identity:    account.Active,
+		Interactive: isTerminal(os.Stdin) && isTerminal(os.Stdout),
+		In:          os.Stdin,
+	}
 }
+
+// isTerminal reports whether f is a real terminal. A character device such as
+// /dev/null is not one.
+func isTerminal(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
 
 // skipAccount marks the commands that run without a registered account.
 const skipAccount = "gh-flow/skip-account"
