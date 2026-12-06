@@ -44,6 +44,8 @@ type REST interface {
 // ErrNoPullRequest means the branch has no open PR.
 var ErrNoPullRequest = errors.New("no open pull request for this branch")
 
+var nodeIDPattern = regexp.MustCompile(`^[A-Za-z0-9_=-]{1,100}$`)
+
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 var (
@@ -51,11 +53,25 @@ var (
 	prefixPattern = regexp.MustCompile(`^([A-Za-z0-9_.][A-Za-z0-9._-]*/)?$`)
 )
 
+// GraphQL is the part of the GraphQL client that is used.
+type GraphQL interface {
+	Do(query string, variables map[string]interface{}, response interface{}) error
+}
+
 // Client talks to one repository.
 type Client struct {
 	rest  REST
+	gql   GraphQL
 	repo  string
 	owner string
+}
+
+// WithGraphQL returns the client with the GraphQL connection that proved the
+// same account as the REST one.
+func (c *Client) WithGraphQL(g GraphQL) *Client {
+	d := *c
+	d.gql = g
+	return &d
 }
 
 // New checks the repository name and binds the client to it.
@@ -81,6 +97,9 @@ type PullRequest struct {
 	Base     string // base branch
 	Labels   []string
 	Draft    bool
+	// NodeID is the GraphQL id of the PR; empty unless it has only the
+	// characters of a node id.
+	NodeID string
 	// HeadSHA is the tip of the head branch; empty unless it is a full
 	// 40-digit hash. HeadRepo is the repository the head lives in (a fork
 	// differs from the base repository).
@@ -98,6 +117,7 @@ type prJSON struct {
 	Title    string  `json:"title"`
 	MergeSHA *string `json:"merge_commit_sha"`
 	Draft    bool    `json:"draft"`
+	NodeID   string  `json:"node_id"`
 	Head     struct {
 		Ref  string `json:"ref"`
 		SHA  string `json:"sha"`
@@ -115,6 +135,9 @@ type prJSON struct {
 
 func (p prJSON) pr() PullRequest {
 	out := PullRequest{URL: p.HTMLURL, Number: p.Number, State: p.State, Merged: p.Merged || p.MergedAt != nil, Title: p.Title, Head: p.Head.Ref, Base: p.Base.Ref, Draft: p.Draft}
+	if nodeIDPattern.MatchString(p.NodeID) {
+		out.NodeID = p.NodeID
+	}
 	if shaPattern.MatchString(p.Head.SHA) {
 		out.HeadSHA = p.Head.SHA
 	}
@@ -549,4 +572,30 @@ func (c *Client) Reviews(number int) ([]Review, error) {
 		}
 	}
 	return out, nil
+}
+
+// MarkReady takes a draft PR out of draft. The REST API cannot do it, so it is
+// the GraphQL mutation; the id goes as a variable, never inside the query text.
+func (c *Client) MarkReady(nodeID string) error {
+	if !nodeIDPattern.MatchString(nodeID) {
+		return fmt.Errorf("%q is not a pull request id gh flow can send", nodeID)
+	}
+	if c.gql == nil {
+		return errors.New("internal error: there is no GraphQL connection")
+	}
+	var out struct {
+		Mark struct {
+			PullRequest struct {
+				IsDraft bool `json:"isDraft"`
+			} `json:"pullRequest"`
+		} `json:"markPullRequestReadyForReview"`
+	}
+	const q = `mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }`
+	if err := c.gql.Do(q, map[string]interface{}{"id": nodeID}, &out); err != nil {
+		return fmt.Errorf("marking the pull request ready for review: %w", err)
+	}
+	if out.Mark.PullRequest.IsDraft {
+		return errors.New("the API still reports the pull request as a draft")
+	}
+	return nil
 }

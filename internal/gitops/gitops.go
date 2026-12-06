@@ -281,3 +281,26 @@ func (r Repo) DeleteLocal(branch, expect string) error {
 	_, err = r.run("branch", "-D", "--", branch)
 	return err
 }
+
+// AheadBehind counts the commits the branch has that origin/<base> does not,
+// and the other way round.
+func (r Repo) AheadBehind(branch, base string) (ahead, behind int, err error) {
+	if err := validBranches(branch, base); err != nil {
+		return 0, 0, err
+	}
+	out, err := r.run("rev-list", "--left-right", "--count", "refs/heads/"+branch+"...refs/remotes/origin/"+base)
+	if err != nil {
+		return 0, 0, err
+	}
+	f := strings.Fields(out)
+	if len(f) != 2 {
+		return 0, 0, fmt.Errorf("unexpected rev-list output %q", out)
+	}
+	if ahead, err = strconv.Atoi(f[0]); err != nil {
+		return 0, 0, err
+	}
+	if behind, err = strconv.Atoi(f[1]); err != nil {
+		return 0, 0, err
+	}
+	return ahead, behind, nil
+}

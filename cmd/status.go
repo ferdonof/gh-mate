@@ -1,0 +1,194 @@
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/spf13/cobra"
+
+	"gh-flow/internal/account"
+	"gh-flow/internal/config"
+	"gh-flow/internal/finish"
+	"gh-flow/internal/ghapi"
+	"gh-flow/internal/gitops"
+	"gh-flow/internal/model"
+	"gh-flow/internal/release"
+)
+
+func newStatus(d Deps) *cobra.Command {
+	c := &cobra.Command{
+		Use:   "status",
+		Short: "Show where the current branch stands in the Gitflow lifecycle",
+		Long: "Shows, for the current branch: its type, base and target; its pull request (draft or ready, and the URL); " +
+			"the checks and the review decision; the commits it is ahead of and behind origin/<target>; " +
+			"and a warning if the PR is a merged release/* or hotfix/* whose tag does not exist yet.\n\n" +
+			"It only reads: nothing is written or changed.",
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			b, ok := account.FromContext(c.Context())
+			rest, okRest := restFrom(c.Context())
+			if !ok || !okRest {
+				return errors.New("internal error: the verified connection is missing")
+			}
+			client, err := ghapi.New(rest, b.Repo)
+			if err != nil {
+				return err
+			}
+			branch, err := currentBranch(d.Dir)
+			if err != nil {
+				return err
+			}
+			parsed, err := model.Parse(branch)
+			if err != nil {
+				return fmt.Errorf("%w (branches are named <type>/<name>)", err)
+			}
+			out := c.OutOrStdout()
+			def := parsed.Def
+			fmt.Fprintf(out, "Branch %s (%s): from %s, into %s\n", Sanitize(branch), parsed.Kind, orNone(def.Base), def.Target)
+
+			pr, err := client.PullRequestForBranch(branch)
+			merged := false
+			switch {
+			case errors.Is(err, ghapi.ErrNoPullRequest):
+				pr, err = client.MergedPullRequestForBranch(branch)
+				merged = err == nil
+				if errors.Is(err, ghapi.ErrNoPullRequest) {
+					fmt.Fprintln(out, "There is no pull request for this branch yet")
+					position(c.ErrOrStderr(), out, d.Dir, branch, def.Target)
+					return nil
+				}
+			}
+			if err != nil {
+				return err
+			}
+
+			switch {
+			case merged:
+				fmt.Fprintf(out, "PR #%d: merged into %s: %s\n", pr.Number, pr.Base, Sanitize(pr.URL))
+			case pr.Draft:
+				fmt.Fprintf(out, "PR #%d: draft: %s\n", pr.Number, Sanitize(pr.URL))
+			default:
+				fmt.Fprintf(out, "PR #%d: ready for review: %s\n", pr.Number, Sanitize(pr.URL))
+			}
+
+			if !merged {
+				if err := printChecksAndReview(out, client, pr); err != nil {
+					return err
+				}
+				position(c.ErrOrStderr(), out, d.Dir, branch, def.Target)
+				return nil
+			}
+			if parsed.Kind == "release" || parsed.Kind == "hotfix" {
+				tagStatus(out, client, pr)
+			}
+			return nil
+		},
+	}
+	return c
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "(created by CI)"
+	}
+	return s
+}
+
+func printChecksAndReview(out io.Writer, client *ghapi.Client, pr ghapi.PullRequest) error {
+	if pr.HeadSHA == "" {
+		fmt.Fprintln(out, "Checks: unknown (the head commit is not readable)")
+	} else {
+		checks, err := client.Checks(pr.HeadSHA)
+		if err != nil {
+			return err
+		}
+		var passed, failed, running int
+		for _, ch := range checks {
+			switch {
+			case !ch.Done:
+				running++
+			case ch.Conclusion == "success" || ch.Conclusion == "neutral" || ch.Conclusion == "skipped":
+				passed++
+			default:
+				failed++
+			}
+		}
+		if len(checks) == 0 {
+			fmt.Fprintln(out, "Checks: none")
+		} else {
+			fmt.Fprintf(out, "Checks: %d passed, %d failed, %d running\n", passed, failed, running)
+		}
+	}
+	reviews, err := client.Reviews(pr.Number)
+	if err != nil {
+		return err
+	}
+	var rs []finish.Review
+	for _, r := range reviews {
+		rs = append(rs, finish.Review{User: r.User, State: r.State})
+	}
+	approvals, changes := finish.Reviewed(rs)
+	switch {
+	case len(changes) > 0:
+		for _, u := range changes {
+			fmt.Fprintf(out, "Review: changes requested by %q\n", u)
+		}
+	case approvals > 0:
+		fmt.Fprintf(out, "Review: approved by %d\n", approvals)
+	default:
+		fmt.Fprintln(out, "Review: none yet")
+	}
+	return nil
+}
+
+// position says how far the branch is from its target. A failed fetch is only
+// a note: the rest of the status does not depend on it.
+func position(warn, out io.Writer, dir, branch, target string) {
+	r := gitops.Repo{Dir: dir}
+	if err := r.Fetch(target); err != nil {
+		fmt.Fprintf(warn, "note: could not fetch %s, so the position is unknown: %s\n", target, Sanitize(err.Error()))
+		return
+	}
+	ahead, behind, err := r.AheadBehind(branch, target)
+	if err != nil {
+		fmt.Fprintf(warn, "note: could not compare with %s: %s\n", target, Sanitize(err.Error()))
+		return
+	}
+	fmt.Fprintf(out, "Commits: %d ahead, %d behind origin/%s\n", ahead, behind, target)
+}
+
+// tagStatus warns while a merged release or hotfix has no tag on its merge commit.
+func tagStatus(out io.Writer, client *ghapi.Client, pr ghapi.PullRequest) {
+	data, _, err := client.File(".gh-flow", pr.Base)
+	var cfg config.Config
+	if err == nil {
+		cfg, err = config.Parse(data)
+	}
+	var res release.Result
+	if err == nil {
+		res, err = release.Decide(release.Input{
+			PR:     release.PR{Head: pr.Head, Base: pr.Base, Merged: pr.Merged, MergeSHA: pr.MergeSHA, Labels: pr.Labels},
+			Config: cfg,
+			Tags: func(prefix string) ([]release.Tag, error) {
+				refs, err := client.TagRefs(prefix)
+				if err != nil {
+					return nil, err
+				}
+				tags := make([]release.Tag, len(refs))
+				for i, r := range refs {
+					tags[i] = release.Tag{Name: r.Name, SHA: r.SHA}
+				}
+				return tags, nil
+			},
+		})
+	}
+	switch {
+	case err != nil:
+		fmt.Fprintf(out, "Warning: cannot tell whether the tag exists: %s\n", Sanitize(err.Error()))
+	case res.AlreadyTagged:
+		fmt.Fprintf(out, "Tag %s is on the merge commit\n", res.Tag)
+	default:
+		fmt.Fprintf(out, "Warning: the tag %s does not exist yet; run: gh flow tag --pr %d\n", res.Tag, pr.Number)
+	}
+}

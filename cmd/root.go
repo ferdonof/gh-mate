@@ -33,19 +33,26 @@ type Deps struct {
 // Commands must use this client, so the account that was checked is the
 // account that does the work.
 type Conn struct {
-	Login string
-	REST  ghapi.REST
+	Login   string
+	REST    ghapi.REST
+	GraphQL ghapi.GraphQL
 }
 
 func connectDefault(host string) (Conn, error) {
-	login, client, err := account.Connect(host)
+	login, client, gql, err := account.Connect(host)
 	if err != nil {
 		return Conn{}, err
 	}
-	return Conn{Login: login, REST: client}, nil
+	return Conn{Login: login, REST: client, GraphQL: gql}, nil
 }
 
 type restKey struct{}
+type gqlKey struct{}
+
+func graphQLFrom(ctx context.Context) (ghapi.GraphQL, bool) {
+	g, ok := ctx.Value(gqlKey{}).(ghapi.GraphQL)
+	return g, ok
+}
 
 func restFrom(ctx context.Context) (ghapi.REST, bool) {
 	r, ok := ctx.Value(restKey{}).(ghapi.REST)
@@ -97,12 +104,13 @@ func NewRoot(d Deps) *cobra.Command {
 				return err
 			}
 			ctx := account.WithBinding(c.Context(), b)
-			c.SetContext(context.WithValue(ctx, restKey{}, conn.REST))
+			ctx = context.WithValue(ctx, restKey{}, conn.REST)
+			c.SetContext(context.WithValue(ctx, gqlKey{}, conn.GraphQL))
 			c.PrintErrf("gh flow: %s · %s · as %s\n", b.Host, b.Repo, b.Login)
 			return nil
 		},
 	}
-	root.AddCommand(newInit(d), newCheck(d), newStart(d), newTag(d), newFinish(d))
+	root.AddCommand(newInit(d), newCheck(d), newStart(d), newTag(d), newFinish(d), newReady(d), newStatus(d))
 	return root
 }
 

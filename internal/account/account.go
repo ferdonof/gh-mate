@@ -207,26 +207,31 @@ func trustedHost(host string, known []string) bool {
 }
 
 // Connect returns the login of the account gh would use on host together with
-// the client that proved it. Later API calls must reuse this client: looking
-// the token up again would let a "gh auth switch" slip in between the identity
-// check and the work.
-func Connect(host string) (string, *api.RESTClient, error) {
+// the clients that proved it: REST and GraphQL share the one token that was
+// looked up here. Later API calls must reuse them: looking the token up again
+// would let a "gh auth switch" slip in between the identity check and the work.
+func Connect(host string) (string, *api.RESTClient, *api.GraphQLClient, error) {
 	if !trustedHost(host, auth.KnownHosts()) {
-		return "", nil, fmt.Errorf("%s is not a host gh knows, so no credentials are sent to it; if it is yours, run: gh auth login --hostname %s", host, host)
+		return "", nil, nil, fmt.Errorf("%s is not a host gh knows, so no credentials are sent to it; if it is yours, run: gh auth login --hostname %s", host, host)
 	}
 	token, _ := auth.TokenForHost(host)
 	if token == "" {
-		return "", nil, fmt.Errorf("no gh login for %s; run: gh auth login --hostname %s", host, host)
+		return "", nil, nil, fmt.Errorf("no gh login for %s; run: gh auth login --hostname %s", host, host)
 	}
-	client, err := api.NewRESTClient(api.ClientOptions{Host: host, AuthToken: token, Timeout: 15 * time.Second})
+	opts := api.ClientOptions{Host: host, AuthToken: token, Timeout: 15 * time.Second}
+	client, err := api.NewRESTClient(opts)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
+	}
+	gql, err := api.NewGraphQLClient(opts)
+	if err != nil {
+		return "", nil, nil, err
 	}
 	login, err := FetchLogin(client)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
-	return login, client, nil
+	return login, client, gql, nil
 }
 
 type ctxKey struct{}

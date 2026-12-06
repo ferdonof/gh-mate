@@ -174,6 +174,11 @@ Shows, for the current branch:
 - the commits ahead and behind `origin/<target>`;
 - a warning if the PR is an already-merged `release/*` or `hotfix/*` whose tag does not exist yet.
 
+**Implementation status of `status` and `ready` (2026-12-06, tested on real GitHub):**
+- **`status`** only reads. It shows the type, base and target; the PR (draft, ready or merged) with its URL; the checks (`N passed, N failed, N running`, counting check runs and commit statuses); the review decision; and the commits ahead of and behind `origin/<target>` (it fetches the target; if that fails it says so and goes on). On a branch outside the model it explains the `<type>/<name>` form. If the PR is an already merged `release/*` or `hotfix/*`, it warns while the tag does not exist and says what to run.
+- **`ready`** uses the GraphQL mutation with the same token that proved the account; the PR id travels as a variable, never inside the query text. A PR that is already ready is left alone. The draft hint of `gh flow finish` now says to mark it ready, not to run a command that did not exist.
+- **Pending:** `status` does not show each check's detail, nor list all of the user's PRs (that is the dashboard).
+
 ### `gh flow update [--rebase|--merge]`
 
 Brings the latest `origin/<target>` into the branch.

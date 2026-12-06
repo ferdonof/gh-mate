@@ -370,3 +370,27 @@ func TestDeleteLocalOnlyWhenTheTipIsTheMergedHead(t *testing.T) {
 }
 
 const oldHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+func TestAheadBehind(t *testing.T) {
+	clone, bare := newRepos(t)
+	r := Repo{Dir: clone}
+	git(t, clone, "switch", "-q", "-c", "feature/proj-1-x")
+	git(t, clone, "commit", "-q", "--allow-empty", "-m", "mine")
+	git(t, clone, "commit", "-q", "--allow-empty", "-m", "mine 2")
+	other := filepath.Join(t.TempDir(), "other")
+	git(t, filepath.Dir(bare), "clone", "-q", bare, other)
+	git(t, other, "config", "user.name", "t")
+	git(t, other, "config", "user.email", "t@example.com")
+	git(t, other, "commit", "-q", "--allow-empty", "-m", "theirs")
+	git(t, other, "push", "-q", "origin", "develop")
+	if err := r.Fetch("develop"); err != nil {
+		t.Fatal(err)
+	}
+	ahead, behind, err := r.AheadBehind("feature/proj-1-x", "develop")
+	if err != nil || ahead != 2 || behind != 1 {
+		t.Errorf("ahead=%d behind=%d err=%v", ahead, behind, err)
+	}
+	if _, _, err := r.AheadBehind("--x", "develop"); err == nil {
+		t.Error("a bad name")
+	}
+}

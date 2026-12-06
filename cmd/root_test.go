@@ -35,6 +35,8 @@ type env struct {
 	onPut     func(path string) // what the server does when it accepts a PUT
 	dels      []string          // path of every DELETE
 	delPages  map[string]string // canned answers to DELETEs; a missing path succeeds
+	gqls      []string          // "variables" of every GraphQL call
+	gqlErr    error
 	origin    func(dir string) (account.Remote, error)
 	now       func() time.Time
 }
@@ -73,6 +75,15 @@ func (e *env) Put(path string, body io.Reader, resp interface{}) error {
 		e.onPut(path)
 	}
 	return nil
+}
+
+// Do records the GraphQL call and answers that the PR is no longer a draft.
+func (e *env) Do(_ string, vars map[string]interface{}, resp interface{}) error {
+	e.gqls = append(e.gqls, fmt.Sprint(vars))
+	if e.gqlErr != nil {
+		return e.gqlErr
+	}
+	return json.Unmarshal([]byte(`{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}`), resp)
 }
 
 // Delete records the call.
@@ -121,7 +132,7 @@ func (e *env) run(interactive bool, stdin string, args ...string) error {
 			if e.active == "" {
 				return Conn{}, errors.New("no gh login for " + host)
 			}
-			return Conn{Login: e.active, REST: e}, nil
+			return Conn{Login: e.active, REST: e, GraphQL: e}, nil
 		},
 		Origin:      e.origin,
 		Now:         e.now,

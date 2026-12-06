@@ -43,11 +43,23 @@ func Gate(in Input) []string {
 		}
 	}
 
-	// The latest meaningful review of each person counts. A comment changes
-	// nothing; a dismissal takes the earlier verdict back.
+	approvals, changes := Reviewed(in.Reviews)
+	for _, u := range changes {
+		missing = append(missing, fmt.Sprintf("%q requested changes", u))
+	}
+	if approvals == 0 && !in.Unreviewed && len(changes) == 0 {
+		missing = append(missing, "no approving review; get one, or pass --unreviewed if this repository does not require it")
+	}
+	return missing
+}
+
+// Reviewed counts the approvals and lists who still has changes requested. The
+// latest meaningful review of each person counts: a comment changes nothing
+// and a dismissal takes the earlier verdict back.
+func Reviewed(reviews []Review) (approvals int, changesBy []string) {
 	latest := map[string]string{}
 	var order []string
-	for _, r := range in.Reviews {
+	for _, r := range reviews {
 		switch r.State {
 		case "APPROVED", "CHANGES_REQUESTED", "DISMISSED":
 			if _, seen := latest[r.User]; !seen {
@@ -56,28 +68,15 @@ func Gate(in Input) []string {
 			latest[r.User] = r.State
 		}
 	}
-	approvals := 0
 	for _, u := range order {
 		switch latest[u] {
 		case "APPROVED":
 			approvals++
 		case "CHANGES_REQUESTED":
-			missing = append(missing, fmt.Sprintf("%q requested changes", u))
+			changesBy = append(changesBy, u)
 		}
 	}
-	if approvals == 0 && !in.Unreviewed && !hasChangesRequested(latest) {
-		missing = append(missing, "no approving review; get one, or pass --unreviewed if this repository does not require it")
-	}
-	return missing
-}
-
-func hasChangesRequested(latest map[string]string) bool {
-	for _, s := range latest {
-		if s == "CHANGES_REQUESTED" {
-			return true
-		}
-	}
-	return false
+	return approvals, changesBy
 }
 
 func passing(conclusion string) bool {

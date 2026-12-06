@@ -18,7 +18,7 @@ func openPR(head, base, sha string, draft bool, labels ...string) string {
 	for _, l := range labels {
 		ls = append(ls, fmt.Sprintf(`{"name":%q}`, l))
 	}
-	return fmt.Sprintf(`{"number":7,"state":"open","draft":%t,"html_url":"https://github.com/acme/gh-flow/pull/7","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/gh-flow"}},"base":{"ref":%q},"labels":[%s]}`,
+	return fmt.Sprintf(`{"number":7,"state":"open","draft":%t,"node_id":"PR_node1","html_url":"https://github.com/acme/gh-flow/pull/7","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/gh-flow"}},"base":{"ref":%q},"labels":[%s]}`,
 		draft, head, sha, base, strings.Join(ls, ","))
 }
 

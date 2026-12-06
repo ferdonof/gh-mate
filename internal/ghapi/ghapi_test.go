@@ -26,6 +26,22 @@ type fake struct {
 	delErr error
 }
 
+type gqlFake struct {
+	queries []string
+	vars    []map[string]interface{}
+	answer  string
+	err     error
+}
+
+func (g *gqlFake) Do(query string, vars map[string]interface{}, resp interface{}) error {
+	g.queries = append(g.queries, query)
+	g.vars = append(g.vars, vars)
+	if g.err != nil {
+		return g.err
+	}
+	return json.Unmarshal([]byte(g.answer), resp)
+}
+
 func (f *fake) Put(path string, body io.Reader, resp interface{}) error {
 	data, _ := io.ReadAll(body)
 	f.puts = append(f.puts, path+" "+string(data))
@@ -611,5 +627,53 @@ func TestReviews(t *testing.T) {
 	c, _ = newClient(t, map[string]string{"repos/acme/gh-flow/pulls/7/reviews?per_page=100": full + "]"})
 	if _, err := c.Reviews(7); err == nil {
 		t.Error("a full page may hide reviews: it must be an error")
+	}
+}
+
+func TestPullRequestReadsTheNodeIDOnlyWhenItIsSafe(t *testing.T) {
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/5": `{"number":5,"node_id":"PR_kwDOABC123=","head":{"ref":"x"},"base":{"ref":"develop"}}`})
+	if pr, _ := c.PullRequest(5); pr.NodeID != "PR_kwDOABC123=" {
+		t.Errorf("NodeID = %q", pr.NodeID)
+	}
+	c, _ = newClient(t, map[string]string{"repos/acme/gh-flow/pulls/5": `{"number":5,"node_id":"x\"}) { evil","head":{"ref":"x"},"base":{"ref":"develop"}}`})
+	if pr, _ := c.PullRequest(5); pr.NodeID != "" {
+		t.Errorf("a node id with odd characters must be dropped: %q", pr.NodeID)
+	}
+}
+
+func TestMarkReadySendsTheNodeIDAsAVariableAndChecksTheResult(t *testing.T) {
+	c, _ := newClient(t, nil)
+	g := &gqlFake{answer: `{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}`}
+	c = c.WithGraphQL(g)
+	if err := c.MarkReady("PR_kwDOABC123="); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.queries) != 1 || !strings.Contains(g.queries[0], "markPullRequestReadyForReview") || strings.Contains(g.queries[0], "PR_kwDOABC123") {
+		t.Errorf("the id travels as a variable, never inside the query: %v", g.queries)
+	}
+	if g.vars[0]["id"] != "PR_kwDOABC123=" {
+		t.Errorf("vars = %v", g.vars[0])
+	}
+	g.answer = `{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":true}}}`
+	if err := c.MarkReady("PR_kwDOABC123="); err == nil {
+		t.Error("a PR that is still a draft is not ready")
+	}
+	g.err = errors.New("boom")
+	if err := c.MarkReady("PR_kwDOABC123="); err == nil {
+		t.Error("an API error must be returned")
+	}
+	g.err, g.answer = nil, `{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}`
+	before := len(g.queries)
+	for _, bad := range []string{"", "a b", "x\"y", "{evil}"} {
+		if err := c.MarkReady(bad); err == nil {
+			t.Errorf("MarkReady(%q) must fail", bad)
+		}
+	}
+	if len(g.queries) != before {
+		t.Error("a refused id must not reach the API")
+	}
+	plain, _ := newClient(t, nil)
+	if err := plain.MarkReady("PR_kwDOABC123="); err == nil {
+		t.Error("without a GraphQL client it must fail, not panic")
 	}
 }
