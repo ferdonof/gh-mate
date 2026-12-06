@@ -1,0 +1,325 @@
+# `gh flow`: herramienta de ciclo de vida de ramas, diseño
+
+Estado al 2026-12-06. **Borrador de diseño, sin implementar.**
+
+## 1. Objetivo
+
+Darles a los developers un comando por cada paso del ciclo de vida de una rama en Gitflow: crear la rama,
+abrir una PR en draft, mantenerla actualizada, mergearla y limpiar. La herramienta infiere la rama base, el
+destino de la PR, la estrategia de merge y las labels a partir del **tipo de rama**. El usuario solo indica el
+tipo y un nombre.
+
+**Usuarios:** developers que siguen Gitflow en GitHub.
+
+### Fuera de alcance
+
+- **Hacer cumplir el modelo por sí sola.** Gitflow se sostiene con dos partes, y las dos están en el alcance:
+    - **`gh flow` (cliente) guía.** Hace que lo correcto sea lo más fácil. Se puede esquivar con `git` directo, así que por sí sola no puede forzar nada.
+    - **GHE (servidor) obliga.** Los rulesets y los checks obligatorios aplican a todos los developers, usen o no la herramienta.
+- **Desplegar.** Es tarea de los workflows de deploy de cada proyecto. `gh flow` solo deja el tag y la GitHub Release listos como punto de entrada del deploy.
+
+## 2. Requisitos
+
+| ID | Requisito |
+|---|---|
+| R1 | Crear la rama con un nombre dado por el usuario, pushearla y abrir una **PR en draft** a su nombre |
+| R2 | Inferir del tipo de rama la base, el destino de la PR, la estrategia de merge, las labels y el prefijo del título de la PR |
+| R3 | Dejar al usuario en la rama nueva en local, con tracking al remoto |
+| R4 | Manejar todo el ciclo de vida: start, status, update, ready, finish, tag, abort, cleanup |
+| R5 | Ser idempotente: volver a correr un comando después de una falla parcial lo completa sin duplicar nada |
+| R6 | Funcionar contra GitHub Enterprise con el login de `gh` que ya tiene el usuario, sin guardar credenciales |
+| R7 | Aplicar un único modelo Gitflow, fijo en el código; cada repositorio solo ajusta parámetros (§4) |
+| R8 | Validar las PRs en CI con el mismo binario (`gh flow check`), para que el cliente y el servidor nunca se contradigan |
+| R9 | Al terminar una `release/*` o `hotfix/*`, crear el tag semver `<servicio>/<versión>` sobre el commit mergeado en la rama principal, y la GitHub Release, dejando todo listo para el deploy |
+| R10 | Llevar un `CHANGELOG.md` con las tarjetas de Jira que llegan a producción en cada versión |
+
+## 3. Arquitectura
+
+- **Forma:** una extensión precompilada del CLI `gh` (`gh flow …`) escrita en **Go**. GitHub exige que el repositorio de la extensión se llame `gh-flow`.
+- **Librerías:**
+
+    | Necesidad | Librería |
+    |---|---|
+    | Subcomandos y flags | `spf13/cobra` |
+    | API de GitHub/GHE, autenticación y resolución del host | [`cli/go-gh`](https://github.com/cli/go-gh), la librería oficial de GitHub CLI |
+    | Prompts y formularios | `charmbracelet/huh` |
+    | TUI de pantalla completa (solo `dashboard`, candidata en §9; no entra en el alcance inicial) | `charmbracelet/bubbletea` + `lipgloss` |
+    | Operaciones git | el ejecutable `git` vía `os/exec`, que respeta la configuración, la firma, las credenciales y los hooks del usuario |
+
+- **Todo lo que es de GitHub va por la API** (PRs, labels, refs, tags, releases), con `go-gh`; el ejecutable `gh` no se invoca para eso. Así los tests pueden cubrirlo con un servidor `httptest`. `git` sigue yendo por `os/exec`.
+- **Dependencias en la máquina del usuario:** `git` y `gh` 2.x, este último solo como host de la extensión y para el login (`go-gh` reutiliza su token). **No** hace falta Go: los binarios corren de forma nativa en Windows, Linux y macOS.
+- **Autenticación:** el `gh auth login` del usuario contra el host de GHE, definido con `GH_HOST` o en la configuración de `gh`. Cada PR y cada rama se crean con la identidad del usuario.
+- **Sin estado local:** la herramienta deduce todo del nombre de la rama, de la configuración y de la PR que encuentra por la API de GitHub. No hay nada que pueda quedar desactualizado.
+- **Compilación y distribución:**
+    - CI compila un binario por sistema operativo y arquitectura con `cli/gh-extension-precompile`, y los adjunta a una GitHub Release de `gh-flow`.
+    - Los usuarios instalan con `gh extension install <org>/gh-flow`, que descarga el binario de su plataforma. Las actualizaciones llegan con `gh extension upgrade flow`.
+- **Portabilidad:**
+    - `git` y `gh` se resuelven desde el `PATH`.
+    - Los mensajes usan solo `\n`.
+    - Las rutas se arman con `path/filepath`.
+
+## 4. Modelo y configuración
+
+### Modelo fijo
+
+El modelo de ramas **no es configurable**: es Gitflow, y está escrito en el código de la herramienta.
+
+| Tipo | Sale de | PR hacia | Merge | Prefijo del título | Label |
+|---|---|---|---|---|---|
+| `feature/*` | `develop` | `develop` | squash | `feat` | |
+| `bugfix/*` | `develop` | `develop` | squash | `fix` | |
+| `chore/*` | `develop` | `develop` | squash | `chore` | |
+| `release/*` | `develop` | rama principal | merge | `release` | `release-type/<incremento>` |
+| `hotfix/*` | rama principal | rama principal | squash | `fix` | `release-type/patch` |
+| `automated/*` | (lo crea `gh flow tag`) | `develop` | merge | | |
+| `develop` | | rama principal | merge | | `release-type/*` |
+
+Toda PR que no esté en esta tabla es inválida. Por ejemplo, una `feature/*` hacia la rama principal.
+
+`merge` se traduce al parámetro `merge_method` de la API de merge de PRs: `squash` usa `squash`, y `merge` usa
+`merge`, que crea un commit de merge, el equivalente de `--no-ff`.
+
+Los nombres cumplen `^[a-z0-9][a-z0-9.-]*$` y la rama completa (`<tipo>/<nombre>`) tiene como máximo 63
+caracteres. Ambos son **constantes del modelo, escritas en el código**: no se configuran ni en `.gh-flow` ni en
+ningún otro lado.
+
+**Clave de Jira (propuesta, ver §10):** en `feature/*`, `bugfix/*` y `hotfix/*` el nombre empieza con la clave en minúsculas seguida de `-` (`feature/proj-31-login`), con el patrón `^[a-z][a-z0-9]*-[0-9]+-`. `check` lo valida. `chore/*` no la exige. El `CHANGELOG.md` (§5) depende de esta clave.
+
+### Parámetros por repositorio
+
+El archivo `.gh-flow`, en la raíz del repositorio, guarda **solo lo que cambia de un repositorio a otro**,
+nunca reglas del modelo. Usa **sintaxis de git config**, así que se lee con `git config -f .gh-flow` sin un
+parser de YAML. Es opcional: si no existe, valen los valores por defecto.
+
+```ini
+[flow]
+    main = main            # o master; por defecto, main
+
+[services]                 # solo en monorepos; sin esta sección, una sola versión para todo el repositorio
+    list = billing mailController reportworker
+```
+
+Los matices que se definan más adelante se agregan aquí como parámetros, no como reglas nuevas.
+
+### Única fuente de verdad
+
+Las reglas viven en **un solo lugar: el binario de `gh flow`**.
+- **En la terminal del developer**, `gh flow` las usa para guiar: elige la base, el destino, la estrategia de merge y las labels.
+- **En CI**, el check obligatorio corre el mismo binario con `gh flow check`, que valida la PR con ese mismo código. La GitHub Action que lo ejecuta se publica desde el repositorio `gh-flow`.
+
+Para cambiar una regla, se publica una nueva versión de `gh flow`. La herramienta y el servidor la aplican igual porque son el mismo código. Los repositorios fijan la versión de la Action, así que una regla nueva llega a cada uno con una PR revisada, nunca en silencio.
+
+- **Seguridad:**
+    - `gh flow check` lee `.gh-flow` desde la **rama destino** de la PR, nunca desde la rama de la PR. Si no, una PR podría cambiar los parámetros con los que se valida a ella misma.
+    - El check debe ejecutarse como **workflow obligatorio definido a nivel de organización** (ruleset con "Require workflows to pass"), no como un archivo `.github/workflows/` del propio repositorio. Si el workflow vive en el repositorio, una PR puede modificarlo o borrarlo y el check deja de validar. Que la versión de GHE soporte esta función está por verificar (§10). Mientras no se confirme, el respaldo mínimo es proteger `.github/workflows/` con `CODEOWNERS`.
+
+## 5. Comandos
+
+### `gh flow start <tipo> <nombre> [--title <t>] [--jira <CLAVE>]`
+
+Para iniciar una release: `gh flow start release <servicio> <major|minor|patch>`.
+
+1. **Valida la entrada:**
+    - que el tipo sea uno de los de la tabla del §4;
+    - que `<nombre>` cumpla el patrón del §4;
+    - que `<tipo>/<nombre>` tenga como máximo 63 caracteres;
+    - que el árbol de trabajo esté limpio.
+2. Ejecuta `git fetch origin <base>`.
+3. **Si la rama ya existe** en local o en el remoto, la retoma: hace checkout, configura el tracking y salta al paso 6. El push es idempotente: si la rama ya estaba en el remoto, no hace nada, y si solo estaba en local, la sube.
+4. Ejecuta `git switch -c <tipo>/<nombre> origin/<base>`.
+5. Crea un commit vacío, `git commit --allow-empty -m "chore: start <tipo>/<nombre>"`, que respeta la configuración de firma del usuario. GitHub rechaza una PR sin commits entre head y base. Con merge squash (`feature`, `bugfix`, `chore`, `hotfix`), este commit desaparece. Con merge `--no-ff` (`release`, `automated`), **queda en el historial** de la rama destino. Es un costo aceptado: es un commit vacío y solo aparece en esos tipos.
+6. Pushea con `git push -u origin <tipo>/<nombre>`.
+7. **Si la rama no tiene PR**, crea la PR por la API (`POST /repos/{owner}/{repo}/pulls` con `draft: true`, base `<destino>` y head `<rama>`). Define:
+    - el título `<titlePrefix>: <nombre en palabras>`, o el valor de `--title`;
+    - el cuerpo a partir de la plantilla de PR;
+    - la `label` del tipo, si tiene.
+8. Muestra la rama, la URL de la PR y el siguiente comando sugerido.
+
+**Con `--jira <CLAVE>` (obligatorio en `feature`, `bugfix` y `hotfix`; propuesta, ver §10):** la clave va en minúsculas en el nombre de la rama (`feature/proj-31-login`), porque el patrón del §4 solo admite minúsculas, y se conserva tal cual (`PROJ-31`) en el título y el cuerpo de la PR.
+
+**Para `release`:**
+- La herramienta lee el último tag `<servicio>/*` y calcula la siguiente versión según el incremento. La primera versión de un servicio sin tags es una pregunta abierta (§10).
+- La rama se llama `release/<servicio>-<versión>`, por ejemplo `release/billing-1.5.0`. El servicio va **en minúsculas** en el nombre (`release/mailcontroller-1.5.0`), porque el patrón del §4 no admite mayúsculas. En el tag `<servicio>/*` y en la lista de `.gh-flow` conserva su nombre original (`mailController`), y `check` compara sin distinguir mayúsculas.
+- La PR lleva la label `release-type/<incremento>`.
+- **El nombre de la rama es informativo, no la fuente de la versión.** Al mergear, CI calcula la versión a partir de la label y del último tag, no del nombre. Si otra release entra antes, el nombre queda desactualizado y `gh flow check` falla (ver abajo) en lugar de dejar que se publique una versión distinta de la anunciada.
+- Actualiza el `CHANGELOG.md` en la rama con un commit (ver *Registro de cambios* más abajo).
+
+### `gh flow status`
+
+Muestra, para la rama actual:
+- el tipo, la base y el destino;
+- el número de la PR, su estado (draft o lista) y su URL;
+- el resumen de checks y el estado de la revisión;
+- los commits adelante y atrás respecto de `origin/<destino>`;
+- un aviso si la PR es una `release/*` o `hotfix/*` ya mergeada y su tag todavía no existe.
+
+### `gh flow update [--rebase|--merge]`
+
+Trae a la rama lo último de `origin/<destino>`.
+
+- **Por defecto:** rebase mientras la PR está en draft, y merge una vez que está lista para revisión, para no reescribir el contexto de los reviewers.
+- **Después de un rebase:** pushea con `--force-with-lease`, y solo al nombre de su propia rama. Nunca hace force push a `develop` ni a `main`.
+- **Ante un conflicto:** se detiene y explica cómo continuar (`git rebase --continue`) o abortar.
+
+### `gh flow ready`
+
+Marca la PR en draft como lista para revisión. La API REST no lo permite; usa la mutación GraphQL `markPullRequestReadyForReview`.
+
+### `gh flow finish`
+
+1. Verifica que la PR no esté en draft, que los checks estén en verde y que la revisión esté aprobada. Si falta algo, se detiene y lo lista.
+2. Mergea la PR por la API con el `merge_method` del tipo y borra la rama remota. Las reglas del servidor siguen aplicando.
+3. Cambia a `<destino>` y lo adelanta (fast-forward), o a `develop` en el caso de un hotfix; después borra la rama local.
+4. Para `release` y `hotfix`, ejecuta `gh flow tag` automáticamente. Si falla, el merge ya está hecho: lo informa y el usuario repite `gh flow tag`.
+
+### `gh flow tag [--pr <número>]`
+
+Crea el tag y la GitHub Release de una `release/*` o `hotfix/*` ya mergeada a la rama principal. `finish` lo
+ejecuta automáticamente. También se puede correr a mano, por ejemplo si la PR se mergeó desde la web de GitHub.
+
+1. **Valida** que la PR esté mergeada hacia la rama principal y que sea una `release/*` o `hotfix/*`. Sin `--pr`, usa la de la rama actual.
+2. **Determina la versión:** en una `release/*`, la del nombre de la rama (`release/billing-1.5.0` → `1.5.0`). En un `hotfix/*`, el último tag `<servicio>/*` con el `patch` incrementado.
+3. **Comprueba que sea la siguiente** al último tag `<servicio>/*` según la label `release-type/*`. Si no lo es (otra release entró antes), se detiene sin crear nada y lo explica.
+4. **Crea el tag** `<servicio>/<versión>` por la API sobre el `merge_commit_sha` de la PR, nunca sobre la rama de la PR: con squash, los commits de la rama no están en la historia de `main`.
+5. **Crea la GitHub Release** con la sección de esa versión del `CHANGELOG.md` como notas.
+6. **Abre la PR de sincronización** `automated/sync-<servicio>-<versión>` de la rama principal a `develop`.
+
+Es idempotente: si el tag ya existe sobre ese mismo commit, salta ese paso y sigue con los siguientes; si existe
+sobre otro commit, se detiene con error. Después de esto, el deploy parte del tag y no forma parte de `gh flow`.
+
+### `gh flow abort [--yes]`
+
+Cierra la PR, borra la rama remota y la local, y vuelve a la rama base. Pide confirmación salvo que se pase
+`--yes`, porque se perderían los commits locales no pusheados.
+
+### `gh flow cleanup`
+
+Borra las ramas locales cuya PR está mergeada o cerrada. Primero las lista y pide confirmación.
+
+### `gh flow check [--pr <número>]`
+
+Valida una PR contra el modelo de §4: que el tipo de rama exista, que el destino corresponda a ese tipo, que
+el nombre cumpla el patrón y el largo, que estén las labels obligatorias y, en una `release/*`, que la versión del nombre sea la
+siguiente según el último tag `<servicio>/*` y la label `release-type/*`. Termina con código distinto de
+cero y explica qué regla falla.
+
+- **En CI:** lo ejecuta la GitHub Action de `gh-flow`, configurada como check obligatorio. Toma los parámetros de `.gh-flow` desde la rama destino.
+- **En local:** sin `--pr`, valida la PR de la rama actual, así el developer ve el resultado antes que CI.
+
+### Registro de cambios (`CHANGELOG.md`)
+
+Registra qué tarjetas de Jira llegan a producción en cada versión.
+
+- **Quién lo escribe:** `gh flow start release` lo actualiza en la rama `release/*` con un commit, así pasa por la revisión de la PR como cualquier otro cambio.
+- **De dónde sale:** de las PRs mergeadas a `develop` desde el último tag del servicio, consultadas por la API. La clave de Jira sale del nombre de la rama de cada PR (`head.ref`; por ejemplo `feature/proj-31-login` → `PROJ-31`).
+- **Formato:** una sección por versión (`## billing 1.5.0 - 2026-12-06`), con una línea por PR agrupada por tipo: `PROJ-31: <título> (#123)`. Una PR sin clave (`chore/*`) va sin clave.
+- **Release notes:** `gh flow tag` usa la sección de esa versión como notas de la GitHub Release.
+- **Por verificar:** que la PR conserve `head.ref` después del merge con squash y de borrar la rama. Probarlo en el sandbox de GHE antes de implementar, porque el registro entero depende de eso.
+
+### Modo interactivo (TUI)
+
+**Regla:** las pantallas interactivas aparecen solo cuando stdin y stdout son una terminal y faltan
+argumentos obligatorios. Con todos los argumentos, con `--no-interactive` o fuera de una terminal, cada
+comando corre sin preguntar nada, así se puede usar en scripts.
+
+| Caso | Interacción |
+|---|---|
+| `gh flow start` sin argumentos | Formulario `huh` en tres pasos: el tipo; el nombre, validado mientras se escribe y mostrando la rama resultante en vivo; y, para una release, el servicio y el incremento con la versión calculada |
+| `gh flow cleanup` | Selección múltiple de las ramas mergeadas o cerradas, todas preseleccionadas |
+| Confirmación de `abort` / `cleanup` | Confirmación `huh` |
+
+## 6. Errores e idempotencia
+
+| Falla | Comportamiento |
+|---|---|
+| Falla el push (red, permisos) | La rama local queda. Volver a correr `start` retoma desde el push. |
+| Falla la creación de la PR | La rama queda pusheada. Volver a correr `start` crea solo la PR. |
+| La rama existe con otra base | Se detiene y muestra la diferencia. Nunca la resetea. |
+| Árbol de trabajo con cambios | Se detiene antes de cambiar de rama. Nunca hace stash automático. |
+| Tipo de rama desconocido en `status`/`finish` | Explica la forma esperada `<tipo>/<nombre>` |
+| Falla `gh flow tag` después del merge | El merge ya está hecho y no se revierte. `finish` lo informa y `gh flow tag` se repite sin duplicar nada. `status` avisa mientras falte el tag. |
+
+## 7. Seguridad
+
+- **Credenciales:** no guarda ninguna. Todo pasa por la autenticación de `gh` y el remoto configurado en git.
+- **Force push:** solo `--force-with-lease`, solo sobre la rama propia del usuario, nunca sobre `develop` ni `main`.
+- **Validación de entrada:** el nombre del usuario pasa por el regex antes de llegar a `git` o a la API. Los procesos se lanzan con listas de argumentos (`exec.Command`), nunca a través de un shell.
+- **Comandos destructivos:** `abort` y `cleanup` piden confirmación.
+
+## 8. Pruebas
+
+- **Runner:** `go test`.
+- **Tests unitarios:**
+    - validación de nombres;
+    - la tabla del modelo: cada combinación de tipo y destino, válida e inválida;
+    - lectura de los parámetros de `.gh-flow`, con y sin el archivo;
+    - cálculo de la siguiente versión a partir de los tags.
+- **Tests de integración:**
+    - cada test crea un repositorio bare como `origin` en `t.TempDir()` y usa el `git` real;
+    - la API de GitHub es un servidor `httptest`, así no hace falta red ni GHE;
+    - `go-gh` apunta a ese servidor mediante un cliente HTTP inyectado.
+- **Tests de la TUI:** los formularios `huh` se prueban a través de su modo accesible o con entrada simulada. El comportamiento no interactivo lo cubren los tests de integración. Si más adelante se construye el `dashboard` (§9), sus flujos usan `teatest` de `bubbletea`.
+- **Casos:**
+    - `start` para cada tipo;
+    - reintento después de un push fallido y después de una creación de PR fallida;
+    - nombres inválidos y demasiado largos;
+    - `check` sobre una `release/*` cuya versión quedó desactualizada;
+    - `tag` después de un merge con squash y de uno con merge: el tag apunta a `merge_commit_sha`;
+    - `tag` repetido (mismo commit) y con un tag existente sobre otro commit;
+    - `tag` con una versión que ya no es la siguiente;
+    - generación del `CHANGELOG.md` con PRs con y sin clave de Jira;
+    - árbol de trabajo con cambios;
+    - `update` con conflicto;
+    - `finish` con checks fallidos;
+    - confirmación en `abort` y `cleanup`;
+    - `--no-interactive` con argumentos faltantes.
+- **Matriz de CI:** Windows, Linux y macOS.
+- **Prueba manual:** un repositorio sandbox en GHE antes de distribuir la herramienta.
+
+## 9. Capacidades candidatas (no comprometidas)
+
+**Ninguna de estas ideas forma parte del alcance.** La prioridad es lo que necesitamos para mantener el modelo de Gitflow. Cada idea
+de esta lista entra solo si sirve a ese objetivo.
+
+| Capacidad | Posible uso en `gh flow` |
+|---|---|
+| Dashboard | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort`. Es la parte más cara y ningún requisito (R1–R8) la pide |
+| Simulación | Mostrar qué harían `start`, `finish`, `abort` y `cleanup`, sin pushear, mergear ni borrar nada |
+| Salida JSON | Scripts, CI y el `dashboard` |
+| Crear la PR lista para revisión | No usar el draft cuando haga falta |
+| Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
+| Texto de la PR | Reemplazar el título y el cuerpo generados |
+| Metadatos extra de la PR | Se suman a la `label` del tipo |
+| Comportamiento ante una rama existente | Hacer explícito y opcional el comportamiento de `start` que la retoma |
+| Saltar el fetch | Trabajar sin red o con un fetch reciente |
+| Worktrees | Abrir un hotfix sin salir de la feature actual (mejora futura) |
+| Clave de issue o de Jira | Clave opcional y configurable en el nombre de la rama y en la PR |
+
+**Descartado:**
+- **El modelo atado a issues.** `gh flow` trabaja a partir del tipo de rama.
+- **Deducir el tipo por labels**. En `gh flow` el tipo es siempre explícito.
+- **La configuración global del usuario.** Los parámetros son de cada repositorio, así que se quedan en `.gh-flow`.
+- **El soporte de forks.** El flujo previsto no lo necesita.
+- **Cerrar issues al mergear.** No forma parte de Gitflow.
+
+## 10. Preguntas abiertas
+
+- [ ] **Bloqueante:** ¿el plan de GHE de la organización tiene PRs en draft? Sin esto R1 no se cumple. Confirmarlo antes de implementar.
+- [ ] **Bloqueante:** ¿la versión de GHE soporta workflows obligatorios a nivel de organización (§4, Seguridad)? Si no, el check depende de `CODEOWNERS` sobre `.github/workflows/`.
+- [x] ~~¿El nombre de la rama de release lleva la versión y CI la toma de ahí?~~ Resuelto como propuesta: el nombre lleva la versión, CI la calcula de la label y del último tag, y `check` falla si no coinciden (§5, `start`).
+- [ ] ¿El título de la PR sigue Conventional Commits (`feat: …`) y se valida en CI?
+- [ ] **Propuesta pendiente de confirmar:** la clave de Jira es obligatoria en `feature`, `bugfix` y `hotfix` (§4), porque el `CHANGELOG.md` depende de ella. Si no, el registro queda incompleto.
+- [ ] ¿Qué matices del modelo hay que soportar, y cuáles se resuelven como parámetros de `.gh-flow`?
+- [ ] ¿`chore/` es el único tipo adicional necesario, o hace falta también `docs/`? Hoy `docs/` no está en la tabla del §4.
+- [x] ~~¿Las operaciones sobre la PR van por la API o por el ejecutable `gh`?~~ Resuelto: por la API con `go-gh` (§3).
+- [ ] ¿Cuál es la primera versión de un servicio sin tags?
+- [ ] En un monorepo, ¿el `CHANGELOG.md` es uno por servicio o uno solo? Atribuir una PR a un servicio por las rutas que toca es lo más difícil del registro.
+- [ ] En un monorepo, ¿cómo sabe `gh flow tag` el servicio de un `hotfix/*`, cuyo nombre no lo lleva? ¿Y el de una PR directa de `develop` a la rama principal?
+- [ ] ¿Cómo entra un `hotfix/*` al `CHANGELOG.md`, si no hay rama de release donde commitearlo?
+- [ ] ¿Los rulesets de GHE permiten a los developers crear tags `<servicio>/*`? Si los restringen, `gh flow tag` falla con permisos.
+
+## 11. Orden de implementación
+
+1. **`check`, `start` y `tag`.** Dan casi todo el valor (R1, R2, R3, R8) y validan la arquitectura de punta a punta.
+2. **`status`, `update`, `ready`, `finish`, `abort`, `cleanup`** (R4).
+3. **Capacidades candidatas del §9**, incluido el `dashboard`, solo si siguen sirviendo al modelo.
