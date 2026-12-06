@@ -32,7 +32,7 @@ type Input struct {
 func Gate(in Input) []string {
 	var missing []string
 	if in.Draft {
-		missing = append(missing, "the PR is a draft; run: gh flow ready")
+		missing = append(missing, "the PR is a draft; mark it ready for review first")
 	}
 	for _, c := range in.Checks {
 		switch {
