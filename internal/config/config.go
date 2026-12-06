@@ -24,7 +24,7 @@ func defaults() Config { return Config{Main: "main"} }
 
 // Load reads a .gh-flow file. A missing file yields the defaults.
 func Load(path string) (Config, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- path is the repository's own .gh-flow, chosen by this program
 	if errors.Is(err, os.ErrNotExist) {
 		return defaults(), nil
 	}
@@ -47,14 +47,14 @@ func Parse(content []byte) (Config, error) {
 	}
 	defer os.Remove(tmp.Name())
 	if _, err := tmp.Write(content); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return Config{}, err
 	}
 	if err := tmp.Close(); err != nil {
 		return Config{}, err
 	}
 
-	cmd := exec.Command("git", "config", "-f", tmp.Name(), "--list", "-z")
+	cmd := exec.Command("git", "config", "-f", tmp.Name(), "--list", "-z") // #nosec G204 -- the path is our own temp file, argument list, no shell
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

@@ -10,3 +10,8 @@
 | Document | English | Spanish |
 |---|---|---|
 | Tool design | [docs/gh-flow-design.en.md](docs/gh-flow-design.en.md) | [docs/gh-flow-design.es.md](docs/gh-flow-design.es.md) |
+
+## Development
+
+After cloning, enable the security gate once: `scripts/install-hooks.sh`. It runs `scripts/check.sh`
+(format, vet, staticcheck, gosec, govulncheck, secrets scan, race tests) before every commit and push.

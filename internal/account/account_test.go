@@ -190,3 +190,93 @@ func TestActiveRefusesUnknownHostsWithoutSendingCredentials(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestParseRemoteRejectsHostileComponents(t *testing.T) {
+	for _, raw := range []string{
+		"https://github.com/--unset-all/repo.git",
+		"https://github.com/acme/--unset-all.git",
+		"https://github.com/-acme/repo.git",
+		"https://github.com/acme/-repo.git",
+		"https://github.com/acme/%1b%5b31mred.git",
+		"https://github.com/acme/a%20b.git",
+		"https://github.com/acme/a%0Ab.git",
+		"https://github.com/acme/..",
+		"https://github.com/acme/.",
+		"git@github.com:acme/re$po.git",
+		"https://exa_mple.com/acme/repo.git",
+		"https://github.com/ac;me/repo.git",
+	} {
+		if r, err := ParseRemote(raw); err == nil {
+			t.Errorf("%q: expected an error, got %+v", raw, r)
+		}
+	}
+	for _, raw := range []string{
+		"https://github.com/Acme-Corp/my_repo.v2.git",
+		"git@ghe.example.com:team/.github.git",
+	} {
+		if _, err := ParseRemote(raw); err != nil {
+			t.Errorf("%q: %v", raw, err)
+		}
+	}
+}
+
+func TestSaveRejectsValuesThatGitWouldTakeAsOptionsOrThatBreakTheTerminal(t *testing.T) {
+	bad := []Binding{
+		{Host: "github.com", Login: "--unset-all", Repo: "acme/x"},
+		{Host: "github.com", Login: "alice", Repo: "--file=/tmp/x/y"},
+		{Host: "-evil", Login: "alice", Repo: "acme/x"},
+		{Host: "github.com", Login: "al\x1b[31mice", Repo: "acme/x"},
+		{Host: "github.com", Login: "alice\nbob", Repo: "acme/x"},
+		{Host: "github.com", Login: "alice", Repo: "acme"},
+		{Host: "github.com", Login: "alice", Repo: "acme/x/y"},
+		{Host: "", Login: "alice", Repo: "acme/x"},
+	}
+	for _, b := range bad {
+		dir := newRepo(t, "https://github.com/acme/gh-flow.git")
+		if err := Save(dir, b); err == nil {
+			t.Errorf("%+v: expected an error", b)
+		}
+		if _, ok, _ := Load(dir); ok {
+			t.Errorf("%+v: nothing may be saved", b)
+		}
+	}
+}
+
+func TestLoadRejectsATamperedRegistration(t *testing.T) {
+	dir := newRepo(t, "https://github.com/acme/gh-flow.git")
+	for k, v := range map[string]string{"host": "github.com", "login": "al\x1b[31mice", "repo": "acme/gh-flow"} {
+		if out, err := exec.Command("git", "-C", dir, "config", "--local", "--", "gh-flow."+k, v).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	if _, _, err := Load(dir); err == nil {
+		t.Error("a registration with control characters must be rejected")
+	}
+}
+
+func TestFetchLoginRejectsSuspiciousLogins(t *testing.T) {
+	for _, l := range []string{"--x", "a\x1b[2Jb", "a b", "a\nb", "-alice"} {
+		if _, err := FetchLogin(fakeGetter{login: l}); err == nil {
+			t.Errorf("%q: expected an error", l)
+		}
+	}
+	for _, l := range []string{"alice", "Alice-Bob", "user_corp", "a.b"} {
+		if _, err := FetchLogin(fakeGetter{login: l}); err != nil {
+			t.Errorf("%q: %v", l, err)
+		}
+	}
+}
+
+func TestTrustedHostDoesNotTrustGitHubSubdomains(t *testing.T) {
+	for _, h := range []string{"evil.github.com", "api.github.com", "x.y.github.com", "github.com."} {
+		if trustedHost(h, nil) {
+			t.Errorf("%q must not be trusted", h)
+		}
+	}
+	if !trustedHost("acme.ghe.com", nil) {
+		t.Error("a ghe.com tenancy must be trusted")
+	}
+	if trustedHost("ghe.com", nil) || trustedHost(".ghe.com", nil) {
+		t.Error("a bare ghe.com must not be trusted")
+	}
+}

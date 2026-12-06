@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/cli/go-gh/v2/pkg/auth"
@@ -23,6 +24,20 @@ type Remote struct{ Host, Owner, Repo string }
 
 // FullName is owner/repo.
 func (r Remote) FullName() string { return r.Owner + "/" + r.Repo }
+
+// Everything that comes from a remote URL or from the API is untrusted: it can
+// start with "-" and be taken by git as an option, or carry terminal escape
+// sequences that are later printed. These strict patterns are the only values
+// that ever reach git or the terminal.
+var (
+	hostPattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
+	ownerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+	repoPattern  = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]*$`)
+)
+
+func validRepoName(name string) bool {
+	return name != "." && name != ".." && repoPattern.MatchString(name)
+}
 
 var scpLike = regexp.MustCompile(`^(?:[^@/]+@)?([^:/]+):(.+)$`)
 
@@ -46,12 +61,16 @@ func ParseRemote(raw string) (Remote, error) {
 	if host == "" || len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return Remote{}, fmt.Errorf("remote %q does not look like <host>/<owner>/<repo>", raw)
 	}
-	return Remote{Host: strings.ToLower(host), Owner: parts[0], Repo: parts[1]}, nil
+	r := Remote{Host: strings.ToLower(host), Owner: parts[0], Repo: parts[1]}
+	if !hostPattern.MatchString(r.Host) || !ownerPattern.MatchString(r.Owner) || !validRepoName(r.Repo) {
+		return Remote{}, errors.New("the origin remote has characters that are not valid in a GitHub host, owner or repository name")
+	}
+	return r, nil
 }
 
 // Origin returns the repository the clone in dir points to.
 func Origin(dir string) (Remote, error) {
-	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
+	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output() // #nosec G204 -- dir is the clone path chosen by this program, argument list, no shell
 	if err != nil {
 		return Remote{}, errors.New("this repository has no remote named origin")
 	}
@@ -61,13 +80,23 @@ func Origin(dir string) (Remote, error) {
 // Binding is the registration of a clone: which host, account and repository.
 type Binding struct{ Host, Login, Repo string }
 
+// Validate checks every field against the strict patterns.
+func (b Binding) Validate() error {
+	owner, repo, ok := strings.Cut(b.Repo, "/")
+	if !hostPattern.MatchString(b.Host) || !ownerPattern.MatchString(b.Login) ||
+		!ok || !ownerPattern.MatchString(owner) || !validRepoName(repo) {
+		return errors.New("the registration has values that are not a valid host, account or owner/repository")
+	}
+	return nil
+}
+
 // ErrNotRegistered means the clone has no binding yet.
 var ErrNotRegistered = errors.New("this clone is not registered for gh flow; run: gh flow init")
 
 // Load reads the binding from the clone's local git config.
 func Load(dir string) (Binding, bool, error) {
 	var stdout bytes.Buffer
-	cmd := exec.Command("git", "-C", dir, "config", "--local", "--get-regexp", `^gh-flow\.`)
+	cmd := exec.Command("git", "-C", dir, "config", "--local", "--get-regexp", `^gh-flow\.`) // #nosec G204 -- dir is the clone path chosen by this program, argument list, no shell
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
@@ -91,13 +120,22 @@ func Load(dir string) (Binding, bool, error) {
 	if b.Host == "" || b.Login == "" || b.Repo == "" {
 		return Binding{}, false, errors.New("incomplete gh flow registration in .git/config; run: gh flow init")
 	}
+	if err := b.Validate(); err != nil {
+		return Binding{}, false, fmt.Errorf("%w; run: gh flow init", err)
+	}
 	return b, true, nil
 }
 
 // Save writes the binding to the clone's local git config, never to a shared file.
 func Save(dir string, b Binding) error {
+	if err := b.Validate(); err != nil {
+		return err
+	}
 	for k, v := range map[string]string{"host": b.Host, "login": b.Login, "repo": b.Repo} {
-		if out, err := exec.Command("git", "-C", dir, "config", "--local", "gh-flow."+k, v).CombinedOutput(); err != nil {
+		// "--" ends the options, so a value can never be read as one. The
+		// values are validated above, and exec uses no shell.
+		cmd := exec.Command("git", "-C", dir, "config", "--local", "--", "gh-flow."+k, v) // #nosec G204 -- validated values, argument list, no shell
+		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("saving gh-flow.%s: %v: %s", k, err, strings.TrimSpace(string(out)))
 		}
 	}
@@ -134,24 +172,28 @@ func FetchLogin(g Getter) (string, error) {
 	if resp.Login == "" {
 		return "", errors.New("the API returned no login for the authenticated user")
 	}
+	if !ownerPattern.MatchString(resp.Login) {
+		return "", errors.New("the API returned a login with unexpected characters")
+	}
 	return resp.Login, nil
 }
 
 // trustedHost says whether gh credentials may be sent to host. The host comes
 // from the clone's origin remote, which a malicious repository controls, and
 // go-gh hands out GH_ENTERPRISE_TOKEN for ANY non-github.com host. So only
-// github.com, GitHub-hosted tenancies and the hosts gh itself knows (hosts.yml
-// or GH_HOST) are allowed.
+// github.com, GitHub-hosted tenancies (<name>.ghe.com) and the hosts gh itself
+// knows (hosts.yml or GH_HOST) are allowed. Matching is exact: go-gh's own
+// normalization maps every *.github.com to github.com, which is wrong here.
 func trustedHost(host string, known []string) bool {
-	h := auth.NormalizeHostname(host)
-	if h == "" {
+	h := strings.ToLower(host)
+	if !hostPattern.MatchString(h) {
 		return false
 	}
-	if h == "github.com" || auth.IsTenancy(h) {
+	if h == "github.com" || (strings.HasSuffix(h, ".ghe.com") && len(h) > len(".ghe.com")) {
 		return true
 	}
 	for _, k := range known {
-		if auth.NormalizeHostname(k) == h {
+		if strings.ToLower(k) == h {
 			return true
 		}
 	}
@@ -167,7 +209,7 @@ func Active(host string) (string, error) {
 	if token == "" {
 		return "", fmt.Errorf("no gh login for %s; run: gh auth login --hostname %s", host, host)
 	}
-	client, err := api.NewRESTClient(api.ClientOptions{Host: host, AuthToken: token})
+	client, err := api.NewRESTClient(api.ClientOptions{Host: host, AuthToken: token, Timeout: 15 * time.Second})
 	if err != nil {
 		return "", err
 	}

@@ -256,6 +256,10 @@ prompts, so it can be scripted.
 ## 7. Security
 
 - **Credentials:** none stored. Everything goes through `gh`'s authentication and git's configured remote.
+- **Trusted hosts:** credentials are only sent to `github.com`, to `<name>.ghe.com` and to the hosts `gh` already knows (`hosts.yml` or `GH_HOST`). The host comes from `origin`, which a foreign repository controls, and `go-gh` hands out `GH_ENTERPRISE_TOKEN` for any host that is not `github.com`. Matching is exact: `*.github.com` is not treated as `github.com`.
+- **Everything from outside is hostile:** the host, owner and repository name (from `origin`) and the login (from the API) are checked against strict patterns before they reach `git` or the terminal. So a value that starts with `-` is not read as an option (`git config` does that), and escape sequences cannot be printed. `git config` is also called with `--`.
+- **Timeouts:** API requests have a 15-second limit.
+- **Security gate:** `scripts/check.sh` runs before every commit and push (hooks in `.githooks/`, enabled with `scripts/install-hooks.sh`): `gofmt`, `go vet`, `staticcheck`, `gosec`, `govulncheck`, `go mod verify`, a secrets scan and tests with the race detector. `--no-verify` skips it, so CI must run it too.
 - **Wrong account:** the per-clone registration (`gh flow init`) and its verification on every run prevent creating branches, PRs or tags with an account that does not belong. The only thing stored is the account name, in `.git/config`.
 - **Force pushes:** only `--force-with-lease`, only on the user's own topic branch, never on `develop` or `main`.
 - **Input validation:** the user's name goes through the name regex before it reaches `git` or the API. Processes are started with argument lists (`exec.Command`), never through a shell.
