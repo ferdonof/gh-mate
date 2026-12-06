@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
@@ -23,6 +24,7 @@ type Deps struct {
 	Dir         string                                   // repository directory; "" means the current one
 	Connect     func(host string) (Conn, error)          // the account gh would use on host, and the client that proved it
 	Origin      func(dir string) (account.Remote, error) // the repository origin points to; account.Origin when nil
+	Now         func() time.Time                         // the clock; time.Now when nil
 	Interactive bool                                     // stdin and stdout are a terminal
 	In          io.Reader
 }
@@ -74,6 +76,9 @@ func NewRoot(d Deps) *cobra.Command {
 	}
 	if d.Origin == nil {
 		d.Origin = account.Origin
+	}
+	if d.Now == nil {
+		d.Now = time.Now
 	}
 	root := &cobra.Command{
 		Use:           "flow",

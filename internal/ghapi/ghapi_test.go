@@ -441,3 +441,36 @@ func TestCreatePullRequestCanBeReadyForReview(t *testing.T) {
 		t.Errorf("posts = %v", f.posts)
 	}
 }
+
+func TestPullsOfCommit(t *testing.T) {
+	c, f := newClient(t, map[string]string{
+		"repos/acme/gh-flow/commits/" + sha40 + "/pulls?per_page=100": `[{"number":3,"title":"feat: x","merged_at":"2026-01-01T00:00:00Z","head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"}},{"number":4,"merged_at":null,"head":{"ref":"a"},"base":{"ref":"develop"}}]`,
+	})
+	prs, err := c.PullsOfCommit(sha40)
+	if err != nil || len(prs) != 2 || !prs[0].Merged || prs[1].Merged || prs[0].Title != "feat: x" || prs[0].Head != "feature/proj-1-x" {
+		t.Errorf("%+v %v", prs, err)
+	}
+	for _, bad := range []string{"", "main", "--x", sha40 + "0", "../x"} {
+		if _, err := c.PullsOfCommit(bad); err == nil {
+			t.Errorf("%q: expected an error", bad)
+		}
+	}
+	if len(f.calls) != 1 {
+		t.Errorf("nothing hostile may reach the API: %v", f.calls)
+	}
+}
+
+func TestFileLimitIsRaisedOnlyWhereAskedFor(t *testing.T) {
+	big := strings.Repeat("a", MaxFileSize+10)
+	enc := base64.StdEncoding.EncodeToString([]byte(big))
+	c, _ := newClient(t, map[string]string{
+		"repos/acme/gh-flow/contents/CHANGELOG.md?ref=main": fmt.Sprintf(`{"type":"file","encoding":"base64","content":%q}`, enc),
+	})
+	if _, _, err := c.File("CHANGELOG.md", "main"); err == nil {
+		t.Error("the default limit must still refuse a big file")
+	}
+	data, found, err := c.FileUpTo("CHANGELOG.md", "main", MaxChangelogSize)
+	if err != nil || !found || len(data) != len(big) {
+		t.Errorf("%d %v %v", len(data), found, err)
+	}
+}

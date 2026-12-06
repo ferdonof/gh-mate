@@ -109,7 +109,7 @@ func TestReleaseComputesTheNextVersionFromTheLatestTag(t *testing.T) {
 	}
 	if p.Branch != "release/billing-1.11.0" || p.Base != "develop" || p.Target != "main" ||
 		p.Label != "release-type/minor" || p.Title != "release: billing 1.11.0" ||
-		p.Service != "billing" || p.Version.String() != "1.11.0" {
+		p.Service != "billing" || p.Version.String() != "1.11.0" || p.PreviousTag != "billing/1.10.0" {
 		t.Errorf("%+v", p)
 	}
 }

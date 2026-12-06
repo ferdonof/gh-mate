@@ -3,10 +3,12 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/spf13/cobra"
 
 	"gh-flow/internal/account"
+	"gh-flow/internal/changelog"
 	"gh-flow/internal/config"
 	"gh-flow/internal/ghapi"
 	"gh-flow/internal/model"
@@ -104,7 +106,11 @@ func newTag(d Deps) *cobra.Command {
 			if exists {
 				fmt.Fprintf(out, "GitHub Release %s already exists\n", res.Tag)
 			} else {
-				if err := client.CreateRelease(res.Tag, releaseName(res), "Release "+res.Tag); err != nil {
+				notes, err := releaseNotes(c.ErrOrStderr(), client, res)
+				if err != nil {
+					return again(err)
+				}
+				if err := client.CreateRelease(res.Tag, releaseName(res), notes); err != nil {
 					return again(err)
 				}
 				fmt.Fprintf(out, "GitHub Release %s created\n", res.Tag)
@@ -120,6 +126,23 @@ func newTag(d Deps) *cobra.Command {
 	}
 	c.Flags().IntVar(&number, "pr", 0, "number of the merged pull request (default: the merged PR of the current branch)")
 	return c
+}
+
+// releaseNotes is the CHANGELOG.md section of the version, read at the merge
+// commit. A missing file or section falls back to a plain note and says so; a
+// file that cannot be read is an error, never a guess.
+func releaseNotes(warn io.Writer, client *ghapi.Client, r release.Result) (string, error) {
+	data, found, err := client.FileUpTo("CHANGELOG.md", r.Commit, ghapi.MaxChangelogSize)
+	if err != nil {
+		return "", err
+	}
+	if found {
+		if body, ok := changelog.Extract(string(data), r.Service, r.Version.String()); ok && body != "" {
+			return body, nil
+		}
+	}
+	fmt.Fprintf(warn, "warning: CHANGELOG.md has no section for %s; the release notes are only its name\n", r.Tag)
+	return "Release " + r.Tag, nil
 }
 
 func releaseName(r release.Result) string {

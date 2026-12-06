@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gh-flow/internal/account"
 )
@@ -254,19 +255,14 @@ func TestStartHotfixBranchesFromMainAndLabelsThePR(t *testing.T) {
 }
 
 func TestStartReleaseComputesTheVersionFromTheTags(t *testing.T) {
-	e := newStartEnv(t)
-	e.pages[cfgDevelop] = base64File("[services]\n    list = billing\n")
-	e.pages["repos/acme/gh-flow/git/matching-refs/tags/billing/"] = `[{"ref":"refs/tags/billing/1.4.0"},{"ref":"refs/tags/billing/1.10.0"}]`
-	e.pages[e.prList("release/billing-1.11.0")] = "[]"
-	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(8, "release/billing-1.11.0", "main")
-	e.postPages["repos/acme/gh-flow/issues/8/labels"] = `[]`
+	e, _ := releaseWithHistory(t)
 	if err := e.run(false, "", "start", "release", "billing", "minor"); err != nil {
 		t.Fatal(err)
 	}
-	if !e.remoteHas(t, "release/billing-1.11.0") || e.commitsAhead(t, "release/billing-1.11.0", "develop") != "1" {
+	if !e.remoteHas(t, "release/billing-1.1.0") {
 		t.Error("the release branch is cut from develop and pushed")
 	}
-	if len(e.posts) != 2 || !strings.Contains(e.posts[0], `"base":"main"`) || !strings.Contains(e.posts[0], `"title":"release: billing 1.11.0"`) ||
+	if len(e.posts) != 2 || !strings.Contains(e.posts[0], `"base":"main"`) || !strings.Contains(e.posts[0], `"title":"release: billing 1.1.0"`) ||
 		!strings.Contains(e.posts[1], `"release-type/minor"`) {
 		t.Errorf("posts = %v", e.posts)
 	}
@@ -333,5 +329,93 @@ func TestStartExplainsThatGitUsesItsOwnCredentials(t *testing.T) {
 	}
 	if len(e.posts) != 0 {
 		t.Errorf("posts = %v", e.posts)
+	}
+}
+
+// releaseWithHistory prepares a clone whose develop has three commits after the
+// tag billing/1.0.0, and the API answers that go with them.
+func releaseWithHistory(t *testing.T) (*startEnv, []string) {
+	e := newStartEnv(t)
+	e.now = func() time.Time { return time.Date(2026, 12, 6, 23, 59, 0, 0, time.UTC) }
+	base := gitIn(t, e.dir, "rev-parse", "HEAD")
+	gitIn(t, e.dir, "tag", "billing/1.0.0", base)
+	gitIn(t, e.dir, "push", "-q", "origin", "billing/1.0.0")
+	gitIn(t, e.dir, "tag", "-d", "billing/1.0.0")
+	var shas []string
+	for _, msg := range []string{"feat(PROJ-31): login (#12)", "chore: bump deps (#14)", "direct push"} {
+		gitIn(t, e.dir, "commit", "-q", "--allow-empty", "-m", msg)
+		shas = append(shas, gitIn(t, e.dir, "rev-parse", "HEAD"))
+	}
+	gitIn(t, e.dir, "push", "-q", "origin", "develop")
+
+	e.pages[cfgDevelop] = base64File("[services]\n    list = billing\n")
+	e.pages["repos/acme/gh-flow/git/matching-refs/tags/billing/"] = `[{"ref":"refs/tags/billing/1.0.0","object":{"sha":"` + base + `","type":"commit"}}]`
+	pulls := func(sha string) string { return "repos/acme/gh-flow/commits/" + sha + "/pulls?per_page=100" }
+	merged := func(n int, title, head, base string) string {
+		return fmt.Sprintf(`{"number":%d,"title":%q,"state":"closed","merged_at":"2026-12-01T00:00:00Z","head":{"ref":%q},"base":{"ref":%q}}`, n, title, head, base)
+	}
+	e.pages[pulls(shas[0])] = "[" + merged(12, "feat(PROJ-31): login", "feature/proj-31-login", "develop") + "]"
+	e.pages[pulls(shas[1])] = "[" + merged(14, "chore: bump deps", "chore/bump-deps", "develop") + "," + merged(15, "chore: sync", "automated/sync-x-1.0.0", "develop") + "," + merged(16, "fix: urgent", "hotfix/ops-1-urgent", "main") + "]"
+	e.pages[pulls(shas[2])] = "[]"
+	e.pages[e.prList("release/billing-1.1.0")] = "[]"
+	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(8, "release/billing-1.1.0", "main")
+	e.postPages["repos/acme/gh-flow/issues/8/labels"] = `[]`
+	return e, shas
+}
+
+func TestStartReleaseWritesTheChangelogFromThePRsInTheRelease(t *testing.T) {
+	e, _ := releaseWithHistory(t)
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err != nil {
+		t.Fatal(err)
+	}
+	doc := gitIn(t, e.bare, "show", "release/billing-1.1.0:CHANGELOG.md")
+	for _, want := range []string{"# Changelog", "## billing 1.1.0 - 2026-12-06", "### Features", "- PROJ-31: login (#12)", "### Other", "- bump deps (#14)"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("CHANGELOG.md lacks %q:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "sync") || strings.Contains(doc, "#15") || strings.Contains(doc, "#16") {
+		t.Errorf("a sync PR is not a change:\n%s", doc)
+	}
+	if e.commitsAhead(t, "release/billing-1.1.0", "develop") != "2" {
+		t.Errorf("expected the start commit and the changelog commit, got %s", e.commitsAhead(t, "release/billing-1.1.0", "develop"))
+	}
+	if !strings.Contains(e.errOut.String(), "1 commit") || !strings.Contains(e.errOut.String(), "no pull request") {
+		t.Errorf("a commit with no PR must be reported, not hidden: %q", e.errOut)
+	}
+}
+
+func TestStartReleaseDoesNotRewriteAnExistingSection(t *testing.T) {
+	e, _ := releaseWithHistory(t)
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err != nil {
+		t.Fatal(err)
+	}
+	tip := gitIn(t, e.dir, "rev-parse", "HEAD")
+	e.pages[e.prList("release/billing-1.1.0")] = "[" + prJSON(8, "release/billing-1.1.0", "main") + "]"
+	e.posts = nil
+	gitIn(t, e.dir, "switch", "-q", "develop")
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitIn(t, e.dir, "rev-parse", "HEAD"); got != tip {
+		t.Error("running start again must not add another changelog commit")
+	}
+}
+
+func TestStartReleaseNeverWritesThroughASymlink(t *testing.T) {
+	e, _ := releaseWithHistory(t)
+	outside := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(outside, []byte("precious"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(e.dir, "CHANGELOG.md")); err != nil {
+		t.Fatal(err)
+	}
+	err := e.run(false, "", "start", "release", "billing", "minor")
+	if err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("err = %v", err)
+	}
+	if got, _ := os.ReadFile(outside); string(got) != "precious" {
+		t.Errorf("the file behind the symlink was overwritten: %q", got)
 	}
 }

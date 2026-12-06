@@ -44,8 +44,11 @@ func tagEnv(t *testing.T, head string, labels ...string) *startEnv {
 	e.postPages[refsPost] = `{}`
 	e.postPages[releasesPost] = `{"id":1}`
 	e.postPages[pullsPost] = prJSON(12, "automated/sync-billing-1.5.0", "develop")
+	e.pages[changelogAt(mergeSHA)] = "HTTP 404"
 	return e
 }
+
+func changelogAt(ref string) string { return "repos/acme/gh-flow/contents/CHANGELOG.md?ref=" + ref }
 
 func (e *startEnv) serveTagSteps(releaseExists, branchExists bool, syncPRs string) {
 	rel := "repos/acme/gh-flow/releases/tags/billing/1.5.0"
@@ -185,6 +188,7 @@ func TestTagHotfix(t *testing.T) {
 	q := url.Values{"head": {"acme:automated/sync-billing-1.5.1"}, "state": {"open"}, "per_page": {"100"}}
 	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = "[]"
 	e.postPages[refsPost], e.postPages[releasesPost] = `{}`, `{"id":1}`
+	e.pages[changelogAt(mergeSHA)] = "HTTP 404"
 	e.postPages[pullsPost] = prJSON(13, "automated/sync-billing-1.5.1", "develop")
 	if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
 		t.Fatal(err)
@@ -209,5 +213,50 @@ func TestTagWithoutAMergedPRExplainsWhatToDo(t *testing.T) {
 	err := e.run(false, "", "tag")
 	if err == nil || strings.Contains(err.Error(), "open pull request") || !strings.Contains(err.Error(), "--pr") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestTagUsesTheChangelogSectionAsTheReleaseNotes(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
+	e.serveTagSteps(false, false, "[]")
+	e.pages[changelogAt(mergeSHA)] = base64File("# Changelog\n\n## billing 1.5.0 - 2026-12-06\n\n### Features\n- PROJ-31: login (#12)\n\n## billing 1.4.0 - 2026-11-01\n\n- old (#1)\n")
+	if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
+		t.Fatal(err)
+	}
+	notes := e.posts[1]
+	if !strings.Contains(notes, "PROJ-31: login (#12)") || strings.Contains(notes, "old (#1)") {
+		t.Errorf("the notes are the section of this version only: %s", notes)
+	}
+	if e.errOut.String() != "gh flow: github.com · acme/gh-flow · as alice\n" {
+		t.Errorf("no warning expected: %q", e.errOut)
+	}
+}
+
+func TestTagWarnsWhenThereIsNoChangelogSection(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
+	e.serveTagSteps(false, false, "[]")
+	if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.posts[1], `"body":"Release billing/1.5.0"`) || !strings.Contains(e.errOut.String(), "CHANGELOG") {
+		t.Errorf("fallback notes and a warning expected: %s / %q", e.posts[1], e.errOut)
+	}
+}
+
+func TestTagFailsClosedWhenTheChangelogCannotBeRead(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
+	e.serveTagSteps(false, false, "[]")
+	e.pages[changelogAt(mergeSHA)] = "HTTP 500"
+	err := e.run(false, "", "tag", "--pr", "7")
+	if err == nil || !strings.Contains(err.Error(), "run gh flow tag again") {
+		t.Errorf("err = %v", err)
+	}
+	for _, p := range e.posts {
+		if strings.HasPrefix(p, releasesPost+" ") {
+			t.Errorf("a release with guessed notes must not be published: %v", e.posts)
+		}
 	}
 }

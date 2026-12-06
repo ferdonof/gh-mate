@@ -215,7 +215,7 @@ sobre otro commit, se detiene con error. Después de esto, el deploy parte del t
 - **Repetirlo:** un tag que ya está sobre ese commit se conserva; el resto de pasos se crean solo si faltan. Un hotfix que se repite encuentra su propio tag en vez de incrementar otra vez.
 - **Hotfix:** solo con cero o un servicio en `.gh-flow`. Con varios servicios falla, porque a qué servicio pertenece un hotfix sigue siendo una decisión abierta (§10).
 - **PR de sincronización:** `automated/sync-<servicio>-<versión>` se crea en el commit de merge y la PR se abre lista para revisión, hacia `develop`.
-- **Pendiente:** las notas de la Release salen del `CHANGELOG` (T4b); hoy son `Release <tag>`. `finish` todavía no existe, así que nada llama a `tag` automáticamente. Si la PR de sincronización ya se mergeó, repetir `tag` intenta volver a abrirla.
+- **Release notes:** salen del `CHANGELOG.md` (ver *Registro de cambios*). **Pendiente:** `finish` todavía no existe, así que nada llama a `tag` automáticamente. Si la PR de sincronización ya se mergeó, repetir `tag` intenta volver a abrirla.
 
 ### `gh flow abort [--yes]`
 
@@ -251,6 +251,12 @@ Registra qué tarjetas de Jira llegan a producción en cada versión.
 - **De dónde sale:** de las PRs mergeadas a `develop` desde el último tag del servicio, consultadas por la API. La clave de Jira sale del nombre de la rama de cada PR (`head.ref`; por ejemplo `feature/proj-31-login` → `PROJ-31`).
 - **Formato:** una sección por versión (`## billing 1.5.0 - 2026-12-06`), con una línea por PR agrupada por tipo: `PROJ-31: <título> (#123)`. Una PR sin clave (`chore/*`) va sin clave.
 - **Release notes:** `gh flow tag` usa la sección de esa versión como notas de la GitHub Release.
+- **Implementado (2026-12-06, verificado en `github.com`):** el contenido de una release es lo que está en la rama de release y **no** en el último tag (`git rev-list <tag>..<rama>`, sin el commit `chore: start` de la propia herramienta). Cada commit se resuelve a su PR por la API (`commits/{sha}/pulls`); se descartan las PRs `automated/*` y las que no se mergearon a `develop`. No se usan fechas, que dejarían fuera las PRs mergeadas mientras la release se estabilizaba. Si un commit no tiene PR (un push directo), se avisa por stderr con el número, no se oculta. Más de 500 commits es un error, nunca una lista parcial.
+- **Formato real:** `## <servicio> <versión> - <fecha UTC>`, y debajo `### Features`, `### Fixes` y `### Other` según el tipo de la rama; una línea por PR, `PROJ-5: alpha (#13)`, con el título sin su prefijo *conventional commit* y reducido a una sola línea de hasta 150 caracteres.
+- **Seguridad:** si `CHANGELOG.md` es un enlace simbólico, `start` se niega a escribir (un clon hostil podría apuntarlo a otro archivo). El título de una PR no puede inyectar encabezados ni secuencias de escape.
+- **Idempotente:** si la sección de esa versión ya existe, no se reescribe. Un tag local con el mismo nombre que apunte a otro commit que el de `origin` hace fallar el comando con una explicación; `gh flow` nunca mueve un tag.
+- **Release notes:** `gh flow tag` usa el cuerpo de esa sección. Si falta el archivo o la sección, usa `Release <tag>` y avisa; si el archivo no se puede leer, falla y no publica.
+- **Pendiente:** el monorepo (§10): la sección lista todas las PRs de la release, de cualquier servicio. Un hotfix no genera `CHANGELOG`.
 - **Verificado en `github.com` (2026-12-06):** la PR conserva `head.ref` después del merge con squash y de borrar la rama. Por verificar todavía en GHE.
 
 ### Modo interactivo (TUI)

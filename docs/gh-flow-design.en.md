@@ -215,7 +215,7 @@ not part of `gh flow`.
 - **Repeating it:** a tag already on that commit is kept; the other steps are created only if missing. A repeated hotfix finds its own tag instead of incrementing again.
 - **Hotfix:** only with zero or one service in `.gh-flow`. With several services it fails, because which service a hotfix belongs to is still an open decision (§10).
 - **Sync PR:** `automated/sync-<service>-<version>` is created at the merge commit and the PR is opened ready for review, into `develop`.
-- **Pending:** the Release notes will come from the `CHANGELOG` (T4b); today they are `Release <tag>`. `finish` does not exist yet, so nothing calls `tag` automatically. If the sync PR was already merged, repeating `tag` tries to open it again.
+- **Release notes:** they come from `CHANGELOG.md` (see *Changelog*). **Pending:** `finish` does not exist yet, so nothing calls `tag` automatically. If the sync PR was already merged, repeating `tag` tries to open it again.
 
 ### `gh flow abort [--yes]`
 
@@ -251,6 +251,12 @@ Records which Jira cards reach production in each version.
 - **Where it comes from:** the PRs merged into `develop` since the service's latest tag, queried through the API. The Jira key comes from each PR's branch name (`head.ref`; for example `feature/proj-31-login` → `PROJ-31`).
 - **Format:** one section per version (`## billing 1.5.0 - 2026-12-06`), with one line per PR grouped by type: `PROJ-31: <title> (#123)`. A PR without a key (`chore/*`) appears without one.
 - **Release notes:** `gh flow tag` uses that version's section as the GitHub Release notes.
+- **Implemented (2026-12-06, verified on `github.com`):** a release's content is what is in the release branch and **not** in the latest tag (`git rev-list <tag>..<branch>`, without the tool's own `chore: start` commit). Each commit is resolved to its PR through the API (`commits/{sha}/pulls`); `automated/*` PRs and PRs not merged into `develop` are dropped. Dates are not used, because they would leave out PRs merged while the release was stabilizing. A commit with no PR (a direct push) is reported on stderr with its count, not hidden. More than 500 commits is an error, never a partial list.
+- **Actual format:** `## <service> <version> - <UTC date>`, and below it `### Features`, `### Fixes` and `### Other` by branch type; one line per PR, `PROJ-5: alpha (#13)`, with the title stripped of its *conventional commit* prefix and reduced to one line of at most 150 characters.
+- **Security:** if `CHANGELOG.md` is a symlink, `start` refuses to write (a hostile clone could point it at another file). A PR title cannot inject headings or escape sequences.
+- **Idempotent:** if the section for that version already exists, it is not rewritten. A local tag with the same name pointing at another commit than `origin`'s makes the command fail with an explanation; `gh flow` never moves a tag.
+- **Release notes:** `gh flow tag` uses the body of that section. If the file or the section is missing, it uses `Release <tag>` and warns; if the file cannot be read, it fails and publishes nothing.
+- **Pending:** monorepo (§10): the section lists every PR of the release, for any service. A hotfix does not generate a `CHANGELOG`.
 - **Verified on `github.com` (2026-12-06):** the PR keeps `head.ref` after a squash merge and branch deletion. Still to verify on GHE.
 
 ### Interactive mode (TUI)

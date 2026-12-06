@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/spf13/cobra"
@@ -30,6 +31,7 @@ type env struct {
 	postPages map[string]string // canned answers to writes by exact path
 	posts     []string          // "path body" of every write
 	origin    func(dir string) (account.Remote, error)
+	now       func() time.Time
 }
 
 // Post records the write and serves the canned answer.
@@ -86,6 +88,7 @@ func (e *env) run(interactive bool, stdin string, args ...string) error {
 			return Conn{Login: e.active, REST: e}, nil
 		},
 		Origin:      e.origin,
+		Now:         e.now,
 		Interactive: interactive,
 		In:          strings.NewReader(stdin),
 	})

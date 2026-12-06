@@ -3,10 +3,15 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"gh-flow/internal/account"
+	"gh-flow/internal/changelog"
 	"gh-flow/internal/config"
 	"gh-flow/internal/ghapi"
 	"gh-flow/internal/gitops"
@@ -68,6 +73,12 @@ func newStart(d Deps) *cobra.Command {
 			created, err := prepareBranch(gitops.Repo{Dir: d.Dir}, p)
 			if err != nil {
 				return err
+			}
+
+			if p.Def.Kind == "release" {
+				if err := writeChangelog(c.ErrOrStderr(), d, client, gitops.Repo{Dir: d.Dir}, p); err != nil {
+					return fmt.Errorf("%w (the branch is pushed; run the same command again to finish)", err)
+				}
 			}
 
 			pr := existing
@@ -149,4 +160,87 @@ func prepareBranch(r gitops.Repo, p plan.Plan) (created bool, err error) {
 		return false, fmt.Errorf("%w\n(gh flow uses your gh token for the API, but git pushes with its own credentials: run \"gh auth setup-git\" or use an SSH remote; the branch is created locally, run the same command again once git can push)", err)
 	}
 	return created, nil
+}
+
+const (
+	changelogFile = "CHANGELOG.md"
+	// maxReleaseCommits bounds the commits of one release; more is an error, not a partial changelog.
+	maxReleaseCommits = 500
+)
+
+// readChangelog reads CHANGELOG.md from the clone. The clone is untrusted: a
+// symlink would make gh flow write outside the repository, so only a regular
+// file (or none) is accepted.
+func readChangelog(dir string) (path, doc string, err error) {
+	path = filepath.Join(dir, changelogFile)
+	info, err := os.Lstat(path)
+	switch {
+	case os.IsNotExist(err):
+		return path, "", nil
+	case err != nil:
+		return "", "", err
+	case !info.Mode().IsRegular():
+		return "", "", fmt.Errorf("%s is not a regular file (a symlink?); gh flow will not write through it", changelogFile)
+	case info.Size() > ghapi.MaxChangelogSize:
+		return "", "", fmt.Errorf("%s is larger than %d bytes", changelogFile, ghapi.MaxChangelogSize)
+	}
+	data, err := os.ReadFile(path) // #nosec G304 -- a regular file named by this program inside the clone, checked with Lstat above
+	return path, string(data), err
+}
+
+// writeChangelog adds the section of the release to CHANGELOG.md, with the PRs
+// that are in the release branch and not in the latest tag. Each commit is
+// resolved to its PR through the API; a commit that has none is counted and
+// reported, never silently dropped. It is safe to repeat.
+func writeChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo, p plan.Plan) error {
+	path, doc, err := readChangelog(d.Dir)
+	if err != nil {
+		return err
+	}
+	version := p.Version.String()
+	if changelog.Has(doc, p.Service, version) {
+		return nil
+	}
+	if err := r.FetchTag(p.PreviousTag); err != nil {
+		return err
+	}
+	commits, err := r.CommitsSince(p.PreviousTag, p.Branch, maxReleaseCommits)
+	if err != nil {
+		return err
+	}
+	var entries []changelog.Entry
+	seen := map[int]bool{}
+	without := 0
+	for _, sha := range commits {
+		prs, err := client.PullsOfCommit(sha)
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, pr := range prs {
+			if !pr.Merged || pr.Base != p.Base || strings.HasPrefix(pr.Head, "automated/") {
+				continue
+			}
+			found = true
+			if !seen[pr.Number] {
+				seen[pr.Number] = true
+				entries = append(entries, changelog.Entry{Number: pr.Number, Title: pr.Title, Head: pr.Head})
+			}
+		}
+		if !found && len(prs) == 0 {
+			without++
+		}
+	}
+	if without > 0 {
+		fmt.Fprintf(notes, "note: %d commit(s) in this release have no pull request and are not in the changelog\n", without)
+	}
+
+	section := changelog.Section(p.Service, version, d.Now().UTC().Format("2006-01-02"), p.PreviousTag, entries)
+	if err := os.WriteFile(path, []byte(changelog.Insert(doc, section)), 0o644); err != nil { // #nosec G306 -- a repository file, readable like the rest of the tree
+		return err
+	}
+	if err := r.CommitFile(changelogFile, "docs: changelog for "+p.Branch); err != nil {
+		return err
+	}
+	return r.Push(p.Branch)
 }

@@ -23,6 +23,9 @@ import (
 const (
 	// MaxFileSize is the biggest file read from the repository (.gh-flow is tiny).
 	MaxFileSize = 64 * 1024
+	// MaxChangelogSize is the limit for CHANGELOG.md, which only grows. The
+	// contents API does not return files over 1 MiB anyway.
+	MaxChangelogSize = 1024 * 1024
 	// MaxTags bounds the tag listing. GitHub returns every matching tag in one
 	// response, so the bound protects memory; hitting it is an error, never a
 	// silent truncation (a missing latest tag would hide a stale version).
@@ -149,6 +152,11 @@ func (c *Client) PullRequestForBranch(branch string) (PullRequest, error) {
 
 // File reads a file at a ref. found is false when the file does not exist.
 func (c *Client) File(path, ref string) (data []byte, found bool, err error) {
+	return c.FileUpTo(path, ref, MaxFileSize)
+}
+
+// FileUpTo is File with a larger size limit, for the few files that grow.
+func (c *Client) FileUpTo(path, ref string, max int) (data []byte, found bool, err error) {
 	if !validRef(path) {
 		return nil, false, fmt.Errorf("%q is not a path gh flow can read", path)
 	}
@@ -172,14 +180,14 @@ func (c *Client) File(path, ref string) (data []byte, found bool, err error) {
 	if resp.Type != "file" || resp.Encoding != "base64" {
 		return nil, false, fmt.Errorf("%s at %q is not a regular base64 file", path, ref)
 	}
-	if len(resp.Content) > MaxFileSize*2 {
+	if len(resp.Content) > max*2 {
 		return nil, false, fmt.Errorf("%s is too large", path)
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.NewReplacer("\n", "", "\r", "").Replace(resp.Content))
 	if err != nil {
 		return nil, false, fmt.Errorf("%s: invalid content: %w", path, err)
 	}
-	if len(raw) > MaxFileSize {
+	if len(raw) > max {
 		return nil, false, fmt.Errorf("%s is too large", path)
 	}
 	return raw, true, nil
@@ -383,4 +391,21 @@ func (c *Client) AddLabels(number int, labels ...string) error {
 		return fmt.Errorf("labelling pull request #%d: %w", number, err)
 	}
 	return nil
+}
+
+// PullsOfCommit lists the pull requests a commit belongs to. A squash commit
+// on develop belongs to the PR that was merged into it.
+func (c *Client) PullsOfCommit(sha string) ([]PullRequest, error) {
+	if !shaPattern.MatchString(sha) {
+		return nil, fmt.Errorf("%q is not a full commit hash", sha)
+	}
+	var list []prJSON
+	if err := c.rest.Get(fmt.Sprintf("repos/%s/commits/%s/pulls?per_page=%d", c.repo, sha, perPage), &list); err != nil {
+		return nil, fmt.Errorf("looking for the pull requests of commit %s: %w", sha[:12], err)
+	}
+	out := make([]PullRequest, len(list))
+	for i, p := range list {
+		out[i] = p.pr()
+	}
+	return out, nil
 }

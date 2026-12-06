@@ -173,3 +173,92 @@ func TestPushFailureIsAnError(t *testing.T) {
 		t.Error("a failed push must be an error")
 	}
 }
+
+func TestCommitsSinceATagAndFetchTag(t *testing.T) {
+	clone, bare := newRepos(t)
+	r := Repo{Dir: clone}
+	base := git(t, clone, "rev-parse", "HEAD")
+	git(t, clone, "tag", "svc/1.0.0", base)
+	git(t, clone, "push", "-q", "origin", "svc/1.0.0")
+	git(t, clone, "tag", "-d", "svc/1.0.0")
+
+	if err := r.FetchTag("svc/1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.FetchTag("svc/1.0.0"); err != nil {
+		t.Errorf("fetching the same tag twice is harmless: %v", err)
+	}
+	if err := r.CreateFrom("release/svc-1.1.0", "develop"); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, msg := range []string{"feat: one", "chore: start release/svc-1.1.0", "fix: two"} {
+		git(t, clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", msg)
+		if !strings.HasPrefix(msg, "chore: start ") {
+			want = append([]string{git(t, clone, "rev-parse", "HEAD")}, want...)
+		}
+	}
+	got, err := r.CommitsSince("svc/1.0.0", "release/svc-1.1.0", 10)
+	if err != nil || strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("got %v, %v want %v (the start commit is not a change)", got, err, want)
+	}
+	if _, err := r.CommitsSince("svc/1.0.0", "release/svc-1.1.0", 1); err == nil {
+		t.Error("more commits than the limit must be an error, never a truncated list")
+	}
+	if _, err := r.CommitsSince("svc/9.9.9", "release/svc-1.1.0", 10); err == nil {
+		t.Error("a missing tag must be an error")
+	}
+	_ = bare
+}
+
+func TestTagAndFileArgumentsAreValidated(t *testing.T) {
+	clone, _ := newRepos(t)
+	r := Repo{Dir: clone}
+	for _, b := range []string{"", "--x", "a b", "a..b", "x;rm", "@{u}"} {
+		if err := r.FetchTag(b); err == nil {
+			t.Errorf("FetchTag(%q)", b)
+		}
+		if _, err := r.CommitsSince(b, "develop", 5); err == nil {
+			t.Errorf("CommitsSince(%q)", b)
+		}
+		if err := r.CommitFile(b, "m"); err == nil && b != "" {
+			t.Errorf("CommitFile(%q)", b)
+		}
+	}
+	if err := r.CommitFile("../x", "m"); err == nil {
+		t.Error("a path outside the repository")
+	}
+}
+
+func TestCommitFile(t *testing.T) {
+	clone, _ := newRepos(t)
+	r := Repo{Dir: clone}
+	if err := os.WriteFile(filepath.Join(clone, "CHANGELOG.md"), []byte("# Changelog\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CommitFile("CHANGELOG.md", "docs: changelog"); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, clone, "log", "-1", "--format=%s", "--name-only"); !strings.Contains(got, "docs: changelog") || !strings.Contains(got, "CHANGELOG.md") {
+		t.Errorf("log = %q", got)
+	}
+}
+
+func TestFetchTagRefusesToMoveALocalTagAndSaysWhy(t *testing.T) {
+	clone, _ := newRepos(t)
+	r := Repo{Dir: clone}
+	base := git(t, clone, "rev-parse", "HEAD")
+	git(t, clone, "tag", "svc/1.0.0", base)
+	git(t, clone, "push", "-q", "origin", "svc/1.0.0")
+	git(t, clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "later")
+	git(t, clone, "tag", "-f", "svc/1.0.0") // the local tag now points elsewhere
+	moved := git(t, clone, "rev-parse", "svc/1.0.0")
+
+	err := r.FetchTag("svc/1.0.0")
+	if err == nil || !strings.Contains(err.Error(), "git tag -d svc/1.0.0") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := git(t, clone, "rev-parse", "svc/1.0.0"); got != moved {
+		t.Error("a local tag must never be moved")
+	}
+}

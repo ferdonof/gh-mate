@@ -162,3 +162,57 @@ func (r Repo) Push(branch string) error {
 	_, err := r.run("push", "--set-upstream", "--", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
 	return err
 }
+
+// FetchTag brings a tag from origin. It never moves a tag that already exists
+// locally: if the two differ, the fetch fails.
+func (r Repo) FetchTag(tag string) error {
+	if err := validBranch(tag); err != nil {
+		return err
+	}
+	_, err := r.run("fetch", "--no-tags", "--", "origin", "refs/tags/"+tag+":refs/tags/"+tag)
+	if err != nil {
+		return fmt.Errorf("%w\n(if a local tag %s points at another commit than origin's, git refuses to move it; compare with: git ls-remote --tags origin %s, and if origin is right run: git tag -d %s)", err, tag, tag, tag)
+	}
+	return nil
+}
+
+var hexPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// CommitsSince lists the commits of the branch that the tag cannot reach, the
+// ones gh flow's own "chore: start" commit aside. More than max is an error,
+// never a truncated list.
+func (r Repo) CommitsSince(tag, branch string, max int) ([]string, error) {
+	if err := validBranches(tag, branch); err != nil {
+		return nil, err
+	}
+	out, err := r.run("rev-list", "--grep=^chore: start ", "--invert-grep", "--max-count="+strconv.Itoa(max+1),
+		"refs/tags/"+tag+"..refs/heads/"+branch)
+	if err != nil {
+		return nil, err
+	}
+	var commits []string
+	for _, l := range strings.Fields(out) {
+		if !hexPattern.MatchString(l) {
+			return nil, fmt.Errorf("unexpected rev-list output %q", l)
+		}
+		commits = append(commits, l)
+	}
+	if len(commits) > max {
+		return nil, fmt.Errorf("more than %d commits between %s and %s; gh flow will not guess a partial changelog", max, tag, branch)
+	}
+	return commits, nil
+}
+
+var pathPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
+
+// CommitFile stages one file of the repository root and commits it.
+func (r Repo) CommitFile(path, message string) error {
+	if !pathPattern.MatchString(path) {
+		return fmt.Errorf("%q is not a file gh flow will commit", path)
+	}
+	if _, err := r.run("add", "--", path); err != nil {
+		return err
+	}
+	_, err := r.run("commit", "-m", message, "--", path)
+	return err
+}

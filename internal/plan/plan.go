@@ -50,6 +50,8 @@ type Plan struct {
 	Label   string
 	Service string          // release only; the name as written in .gh-flow
 	Version version.Version // release only
+	// PreviousTag is the latest tag the release increments, for the changelog.
+	PreviousTag string // release only
 }
 
 // Build validates the input and returns the plan, or an error that says what
@@ -173,6 +175,7 @@ func (p *Plan) release(in Input) error {
 		return err
 	}
 	p.Branch, p.Title, p.Service, p.Version = branch, title, service, next
+	p.PreviousTag = prefix + current.String()
 	p.Label = "release-type/" + incr
 	p.Body = fmt.Sprintf("Release %s: %s -> %s (%s).\n\nCreated with gh flow start.", label, current, next, incr)
 	return nil
