@@ -364,7 +364,7 @@ de esta lista entra solo si sirve a ese objetivo.
 | Comportamiento ante una rama existente | Hacer explícito y opcional el comportamiento de `start` que la retoma |
 | Saltar el fetch | Trabajar sin red o con un fetch reciente |
 | Worktrees | Abrir un hotfix sin salir de la feature actual (mejora futura) |
-| Referencia a una tarea | Gestor opcional (Jira, Asana, Trello o ClickUp), uno por repositorio, para elegir la tarea y usar su título (pendiente) |
+| Referencia a una tarea | Fuera de alcance: el nombre lo escribe el usuario y `gh flow` no se conecta a gestores de tareas |
 
 **Descartado:**
 - **El modelo atado a issues.** `gh flow` trabaja a partir del tipo de rama.

@@ -364,7 +364,7 @@ below gets in only if it serves that goal.
 | Behavior on an existing branch | Make the `start` resume behavior explicit and optional |
 | Skip the fetch | Work offline or with a recent fetch |
 | Worktrees | Open a hotfix without leaving the current feature (future improvement) |
-| Task reference | Optional manager (Jira, Asana, Trello or ClickUp), one per repository, to pick the task and use its title (pending) |
+| Task reference | Out of scope: the user types the name, and `gh flow` connects to no task manager |
 
 **Discarded:**
 - **The issue-driven model.** `gh flow` works from the branch type.
