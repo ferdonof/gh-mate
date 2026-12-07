@@ -40,6 +40,9 @@ func Validate(in Input) ([]Violation, error) {
 	if err != nil {
 		return []Violation{{"branch-name", err.Error()}}, nil
 	}
+	if p.Kind == model.Develop {
+		return []Violation{{"target", model.Develop + " is never the head of a pull request: it reaches " + in.Config.Main + " through a release, started with gh flow start release"}}, nil
+	}
 	var vs []Violation
 
 	want := model.ResolveBranch(p.Def.Target, in.Config.Main)
@@ -60,12 +63,7 @@ func Validate(in Input) ([]Violation, error) {
 	return vs, nil
 }
 
-func describe(p model.Parsed) string {
-	if p.Kind == model.Develop {
-		return model.Develop + " branch"
-	}
-	return p.Kind + "/* branch"
-}
+func describe(p model.Parsed) string { return p.Kind + "/* branch" }
 
 // checkLabels returns the increment the release-type label announces.
 func checkLabels(p model.Parsed, labels []string) (bump string, ok bool, vs []Violation) {
@@ -76,7 +74,7 @@ func checkLabels(p model.Parsed, labels []string) (bump string, ok bool, vs []Vi
 		}
 	}
 	switch p.Kind {
-	case "release", model.Develop:
+	case "release":
 		if len(found) != 1 || !increments[found[0]] {
 			return "", false, []Violation{{"label", fmt.Sprintf("a %s PR needs exactly one of release-type/major, release-type/minor or release-type/patch, found %s", describe(p), listOrNone(found))}}
 		}

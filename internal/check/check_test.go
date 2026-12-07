@@ -44,7 +44,6 @@ func TestValidPRs(t *testing.T) {
 		{Head: "hotfix/proj-9-down", Base: "main", Labels: []string{"release-type/patch"}},
 		{Head: "release/billing-1.5.0", Base: "main", Labels: []string{"release-type/minor"}},
 		{Head: "release/mailcontroller-3.0.0", Base: "main", Labels: []string{"release-type/major"}},
-		{Head: "develop", Base: "main", Labels: []string{"release-type/patch"}},
 	}
 	for _, in := range cases {
 		in.Config = monorepo
@@ -62,7 +61,6 @@ func TestWrongTarget(t *testing.T) {
 		{"automated/sync-x", "main", "develop"},
 		{"release/billing-1.5.0", "develop", "main"},
 		{"hotfix/proj-1-x", "develop", "main"},
-		{"develop", "feature/other", "main"},
 	}
 	for _, c := range cases {
 		vs := run(t, Input{Head: c.head, Base: c.base, Config: monorepo, Labels: []string{"release-type/minor"}})
@@ -112,8 +110,6 @@ func TestLabels(t *testing.T) {
 		{"hotfix/proj-1-x", nil, "label"},
 		{"hotfix/proj-1-x", []string{"release-type/minor"}, "label"},
 		{"hotfix/proj-1-x", []string{"release-type/patch", "release-type/major"}, "label"},
-		{"develop", nil, "label"},
-		{"develop", []string{"release-type/patch", "release-type/minor"}, "label"},
 	}
 	for _, c := range cases {
 		base := "main"
@@ -232,6 +228,17 @@ func TestMessagesNeverCarryRawControlCharacters(t *testing.T) {
 			if strings.ContainsAny(v.Message, "\x1b\n\r\t\x00") {
 				t.Errorf("%s: message has raw control characters: %q", in.Head, v.Message)
 			}
+		}
+	}
+}
+
+// Only release/* and hotfix/* enter the main branch: develop gets there through
+// a release, never with a pull request of its own.
+func TestDevelopIsNeverTheHeadOfAPR(t *testing.T) {
+	for _, base := range []string{"main", "feature/other"} {
+		vs := run(t, Input{Head: "develop", Base: base, Config: monorepo, Labels: []string{"release-type/patch"}})
+		if rules(vs) != "target" || !strings.Contains(vs[0].Message, "gh flow start release") {
+			t.Errorf("develop -> %s: got %v", base, vs)
 		}
 	}
 }

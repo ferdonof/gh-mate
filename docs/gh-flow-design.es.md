@@ -73,9 +73,9 @@ El modelo de ramas **no es configurable**: es Gitflow, y está escrito en el có
 | `release/*` | `develop` | rama principal | merge | `release` | `release-type/<incremento>` |
 | `hotfix/*` | rama principal | rama principal | squash | `fix` | `release-type/patch` |
 | `automated/*` | (lo crea `gh flow tag`) | `develop` | merge | | |
-| `develop` | | rama principal | merge | | `release-type/*` |
 
-Toda PR que no esté en esta tabla es inválida. Por ejemplo, una `feature/*` hacia la rama principal.
+Toda PR que no esté en esta tabla es inválida. Por ejemplo, una `feature/*` hacia la rama principal. A la rama principal
+solo entran `release/*` y `hotfix/*`: `develop` nunca es la cabeza de una PR, y su trabajo llega a través de una release.
 
 `merge` se traduce al parámetro `merge_method` de la API de merge de PRs: `squash` usa `squash`, y `merge` usa
 `merge`, que crea un commit de merge, el equivalente de `--no-ff`.
@@ -258,7 +258,7 @@ cero y explica qué regla falla.
 
 - **En CI:** lo ejecuta la GitHub Action de `gh-flow`, configurada como check obligatorio. Toma los parámetros de `.gh-flow` desde la rama destino.
 - **En local:** sin `--pr`, valida la PR de la rama actual, así el developer ve el resultado antes que CI.
-- **Reglas** (cada una con su nombre en la salida): `branch-name` (tipo y nombre válidos); `target` (la PR apunta al destino del tipo, con la rama principal tomada de `.gh-flow`); `label` (`release` y `develop` llevan exactamente una `release-type/{major,minor,patch}`; `hotfix`, exactamente `release-type/patch`); `release-name` (`release/<servicio>-<versión>` con un servicio de `.gh-flow`); `stale-version` (la versión es la siguiente al último tag `<servicio>/*` según la label).
+- **Reglas** (cada una con su nombre en la salida): `branch-name` (tipo y nombre válidos); `target` (la PR apunta al destino del tipo, con la rama principal tomada de `.gh-flow`); `label` (`release` lleva exactamente una `release-type/{major,minor,patch}`; `hotfix`, exactamente `release-type/patch`); `release-name` (`release/<servicio>-<versión>` con un servicio de `.gh-flow`); `stale-version` (la versión es la siguiente al último tag `<servicio>/*` según la label).
 - **Supuesto, por confirmar:** sin la sección `[services]`, la rama de release es `release/<versión>` y los tags son `<versión>` sin prefijo. El diseño no lo definía.
 - **Solo PRs abiertas:** sobre una PR ya mergeada o cerrada, `check` termina con un error claro. Antes la reevaluaba contra los tags actuales y fallaba con `stale-version` una vez creado el tag.
 - **Tags:** `git/matching-refs` devuelve **todos** los tags en una sola respuesta e ignora `page` y `per_page` (medido con 130 tags en `github.com`), así que hay una sola petición, con un límite de 10 000 que da error y nunca trunca.
@@ -385,7 +385,7 @@ de esta lista entra solo si sirve a ese objetivo.
 - [x] ~~¿Las operaciones sobre la PR van por la API o por el ejecutable `gh`?~~ Resuelto: por la API con `go-gh` (§3).
 - [ ] ¿Cuál es la primera versión de un servicio sin tags?
 - [ ] En un monorepo, ¿el `CHANGELOG.md` es uno por servicio o uno solo? Atribuir una PR a un servicio por las rutas que toca es lo más difícil del registro.
-- [ ] En un monorepo, ¿cómo sabe `gh flow tag` el servicio de un `hotfix/*`, cuyo nombre no lo lleva? ¿Y el de una PR directa de `develop` a la rama principal?
+- [ ] En un monorepo, ¿cómo sabe `gh flow tag` el servicio de un `hotfix/*`, cuyo nombre no lo lleva?
 - [ ] ¿Cómo entra un `hotfix/*` al `CHANGELOG.md`, si no hay rama de release donde commitearlo?
 - [ ] ¿Los rulesets de GHE permiten a los developers crear tags `<servicio>/*`? Si los restringen, `gh flow tag` falla con permisos.
 - [ ] ¿`gh flow check` en CI debe verificar algo equivalente al registro, por ejemplo que el actor de la Action sea el esperado? Hoy queda exento.

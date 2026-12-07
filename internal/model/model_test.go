@@ -29,7 +29,7 @@ func TestTableMatchesDesign(t *testing.T) {
 		}
 	}
 	d, ok := Lookup("develop")
-	if !ok || d.Target != "main" || d.Merge != "merge" || d.Label != "release-type/*" {
+	if !ok || d.Base != "" || d.Target != "" || d.Merge != "" || d.Label != "" {
 		t.Errorf("develop: got %+v ok=%v", d, ok)
 	}
 	if _, ok := Lookup("docs"); ok {

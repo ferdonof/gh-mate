@@ -72,9 +72,9 @@ The branching model is **not configurable**: it is Gitflow, and it is written in
 | `release/*` | `develop` | main branch | merge | `release` | `release-type/<bump>` |
 | `hotfix/*` | main branch | main branch | squash | `fix` | `release-type/patch` |
 | `automated/*` | (created by `gh flow tag`) | `develop` | merge | | |
-| `develop` | | main branch | merge | | `release-type/*` |
 
-Any PR that is not in this table is invalid, for example a `feature/*` into the main branch.
+Any PR that is not in this table is invalid, for example a `feature/*` into the main branch. Only `release/*` and
+`hotfix/*` enter the main branch: `develop` is never the head of a PR, and its work gets there through a release.
 
 `merge` maps to the `merge_method` parameter of the pull request merge API: `squash` uses `squash`, and `merge`
 uses `merge`, which creates a merge commit, the equivalent of `--no-ff`.
@@ -258,7 +258,7 @@ explains which rule fails.
 
 - **In CI:** the `gh-flow` GitHub Action runs it as a required check. It takes the `.gh-flow` parameters from the target branch.
 - **Locally:** without `--pr`, it validates the current branch's PR, so the developer sees the result before CI does.
-- **Rules** (each named in the output): `branch-name` (valid type and name); `target` (the PR targets the type's target, with the main branch taken from `.gh-flow`); `label` (`release` and `develop` carry exactly one `release-type/{major,minor,patch}`; `hotfix` exactly `release-type/patch`); `release-name` (`release/<service>-<version>` with a service from `.gh-flow`); `stale-version` (the version is the next one after the latest `<service>/*` tag for the label).
+- **Rules** (each named in the output): `branch-name` (valid type and name); `target` (the PR targets the type's target, with the main branch taken from `.gh-flow`); `label` (`release` carries exactly one `release-type/{major,minor,patch}`; `hotfix` exactly `release-type/patch`); `release-name` (`release/<service>-<version>` with a service from `.gh-flow`); `stale-version` (the version is the next one after the latest `<service>/*` tag for the label).
 - **Assumption, to confirm:** without a `[services]` section, the release branch is `release/<version>` and the tags are plain `<version>`. The design did not define it.
 - **Open PRs only:** on an already merged or closed PR, `check` ends with a clear error. It used to re-evaluate it against the current tags and fail with `stale-version` once the tag existed.
 - **Tags:** `git/matching-refs` returns **every** tag in a single response and ignores `page` and `per_page` (measured with 130 tags on `github.com`), so there is exactly one request, with a 10,000 limit that errors and never truncates.
@@ -385,7 +385,7 @@ below gets in only if it serves that goal.
 - [x] ~~Should PR operations go through the API or through the `gh` executable?~~ Resolved: through the API with `go-gh` (§3).
 - [ ] What is the first version of a service with no tags?
 - [ ] In a monorepo, is `CHANGELOG.md` one per service or a single one? Attributing a PR to a service from the paths it touches is the hardest part of the record.
-- [ ] In a monorepo, how does `gh flow tag` know the service of a `hotfix/*`, whose name does not carry it? And of a direct PR from `develop` into the main branch?
+- [ ] In a monorepo, how does `gh flow tag` know the service of a `hotfix/*`, whose name does not carry it?
 - [ ] How does a `hotfix/*` get into `CHANGELOG.md`, if there is no release branch to commit it on?
 - [ ] Do the GHE rulesets let developers create `<service>/*` tags? If they restrict them, `gh flow tag` fails on permissions.
 - [ ] Should `gh flow check` in CI verify something equivalent to the registration, for example that the Action's actor is the expected one? Today it is exempt.

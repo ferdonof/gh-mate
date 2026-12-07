@@ -37,7 +37,7 @@ var table = []Def{
 	{Kind: "release", Base: Develop, Target: Main, Merge: "merge", TitlePrefix: "release", Label: "release-type/<bump>"},
 	{Kind: "hotfix", Base: Main, Target: Main, Merge: "squash", TitlePrefix: "fix", Label: "release-type/patch"},
 	{Kind: "automated", Target: Develop, Merge: "merge"},
-	{Kind: "develop", Target: Main, Merge: "merge", Label: "release-type/*"},
+	{Kind: "develop"}, // shared: it reaches main only through a release/*
 }
 
 // Lookup returns the definition of a branch type.
