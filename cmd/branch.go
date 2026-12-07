@@ -1,7 +1,12 @@
 package cmd
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
 
 	"gh-flow/internal/gitops"
 	"gh-flow/internal/model"
@@ -29,4 +34,21 @@ func workBranch(dir string) (string, model.Parsed, error) {
 		return "", model.Parsed{}, fmt.Errorf("%s is not a branch of yours to change; switch to a feature, bugfix, chore, release or hotfix branch", branch)
 	}
 	return branch, parsed, nil
+}
+
+// confirm asks before something that cannot be undone. Without a terminal the
+// answer has to be given with --yes.
+func confirm(c *cobra.Command, d Deps, yes bool, question string) error {
+	if yes {
+		return nil
+	}
+	if !d.Interactive {
+		return errors.New("not running in a terminal: pass --yes to confirm")
+	}
+	fmt.Fprintf(c.OutOrStdout(), "%s [y/N] ", question)
+	answer, _ := bufio.NewReader(d.In).ReadString('\n')
+	if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		return errors.New("not confirmed; nothing was changed")
+	}
+	return nil
 }

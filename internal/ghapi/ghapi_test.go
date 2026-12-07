@@ -15,15 +15,17 @@ import (
 // fake serves canned JSON by exact request path; an unexpected path fails the
 // test, so a wrong or unescaped URL cannot slip through.
 type fake struct {
-	t      *testing.T
-	pages  map[string]string
-	calls  []string
-	posts  []string // "path body" of every write
-	postFn func(path string) (string, error)
-	puts   []string // "path body" of every PUT
-	putErr error
-	dels   []string // path of every DELETE
-	delErr error
+	patches     []string
+	patchAnswer string
+	t           *testing.T
+	pages       map[string]string
+	calls       []string
+	posts       []string // "path body" of every write
+	postFn      func(path string) (string, error)
+	puts        []string // "path body" of every PUT
+	putErr      error
+	dels        []string // path of every DELETE
+	delErr      error
 }
 
 type gqlFake struct {
@@ -49,6 +51,15 @@ func (f *fake) Put(path string, body io.Reader, resp interface{}) error {
 		return f.putErr
 	}
 	return json.Unmarshal([]byte(`{}`), resp)
+}
+
+func (f *fake) Patch(path string, body io.Reader, resp interface{}) error {
+	data, _ := io.ReadAll(body)
+	f.patches = append(f.patches, path+" "+string(data))
+	if f.patchAnswer == "" {
+		return nil
+	}
+	return json.Unmarshal([]byte(f.patchAnswer), resp)
 }
 
 func (f *fake) Delete(path string, resp interface{}) error {
@@ -686,5 +697,22 @@ func TestMarkReadySendsTheNodeIDAsAVariableAndChecksTheResult(t *testing.T) {
 	plain, _ := newClient(t, nil)
 	if err := plain.MarkReady("PR_kwDOABC123="); err == nil {
 		t.Error("without a GraphQL client it must fail, not panic")
+	}
+}
+
+func TestClosePullRequestRequiresTheAPIToConfirm(t *testing.T) {
+	c, f := newClient(t, nil)
+	f.patchAnswer = `{"state":"closed"}`
+	if err := c.ClosePullRequest(7); err != nil || len(f.patches) != 1 || f.patches[0] != `repos/acme/gh-flow/pulls/7 {"state":"closed"}` {
+		t.Errorf("err = %v, patches = %v", err, f.patches)
+	}
+	for _, answer := range []string{"", `{}`, `{"state":"open"}`} {
+		f.patchAnswer = answer
+		if err := c.ClosePullRequest(7); err == nil {
+			t.Errorf("answer %q is not a confirmation", answer)
+		}
+	}
+	if err := c.ClosePullRequest(0); err == nil {
+		t.Error("0 is not a PR")
 	}
 }

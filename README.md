@@ -46,6 +46,7 @@ gh flow finish
 | `ready [--pr <n>]` | Marks the draft PR ready for review |
 | `check [--pr <n>]` | Validates a PR against the branch model |
 | `finish [--pr <n>] [--unreviewed]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes |
+| `abort [--yes]` | Closes the PR and deletes the current branch, after asking |
 | `tag [--pr <n>]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
 
 `--jira` is required for `feature`, `bugfix` and `hotfix`. Run `gh flow <command> --help` for the details.

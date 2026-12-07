@@ -39,6 +39,7 @@ type REST interface {
 	Post(path string, body io.Reader, response interface{}) error
 	Put(path string, body io.Reader, response interface{}) error
 	Delete(path string, response interface{}) error
+	Patch(path string, body io.Reader, response interface{}) error
 }
 
 // ErrNoPullRequest means the branch has no open PR.
@@ -601,6 +602,23 @@ func (c *Client) MarkReady(nodeID string) error {
 	}
 	if *draft {
 		return errors.New("the API still reports the pull request as a draft")
+	}
+	return nil
+}
+
+// ClosePullRequest closes an open PR without merging it.
+func (c *Client) ClosePullRequest(number int) error {
+	if number <= 0 {
+		return fmt.Errorf("%d is not a valid pull request number", number)
+	}
+	var out struct {
+		State string `json:"state"`
+	}
+	if err := c.rest.Patch(fmt.Sprintf("repos/%s/pulls/%d", c.repo, number), strings.NewReader(`{"state":"closed"}`), &out); err != nil {
+		return fmt.Errorf("closing pull request #%d: %w", number, err)
+	}
+	if out.State != "closed" {
+		return fmt.Errorf("the API did not confirm that pull request #%d is closed", number)
 	}
 	return nil
 }

@@ -28,17 +28,20 @@ type env struct {
 	pages  map[string]string // canned API answers by exact request path
 	calls  []string          // API paths requested
 
-	postPages map[string]string // canned answers to writes by exact path
-	posts     []string          // "path body" of every write
-	putPages  map[string]string // canned answers to PUTs by exact path ("" is success)
-	puts      []string          // "path body" of every PUT
-	onPut     func(path string) // what the server does when it accepts a PUT
-	dels      []string          // path of every DELETE
-	delPages  map[string]string // canned answers to DELETEs; a missing path succeeds
-	gqls      []string          // "variables" of every GraphQL call
-	gqlErr    error
-	origin    func(dir string) (account.Remote, error)
-	now       func() time.Time
+	postPages  map[string]string // canned answers to writes by exact path
+	posts      []string          // "path body" of every write
+	putPages   map[string]string // canned answers to PUTs by exact path ("" is success)
+	puts       []string          // "path body" of every PUT
+	onPut      func(path string) // what the server does when it accepts a PUT
+	dels       []string          // path of every DELETE
+	delPages   map[string]string // canned answers to DELETEs; a missing path succeeds
+	gqls       []string          // "variables" of every GraphQL call
+	patches    []string          // "path body" of every PATCH
+	patchPages map[string]string // canned answers to PATCHes by exact path
+	in         io.Reader         // replaces the text typed by the user
+	gqlErr     error
+	origin     func(dir string) (account.Remote, error)
+	now        func() time.Time
 }
 
 // Post records the write and serves the canned answer.
@@ -84,6 +87,22 @@ func (e *env) Do(_ string, vars map[string]interface{}, resp interface{}) error 
 		return e.gqlErr
 	}
 	return json.Unmarshal([]byte(`{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}`), resp)
+}
+
+// Patch records the write and serves the canned answer.
+func (e *env) Patch(path string, body io.Reader, resp interface{}) error {
+	data, _ := io.ReadAll(body)
+	e.patches = append(e.patches, path+" "+string(data))
+	out, ok := e.patchPages[path]
+	if !ok {
+		return errors.New("unexpected API PATCH: " + path)
+	}
+	if strings.HasPrefix(out, "HTTP ") {
+		var code int
+		_, _ = fmt.Sscanf(out, "HTTP %d", &code)
+		return &api.HTTPError{StatusCode: code, Message: "stub"}
+	}
+	return json.Unmarshal([]byte(out), resp)
 }
 
 // Delete records the call.
@@ -137,7 +156,7 @@ func (e *env) run(interactive bool, stdin string, args ...string) error {
 		Origin:      e.origin,
 		Now:         e.now,
 		Interactive: interactive,
-		In:          strings.NewReader(stdin),
+		In:          e.input(stdin),
 	})
 	root.AddCommand(&cobra.Command{Use: "probe", RunE: func(c *cobra.Command, _ []string) error {
 		e.ran = true
@@ -519,4 +538,11 @@ func TestSanitizeNeverLetsControlCharactersReachTheTerminal(t *testing.T) {
 			t.Errorf("Sanitize(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+func (e *env) input(stdin string) io.Reader {
+	if e.in != nil {
+		return e.in
+	}
+	return strings.NewReader(stdin)
 }

@@ -238,6 +238,8 @@ not part of `gh flow`.
 Closes the PR, deletes the remote and local branches, and switches back to the base branch. It asks for
 confirmation unless `--yes` is passed, because unpushed local commits would be lost.
 
+**Implementation status (tested):** it only acts on the current branch. It refuses when the PR is already merged, with uncommitted changes or when the branch on `origin` has commits the clone lacks, even with `--yes`. Before asking it says how many unpushed commits would be lost. If a remote step fails it can be run again.
+
 ### `gh flow cleanup`
 
 Deletes local branches whose PR is merged or closed. It lists them first and asks for confirmation.

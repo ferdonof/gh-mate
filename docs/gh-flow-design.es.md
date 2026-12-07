@@ -238,6 +238,8 @@ sobre otro commit, se detiene con error. Después de esto, el deploy parte del t
 Cierra la PR, borra la rama remota y la local, y vuelve a la rama base. Pide confirmación salvo que se pase
 `--yes`, porque se perderían los commits locales no pusheados.
 
+**Estado de la implementación (probado con tests):** solo actúa sobre la rama actual. Se niega si la PR ya está mergeada, si hay cambios sin commitear o si la rama de `origin` tiene commits que el clon no tiene, aunque se pase `--yes`. Antes de preguntar dice cuántos commits sin pushear se perderían. Si un paso remoto falla, se puede volver a ejecutar.
+
 ### `gh flow cleanup`
 
 Borra las ramas locales cuya PR está mergeada o cerrada. Primero las lista y pide confirmación.
