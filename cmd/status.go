@@ -54,7 +54,7 @@ func newStatus(d Deps) *cobra.Command {
 				pr, err = client.MergedPullRequestForBranch(branch)
 				merged = err == nil
 				if errors.Is(err, ghapi.ErrNoPullRequest) {
-					fmt.Fprintln(out, "There is no pull request for this branch yet")
+					fmt.Fprintln(out, "There is no open or merged pull request for this branch")
 					position(c.ErrOrStderr(), out, d.Dir, branch, def.Target)
 					return nil
 				}
@@ -73,15 +73,15 @@ func newStatus(d Deps) *cobra.Command {
 			}
 
 			if !merged {
-				if err := printChecksAndReview(out, client, pr); err != nil {
-					return err
-				}
+				// The position is local: show it even if the API calls fail.
+				err := printChecksAndReview(out, client, pr)
 				position(c.ErrOrStderr(), out, d.Dir, branch, def.Target)
-				return nil
+				return err
 			}
 			if parsed.Kind == "release" || parsed.Kind == "hotfix" {
 				tagStatus(out, client, pr)
 			}
+			position(c.ErrOrStderr(), out, d.Dir, branch, def.Target)
 			return nil
 		},
 	}

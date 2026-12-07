@@ -586,7 +586,7 @@ func (c *Client) MarkReady(nodeID string) error {
 	var out struct {
 		Mark struct {
 			PullRequest struct {
-				IsDraft bool `json:"isDraft"`
+				IsDraft *bool `json:"isDraft"`
 			} `json:"pullRequest"`
 		} `json:"markPullRequestReadyForReview"`
 	}
@@ -594,7 +594,12 @@ func (c *Client) MarkReady(nodeID string) error {
 	if err := c.gql.Do(q, map[string]interface{}{"id": nodeID}, &out); err != nil {
 		return fmt.Errorf("marking the pull request ready for review: %w", err)
 	}
-	if out.Mark.PullRequest.IsDraft {
+	// A missing or null payload leaves this nil: nothing confirmed the change.
+	draft := out.Mark.PullRequest.IsDraft
+	if draft == nil {
+		return errors.New("the API did not confirm that the pull request is ready")
+	}
+	if *draft {
 		return errors.New("the API still reports the pull request as a draft")
 	}
 	return nil

@@ -658,6 +658,17 @@ func TestMarkReadySendsTheNodeIDAsAVariableAndChecksTheResult(t *testing.T) {
 	if err := c.MarkReady("PR_kwDOABC123="); err == nil {
 		t.Error("a PR that is still a draft is not ready")
 	}
+	for _, empty := range []string{
+		`{}`,
+		`{"markPullRequestReadyForReview":null}`,
+		`{"markPullRequestReadyForReview":{"pullRequest":null}}`,
+		`{"markPullRequestReadyForReview":{"pullRequest":{}}}`,
+	} {
+		g.answer = empty
+		if err := c.MarkReady("PR_kwDOABC123="); err == nil {
+			t.Errorf("an answer that does not confirm the change (%s) is not success", empty)
+		}
+	}
 	g.err = errors.New("boom")
 	if err := c.MarkReady("PR_kwDOABC123="); err == nil {
 		t.Error("an API error must be returned")

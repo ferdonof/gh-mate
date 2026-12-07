@@ -52,7 +52,7 @@ func TestStatusWithoutAPRSaysSoAndStillExplainsTheBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := e.out.String()
-	if !strings.Contains(out, "no pull request") || !strings.Contains(out, "from develop") {
+	if !strings.Contains(out, "no open or merged pull request") || !strings.Contains(out, "from develop") {
 		t.Errorf("out = %q", out)
 	}
 }
@@ -80,6 +80,10 @@ func TestStatusWarnsWhileAMergedReleaseHasNoTag(t *testing.T) {
 		t.Errorf("the missing tag must be called out:\n%s", out)
 	}
 
+	if !strings.Contains(out, "ahead, ") || !strings.Contains(out, "behind origin/main") {
+		t.Errorf("a merged branch still shows its position:\n%s", out)
+	}
+
 	e, branch = releaseFinish(t)
 	e.pages[e.prList(branch)] = "[]"
 	e.pages[e.allPRs(branch)] = "[" + mergedPR(branch, "release-type/minor") + "]"
@@ -89,5 +93,16 @@ func TestStatusWarnsWhileAMergedReleaseHasNoTag(t *testing.T) {
 	}
 	if strings.Contains(e.out.String(), "does not exist") || !strings.Contains(e.out.String(), "billing/1.5.0") {
 		t.Errorf("a tagged release has no warning:\n%s", e.out)
+	}
+}
+
+func TestStatusKeepsTheLocalPositionWhenTheAPIFails(t *testing.T) {
+	e, tip := finishEnv(t)
+	e.serveGate(tip, "HTTP 500", "HTTP 500", "HTTP 500")
+	if err := e.run(false, "", "status"); err == nil {
+		t.Fatal("an unreadable gate must fail")
+	}
+	if !strings.Contains(e.out.String(), "1 ahead, 0 behind origin/develop") {
+		t.Errorf("the position does not depend on the API:\n%s", e.out)
 	}
 }
