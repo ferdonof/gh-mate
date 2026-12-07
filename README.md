@@ -41,7 +41,7 @@ gh flow finish
 
 | Command | What it does |
 |---|---|
-| `init [--login <account>] [--develop] [--hook] [--conventional] [--ci]` | Registers the clone and offers the repository setup |
+| `init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]` | Registers the clone and offers the repository setup |
 | `start <type> <name in words> [--title <title>] [--branch-only]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
 | `update [--rebase\|--merge]` | Brings the target branch in: rebase while draft, merge once ready |
@@ -69,8 +69,13 @@ After registering, `init` offers each step that is missing. In a terminal it ask
 | `--hook` | Installs the `commit-msg` hook in the clone. Skipped when `core.hooksPath` is set |
 | `--conventional` | Requires Conventional Commits, in `.gh-flow` |
 | `--ci` | Adds `.github/workflows/gitflow.yml`, pinned to the commit `gh flow` was built from |
+| `--protect` | Protects the main branch and `develop` on GitHub: pull request required, administrators included |
 
-An existing hook or workflow is never replaced. The files it writes reach the repository through a pull request.
+`--protect` also requires the check, but only on a branch that already carries the workflow: run it again, or edit the
+rule, after the workflow reaches `main`. Private repositories need a paid GitHub plan; where GitHub refuses, `init` says
+the rules are advisory only. Without a protection that requires the check, nothing stops a merge that breaks the model.
+
+An existing hook, workflow or protection rule is never replaced. The files it writes reach the repository through a pull request.
 
 ### Conventional Commits (optional)
 

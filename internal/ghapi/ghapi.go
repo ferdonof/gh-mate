@@ -667,3 +667,65 @@ func (c *Client) PullCommits(number int) ([]string, error) {
 	}
 	return out, nil
 }
+
+// ErrProtectionUnavailable means GitHub will not let this user protect branches
+// here: the plan does not have it, or admin rights are missing.
+var ErrProtectionUnavailable = errors.New("branch protection is not available to you on this repository")
+
+func protectionRefused(err error) bool {
+	var httpErr *api.HTTPError
+	return errors.As(err, &httpErr) && (httpErr.StatusCode == 403 || httpErr.StatusCode == 404)
+}
+
+// Protected reports whether the branch already has a protection rule. Any
+// answer that is not clearly yes or no is an error, never a "no".
+func (c *Client) Protected(branch string) (bool, error) {
+	if !validRef(branch) {
+		return false, fmt.Errorf("%q is not a branch name gh flow can look up", branch)
+	}
+	var out struct{}
+	err := c.rest.Get("repos/"+c.repo+"/branches/"+branch+"/protection", &out)
+	var httpErr *api.HTTPError
+	switch {
+	case err == nil:
+		return true, nil
+	case isNotFound(err):
+		return false, nil
+	case errors.As(err, &httpErr) && httpErr.StatusCode == 403:
+		return false, ErrProtectionUnavailable
+	}
+	return false, fmt.Errorf("reading the protection of %q: %w", branch, err)
+}
+
+// Protect requires a pull request on the branch, for administrators too, and
+// the check when one is given. It REPLACES the whole rule, so it is only for a
+// branch that Protected says has none.
+func (c *Client) Protect(branch, check string) error {
+	if !validRef(branch) {
+		return fmt.Errorf("%q is not a branch name gh flow can protect", branch)
+	}
+	var checks any
+	if check != "" {
+		checks = map[string]any{"strict": false, "contexts": []string{check}}
+	}
+	body, err := json.Marshal(map[string]any{
+		"required_status_checks":        checks,
+		"enforce_admins":                true,
+		"required_pull_request_reviews": map[string]any{"required_approving_review_count": 0},
+		"restrictions":                  nil,
+		"allow_force_pushes":            false,
+		"allow_deletions":               false,
+	})
+	if err != nil {
+		return err
+	}
+	var out struct{}
+	err = c.rest.Put("repos/"+c.repo+"/branches/"+branch+"/protection", bytes.NewReader(body), &out)
+	if protectionRefused(err) {
+		return ErrProtectionUnavailable
+	}
+	if err != nil {
+		return fmt.Errorf("protecting %q: %w", branch, err)
+	}
+	return nil
+}

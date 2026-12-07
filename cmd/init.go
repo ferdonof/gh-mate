@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"gh-flow/internal/account"
+	"gh-flow/internal/ghapi"
 	"gh-flow/internal/gitops"
 )
 
@@ -16,13 +17,15 @@ func newInit(d Deps) *cobra.Command {
 	var login string
 	var s setup
 	c := &cobra.Command{
-		Use:   "init [--login <account>] [--develop] [--hook] [--conventional] [--ci]",
+		Use:   "init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]",
 		Short: "Register this clone with the GitHub account it must use",
 		Long: "Registers this clone with the host, the repository and the GitHub account it must use, in the clone's local git config (.git/config).\n\n" +
 			"A user can be logged in to several accounts. Every other command refuses to run until the clone is registered, and checks on each run that the active gh account is the registered one.\n\n" +
 			"The account is never guessed: pass --login, or confirm the active account when prompted.\n\n" +
 			"Then it offers, one by one, what is not set up yet: create develop on origin from the main branch (an existing develop is never moved), " +
-			"install the commit-msg hook, require Conventional Commits and add the CI check. Each is done only if you answer yes or pass its flag. " +
+			"install the commit-msg hook, require Conventional Commits, add the CI check and protect the main branch and develop on GitHub " +
+			"(pull request required, administrators included; the check only where the workflow already is; a rule that exists is never replaced). " +
+			"Each is done only if you answer yes or pass its flag. " +
 			"An existing hook or workflow is never replaced.",
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{skipAccount: "true"},
@@ -57,7 +60,11 @@ func newInit(d Deps) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(c.OutOrStdout(), "Registered %s on %s for the account %s.\n", b.Repo, b.Host, b.Login)
-			if err := (installer{d: d, out: c.OutOrStdout(), in: in, repo: gitops.Repo{Dir: d.Dir}}).run(s); err != nil {
+			client, err := ghapi.New(conn.REST, b.Repo)
+			if err != nil {
+				return err
+			}
+			if err := (installer{d: d, out: c.OutOrStdout(), in: in, repo: gitops.Repo{Dir: d.Dir}, api: client}).run(s); err != nil {
 				return fmt.Errorf("the clone is registered, but the setup stopped: %w", err)
 			}
 			return nil
@@ -68,5 +75,6 @@ func newInit(d Deps) *cobra.Command {
 	c.Flags().BoolVar(&s.hook, "hook", false, "install the commit-msg hook in this clone")
 	c.Flags().BoolVar(&s.conventional, "conventional", false, "require Conventional Commits (writes .gh-flow)")
 	c.Flags().BoolVar(&s.ci, "ci", false, "add the CI check workflow")
+	c.Flags().BoolVar(&s.protect, "protect", false, "protect the main branch and develop on GitHub")
 	return c
 }

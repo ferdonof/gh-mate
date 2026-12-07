@@ -124,7 +124,7 @@ Changing a rule means releasing a new version of `gh flow`. The tool and the ser
 
 ## 5. Commands
 
-### `gh flow init [--login <account>] [--develop] [--hook] [--conventional] [--ci]`
+### `gh flow init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]`
 
 Registers the clone with the host, the repository and the GitHub account it must use. A user can be logged in
 to several accounts in `gh`, and the active account may not be the one that belongs to this repository.
@@ -144,6 +144,10 @@ never replacing one and never writing into a configured `core.hooksPath`. `--con
 `--ci` writes `.github/workflows/gitflow.yml` with the action pinned to the commit the binary was built from; a build
 that does not know it exactly writes nothing. The clone is untrusted: nothing is written through a symlink. The written
 files reach the repository through a pull request.
+`--protect` protects the main branch and `develop`: pull request required (no approvals), administrators included, no force
+push or deletion. The check is required only on a branch that already carries the workflow, because a check that never runs
+blocks every PR. The API replaces the whole rule, so an existing one is never touched. Where plan or permissions refuse,
+`init` says the rules are advisory only; any other failure is an error.
 
 ### `gh flow start <type> <name in words> [--title <t>] [--branch-only]`
 

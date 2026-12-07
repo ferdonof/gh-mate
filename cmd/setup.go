@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"gh-flow/internal/config"
+	"gh-flow/internal/ghapi"
 	"gh-flow/internal/gitops"
 	"gh-flow/internal/model"
 )
@@ -61,13 +62,14 @@ func buildRevision() string {
 
 // setup is what the user asked init to set up besides the registration. A step
 // is done when its flag is given or the user says yes in a terminal.
-type setup struct{ develop, hook, conventional, ci bool }
+type setup struct{ develop, hook, conventional, ci, protect bool }
 
 type installer struct {
 	d    Deps
 	out  io.Writer
 	in   *bufio.Reader
 	repo gitops.Repo // at the top of the clone
+	api  *ghapi.Client
 }
 
 func (i installer) wants(flag bool, question string) bool {
@@ -85,7 +87,7 @@ func (i installer) wants(flag bool, question string) bool {
 
 func (i installer) run(s setup) error {
 	if !i.d.Interactive && s == (setup{}) {
-		fmt.Fprintln(i.out, "Optional setup, run init again with: --develop (create develop), --hook (commit-msg hook), --conventional (Conventional Commits), --ci (CI check)")
+		fmt.Fprintln(i.out, "Optional setup, run init again with: --develop (create develop), --hook (commit-msg hook), --conventional (Conventional Commits), --ci (CI check), --protect (branch protection)")
 		return nil
 	}
 	top, err := i.repo.Root()
@@ -120,6 +122,9 @@ func (i installer) run(s setup) error {
 		return err
 	}
 	wrote = wrote || added
+	if err := i.protect(s.protect, main); err != nil {
+		return err
+	}
 
 	// The default is "main": any other name must be declared, or no command
 	// would find the branch.
@@ -268,6 +273,75 @@ func (i installer) addWorkflow(top string, flag bool) (bool, error) {
 	}
 	fmt.Fprintf(i.out, "%s written. While gh-flow is private, allow this repository in its Settings > Actions > General > Access\n", workflowPath)
 	return true, nil
+}
+
+// protect asks GitHub to enforce the model on the shared branches. A rule that
+// exists is left alone, and where GitHub refuses, the user is told that nothing
+// enforces anything.
+func (i installer) protect(flag bool, main string) error {
+	if main == "" {
+		if flag {
+			return errors.New("origin has no main or master branch in this clone to protect")
+		}
+		return nil
+	}
+	if !i.wants(flag, "Protect "+main+" and develop on GitHub (pull request required, administrators included)?") {
+		return nil
+	}
+	const advisory = "GitHub does not let you protect branches here (a private repository needs a paid plan, and you need admin rights): the Gitflow rules are advisory only"
+	for _, branch := range []string{main, model.Develop} {
+		exists, err := i.repo.RemoteExists(branch)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			fmt.Fprintf(i.out, "origin has no %s, so it was not protected\n", branch)
+			continue
+		}
+		protected, err := i.api.Protected(branch)
+		if errors.Is(err, ghapi.ErrProtectionUnavailable) {
+			fmt.Fprintln(i.out, advisory)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if protected {
+			fmt.Fprintf(i.out, "%s is already protected; its rule was left as it is\n", branch)
+			continue
+		}
+		check, err := i.requirableCheck(branch)
+		if err != nil {
+			return err
+		}
+		err = i.api.Protect(branch, check)
+		if errors.Is(err, ghapi.ErrProtectionUnavailable) {
+			fmt.Fprintln(i.out, advisory)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if check == "" {
+			fmt.Fprintf(i.out, "%s is protected without the check, because the CI workflow is not on it yet; require the check \"check\" in its rule once it is\n", branch)
+			continue
+		}
+		fmt.Fprintf(i.out, "%s is protected: pull request and check required\n", branch)
+	}
+	return nil
+}
+
+// requirableCheck is the check to require on the branch, "" when it does not
+// carry the workflow: a check that never runs would block every pull request.
+func (i installer) requirableCheck(branch string) (string, error) {
+	data, found, err := i.api.File(workflowPath, branch)
+	if err != nil {
+		return "", err
+	}
+	if !found || !strings.Contains(string(data), "\n  check:\n") || !strings.Contains(string(data), "uses: ferdonof/gh-flow@") {
+		return "", nil
+	}
+	return "check", nil
 }
 
 // createNew writes a file only if nothing has that name.

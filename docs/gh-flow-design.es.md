@@ -126,7 +126,7 @@ Para cambiar una regla, se publica una nueva versión de `gh flow`. La herramien
 
 ## 5. Comandos
 
-### `gh flow init [--login <cuenta>] [--develop] [--hook] [--conventional] [--ci]`
+### `gh flow init [--login <cuenta>] [--develop] [--hook] [--conventional] [--ci] [--protect]`
 
 Registra el clon con el host, el repositorio y la cuenta de GitHub que debe usar. Un usuario puede tener varias
 cuentas con sesión en `gh`, y la cuenta activa puede no ser la que corresponde a este repositorio.
@@ -146,6 +146,10 @@ se declara en `.gh-flow`) con un lease vacío, así que una existente nunca se m
 `commits.convention`. `--ci` escribe `.github/workflows/gitflow.yml` con la action fijada al commit del que se compiló
 el binario; una compilación que no lo conoce con exactitud no escribe nada. El clon no es de confianza: nada se escribe
 a través de un symlink. Los archivos escritos llegan al repositorio mediante una PR.
+`--protect` protege la rama principal y `develop`: PR obligatoria (sin aprobaciones), administradores incluidos, sin force
+push ni borrado. El check solo se exige en una rama que ya tiene el workflow, porque un check que nunca corre bloquea toda
+PR. La API reemplaza la regla completa, así que una existente nunca se toca. Si el plan o los permisos lo impiden, `init`
+dice que las reglas son solo orientativas; cualquier otro fallo es un error.
 
 ### `gh flow start <tipo> <nombre en palabras> [--title <t>] [--branch-only]`
 
