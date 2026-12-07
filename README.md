@@ -2,8 +2,8 @@
 
 `gh flow` is a GitHub CLI extension that guides developers through the Gitflow branch lifecycle.
 
-**Status:** first implementation. The local commands below work. The GitHub Action that runs `gh flow check` in CI is
-covered by tests but has not run on a real runner yet. GitHub Enterprise and branch protection rules are not verified.
+**Status:** first implementation. The local commands below work. The GitHub Action that runs `gh flow check` in CI was
+tried on github.com. GitHub Enterprise and branch protection rules are not verified.
 
 ## Install
 
@@ -65,7 +65,8 @@ jobs:
 ```
 
 No checkout is needed: the action reads the pull request and `.gh-flow` through the API. While this repository is
-private, only repositories allowed under its Settings → Actions → Access can use the action. A workflow file can be
+private, only private repositories allowed under its Settings → Actions → General → Access can use the action. If the
+repository restricts which actions may run, allow the ones created by GitHub: the action uses `actions/setup-go`. A workflow file can be
 changed by the pull request it validates; see [design §4](docs/gh-flow-design.en.md#single-source-of-truth).
 
 ## Documents
