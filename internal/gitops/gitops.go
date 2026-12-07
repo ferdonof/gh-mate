@@ -53,6 +53,60 @@ func (r Repo) Current() (string, error) {
 	return strings.TrimSpace(out), err
 }
 
+// Root is the top directory of the working tree.
+func (r Repo) Root() (string, error) {
+	out, err := r.run("rev-parse", "--show-toplevel")
+	return strings.TrimSuffix(out, "\n"), err
+}
+
+// HooksDir is where the clone's own hooks live. configured reports that
+// core.hooksPath points somewhere else, which gh flow does not write to.
+func (r Repo) HooksDir() (dir string, configured bool, err error) {
+	_, err = r.run("config", "--get", "core.hooksPath")
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return "", true, nil
+	case !errors.As(err, &ee) || ee.ExitCode() != 1:
+		return "", false, err
+	}
+	out, err := r.run("rev-parse", "--git-common-dir")
+	if err != nil {
+		return "", false, err
+	}
+	common := strings.TrimSuffix(out, "\n")
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(r.Dir, common)
+	}
+	return filepath.Join(common, "hooks"), false, nil
+}
+
+// CreateRemote creates the branch on origin at the tip of origin's from. The
+// empty lease makes git refuse if the branch exists, so it is never moved.
+func (r Repo) CreateRemote(branch, from string) error {
+	if err := validBranches(branch, from); err != nil {
+		return err
+	}
+	if err := r.Fetch(from); err != nil {
+		return err
+	}
+	ref := "refs/heads/" + branch
+	_, err := r.run("push", "--no-follow-tags", "--force-with-lease="+ref+":", "--", "origin", "refs/remotes/origin/"+from+":"+ref)
+	return err
+}
+
+// SetFileConfig sets a key in a git config file of the repository root.
+func (r Repo) SetFileConfig(file, key, value string) error {
+	if file != ".gh-flow" {
+		return fmt.Errorf("%q is not a file gh flow configures", file)
+	}
+	if err := validBranch(value); err != nil {
+		return err
+	}
+	_, err := r.run("config", "-f", file, "--", key, value)
+	return err
+}
+
 // Clean fails when tracked files have uncommitted changes. Untracked files do
 // not block a branch switch.
 func (r Repo) Clean() error {

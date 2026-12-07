@@ -30,6 +30,7 @@ type Deps struct {
 
 	Getenv       func(key string) string                // the environment; empty when nil
 	ConnectToken func(host, token string) (Conn, error) // a client for a token given by CI
+	Revision     func() string                          // the commit gh flow was built from; "" when unknown
 }
 
 // Conn is a verified connection: the login and the very client that proved it.
@@ -80,6 +81,7 @@ func DefaultDeps() Deps {
 
 		Getenv:       os.Getenv,
 		ConnectToken: connectTokenDefault,
+		Revision:     buildRevision,
 	}
 }
 

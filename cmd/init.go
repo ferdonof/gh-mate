@@ -9,16 +9,21 @@ import (
 	"github.com/spf13/cobra"
 
 	"gh-flow/internal/account"
+	"gh-flow/internal/gitops"
 )
 
 func newInit(d Deps) *cobra.Command {
 	var login string
+	var s setup
 	c := &cobra.Command{
-		Use:   "init",
+		Use:   "init [--login <account>] [--develop] [--hook] [--conventional] [--ci]",
 		Short: "Register this clone with the GitHub account it must use",
 		Long: "Registers this clone with the host, the repository and the GitHub account it must use, in the clone's local git config (.git/config).\n\n" +
 			"A user can be logged in to several accounts. Every other command refuses to run until the clone is registered, and checks on each run that the active gh account is the registered one.\n\n" +
-			"The account is never guessed: pass --login, or confirm the active account when prompted.",
+			"The account is never guessed: pass --login, or confirm the active account when prompted.\n\n" +
+			"Then it offers, one by one, what is not set up yet: create develop on origin from the main branch (an existing develop is never moved), " +
+			"install the commit-msg hook, require Conventional Commits and add the CI check. Each is done only if you answer yes or pass its flag. " +
+			"An existing hook or workflow is never replaced.",
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{skipAccount: "true"},
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -31,6 +36,7 @@ func newInit(d Deps) *cobra.Command {
 				return err
 			}
 			active := conn.Login
+			in := bufio.NewReader(d.In)
 			switch {
 			case login != "":
 				if !strings.EqualFold(login, active) {
@@ -41,7 +47,7 @@ func newInit(d Deps) *cobra.Command {
 				return errors.New("not running in a terminal: pass --login <account> to register this clone")
 			default:
 				fmt.Fprintf(c.OutOrStdout(), "Register %s on %s for the account %s? [y/N] ", remote.FullName(), remote.Host, active)
-				answer, _ := bufio.NewReader(d.In).ReadString('\n')
+				answer, _ := in.ReadString('\n')
 				if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
 					return errors.New("registration aborted")
 				}
@@ -51,9 +57,16 @@ func newInit(d Deps) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(c.OutOrStdout(), "Registered %s on %s for the account %s.\n", b.Repo, b.Host, b.Login)
+			if err := (installer{d: d, out: c.OutOrStdout(), in: in, repo: gitops.Repo{Dir: d.Dir}}).run(s); err != nil {
+				return fmt.Errorf("the clone is registered, but the setup stopped: %w", err)
+			}
 			return nil
 		},
 	}
 	c.Flags().StringVar(&login, "login", "", "GitHub account this clone must use (must be the active gh account)")
+	c.Flags().BoolVar(&s.develop, "develop", false, "create develop on origin if it does not have it")
+	c.Flags().BoolVar(&s.hook, "hook", false, "install the commit-msg hook in this clone")
+	c.Flags().BoolVar(&s.conventional, "conventional", false, "require Conventional Commits (writes .gh-flow)")
+	c.Flags().BoolVar(&s.ci, "ci", false, "add the CI check workflow")
 	return c
 }

@@ -20,13 +20,14 @@ import (
 )
 
 type env struct {
-	dir    string
-	active string // account the fake gh reports
-	ran    bool   // the probe command ran
-	out    *bytes.Buffer
-	errOut *bytes.Buffer
-	pages  map[string]string // canned API answers by exact request path
-	calls  []string          // API paths requested
+	revision string
+	dir      string
+	active   string // account the fake gh reports
+	ran      bool   // the probe command ran
+	out      *bytes.Buffer
+	errOut   *bytes.Buffer
+	pages    map[string]string // canned API answers by exact request path
+	calls    []string          // API paths requested
 
 	postPages  map[string]string // canned answers to writes by exact path
 	posts      []string          // "path body" of every write
@@ -146,6 +147,7 @@ func (e *env) run(interactive bool, stdin string, args ...string) error {
 		},
 		Origin:      e.origin,
 		Now:         e.now,
+		Revision:    func() string { return e.revision },
 		Interactive: interactive,
 		In:          e.input(stdin),
 	})

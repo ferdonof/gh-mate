@@ -41,7 +41,7 @@ gh flow finish
 
 | Command | What it does |
 |---|---|
-| `init [--login <account>]` | Registers the clone with its host, repository and account |
+| `init [--login <account>] [--develop] [--hook] [--conventional] [--ci]` | Registers the clone and offers the repository setup |
 | `start <type> <name in words> [--title <title>] [--branch-only]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
 | `update [--rebase\|--merge]` | Brings the target branch in: rebase while draft, merge once ready |
@@ -59,6 +59,19 @@ draft PR titled "Create login system". Accents are dropped from the branch, and 
 `--branch-only` creates just the local branch; run the same command without it to open the PR. Quote a name that has
 characters your shell reads. Run `gh flow <command> --help` for the details.
 
+### Repository setup
+
+After registering, `init` offers each step that is missing. In a terminal it asks; elsewhere pass the flag.
+
+| Flag | What it does |
+|---|---|
+| `--develop` | Creates `develop` on origin from `main` or `master`. An existing `develop` is never moved |
+| `--hook` | Installs the `commit-msg` hook in the clone. Skipped when `core.hooksPath` is set |
+| `--conventional` | Requires Conventional Commits, in `.gh-flow` |
+| `--ci` | Adds `.github/workflows/gitflow.yml`, pinned to the commit `gh flow` was built from |
+
+An existing hook or workflow is never replaced. The files it writes reach the repository through a pull request.
+
 ### Conventional Commits (optional)
 
 Declare it in `.gh-flow`:
@@ -72,7 +85,7 @@ Declare it in `.gh-flow`:
 - The PR title of a feature, bugfix, chore or hotfix starts with the prefix of its type (`feat`, `fix`, `chore`,
   `fix`). `start` writes it, and `finish` uses the title as the squash message.
 - `check` validates the title and the commits of those PRs. Releases and sync PRs are merged, and are not checked.
-- Locally, put this in `.git/hooks/commit-msg` and make it executable:
+- Locally, `gh flow init --hook` installs this `commit-msg` hook:
 
   ```sh
   #!/bin/sh

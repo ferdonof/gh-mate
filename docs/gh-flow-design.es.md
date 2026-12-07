@@ -126,7 +126,7 @@ Para cambiar una regla, se publica una nueva versión de `gh flow`. La herramien
 
 ## 5. Comandos
 
-### `gh flow init [--login <cuenta>]`
+### `gh flow init [--login <cuenta>] [--develop] [--hook] [--conventional] [--ci]`
 
 Registra el clon con el host, el repositorio y la cuenta de GitHub que debe usar. Un usuario puede tener varias
 cuentas con sesión en `gh`, y la cuenta activa puede no ser la que corresponde a este repositorio.
@@ -138,6 +138,14 @@ cuentas con sesión en `gh`, y la cuenta activa puede no ser la que corresponde 
 - **Identidad visible:** cada comando imprime `gh flow: <host> · <repo> · as <cuenta>` por stderr.
 - **Volver a registrar:** correr `init` de nuevo reemplaza el registro.
 - **CI:** `gh flow check` en GitHub Actions no usa el registro, porque ahí no hay una cuenta de usuario sino el token del job (§5, `check`). Es el único comando exento.
+
+**Configuración del repositorio.** Tras registrar, `init` ofrece cada paso que falte; en una terminal pregunta y fuera
+de ella necesita el flag. `--develop` crea `develop` en origin desde la rama principal (`main`, o `master`, que entonces
+se declara en `.gh-flow`) con un lease vacío, así que una existente nunca se mueve. `--hook` instala el hook
+`commit-msg` del clon, sin reemplazar ninguno y sin escribir en un `core.hooksPath` configurado. `--conventional` fija
+`commits.convention`. `--ci` escribe `.github/workflows/gitflow.yml` con la action fijada al commit del que se compiló
+el binario; una compilación que no lo conoce con exactitud no escribe nada. El clon no es de confianza: nada se escribe
+a través de un symlink. Los archivos escritos llegan al repositorio mediante una PR.
 
 ### `gh flow start <tipo> <nombre en palabras> [--title <t>] [--branch-only]`
 

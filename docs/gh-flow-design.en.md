@@ -124,7 +124,7 @@ Changing a rule means releasing a new version of `gh flow`. The tool and the ser
 
 ## 5. Commands
 
-### `gh flow init [--login <account>]`
+### `gh flow init [--login <account>] [--develop] [--hook] [--conventional] [--ci]`
 
 Registers the clone with the host, the repository and the GitHub account it must use. A user can be logged in
 to several accounts in `gh`, and the active account may not be the one that belongs to this repository.
@@ -136,6 +136,14 @@ to several accounts in `gh`, and the active account may not be the one that belo
 - **Visible identity:** every command prints `gh flow: <host> · <repo> · as <account>` on stderr.
 - **Registering again:** running `init` again replaces the registration.
 - **CI:** `gh flow check` in GitHub Actions does not use the registration, because there is no user account there, only the job's token (§5, `check`). It is the only exempt command.
+
+**Repository setup.** After registering, `init` offers each missing step; it asks in a terminal and otherwise needs the
+flag. `--develop` creates `develop` on origin from the main branch (`main`, or `master`, which is then declared in
+`.gh-flow`) with an empty lease, so an existing one is never moved. `--hook` installs the `commit-msg` hook of the clone,
+never replacing one and never writing into a configured `core.hooksPath`. `--conventional` sets `commits.convention`.
+`--ci` writes `.github/workflows/gitflow.yml` with the action pinned to the commit the binary was built from; a build
+that does not know it exactly writes nothing. The clone is untrusted: nothing is written through a symlink. The written
+files reach the repository through a pull request.
 
 ### `gh flow start <type> <name in words> [--title <t>] [--branch-only]`
 

@@ -1,0 +1,286 @@
+package cmd
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime/debug"
+	"strings"
+
+	"gh-flow/internal/config"
+	"gh-flow/internal/gitops"
+	"gh-flow/internal/model"
+)
+
+const (
+	configFile   = ".gh-flow"
+	workflowPath = ".github/workflows/gitflow.yml"
+	commitHook   = "#!/bin/sh\nexec gh flow commit-msg \"$1\"\n"
+)
+
+// workflow runs gh flow check on every pull request. The action is pinned to a
+// full commit, so a new rule reaches the repository only through a reviewed PR.
+const workflow = `name: gitflow
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ferdonof/gh-flow@%s
+`
+
+var revisionPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// buildRevision is the commit this binary was built from, or "" when it is not
+// known exactly (no version control stamp, or built from a modified tree).
+func buildRevision() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	settings := map[string]string{}
+	for _, s := range info.Settings {
+		settings[s.Key] = s.Value
+	}
+	if settings["vcs.modified"] != "false" {
+		return ""
+	}
+	return settings["vcs.revision"]
+}
+
+// setup is what the user asked init to set up besides the registration. A step
+// is done when its flag is given or the user says yes in a terminal.
+type setup struct{ develop, hook, conventional, ci bool }
+
+type installer struct {
+	d    Deps
+	out  io.Writer
+	in   *bufio.Reader
+	repo gitops.Repo // at the top of the clone
+}
+
+func (i installer) wants(flag bool, question string) bool {
+	if flag {
+		return true
+	}
+	if !i.d.Interactive {
+		return false
+	}
+	fmt.Fprintf(i.out, "%s [y/N] ", question)
+	answer, _ := i.in.ReadString('\n')
+	a := strings.ToLower(strings.TrimSpace(answer))
+	return a == "y" || a == "yes"
+}
+
+func (i installer) run(s setup) error {
+	if !i.d.Interactive && s == (setup{}) {
+		fmt.Fprintln(i.out, "Optional setup, run init again with: --develop (create develop), --hook (commit-msg hook), --conventional (Conventional Commits), --ci (CI check)")
+		return nil
+	}
+	top, err := i.repo.Root()
+	if err != nil {
+		return err
+	}
+	i.repo = gitops.Repo{Dir: top}
+	cfg, err := config.Load(filepath.Join(top, configFile))
+	if err != nil {
+		return err
+	}
+	main := i.mainBranch(cfg.Main)
+	wrote := false
+
+	created, err := i.createDevelop(s.develop, main)
+	if err != nil {
+		return err
+	}
+	if err := i.installHook(s.hook); err != nil {
+		return err
+	}
+	if cfg.Convention == "" && i.wants(s.conventional, "Require Conventional Commits in this repository (writes "+configFile+")?") {
+		if err := i.setConfig(top, "commits.convention", "conventional"); err != nil {
+			return err
+		}
+		fmt.Fprintf(i.out, "%s declares Conventional Commits\n", configFile)
+		wrote = true
+	}
+	added, err := i.addWorkflow(top, s.ci)
+	if err != nil {
+		return err
+	}
+	wrote = wrote || added
+
+	// The default is "main": any other name must be declared, or no command
+	// would find the branch.
+	if main != "" && main != cfg.Main {
+		if !created && !wrote {
+			fmt.Fprintf(i.out, "The main branch is %s: declare it in %s under [flow] as main = %s\n", main, configFile, main)
+			return nil
+		}
+		if err := i.setConfig(top, "flow.main", main); err != nil {
+			return err
+		}
+		wrote = true
+	}
+	if wrote {
+		fmt.Fprintln(i.out, "Commit what was written through a pull request, starting with: git switch -c chore/gitflow-setup")
+	}
+	return nil
+}
+
+// mainBranch is the main branch of origin as the clone last saw it: the
+// configured one, or master when nothing else was configured. "" when neither
+// is there.
+func (i installer) mainBranch(configured string) string {
+	names := []string{configured}
+	if configured == model.Main {
+		names = append(names, "master")
+	}
+	for _, name := range names {
+		if _, err := i.repo.RemoteTip(name); err == nil {
+			return name
+		}
+	}
+	return ""
+}
+
+// createDevelop reports whether it created the branch.
+func (i installer) createDevelop(flag bool, main string) (bool, error) {
+	if main == "" {
+		if flag {
+			return false, errors.New("origin has no main or master branch in this clone to create develop from; push one and run git fetch")
+		}
+		return false, nil
+	}
+	exists, err := i.repo.RemoteExists(model.Develop)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		fmt.Fprintln(i.out, "origin already has develop; it was left as it is")
+		return false, nil
+	}
+	if !i.wants(flag, "origin has no develop. Create it from "+main+" and push it?") {
+		return false, nil
+	}
+	if err := i.repo.CreateRemote(model.Develop, main); err != nil {
+		return false, err
+	}
+	fmt.Fprintf(i.out, "develop created from %s on origin\n", main)
+	return true, nil
+}
+
+// installHook writes the commit-msg hook of this clone. It never replaces one,
+// and never writes into a configured hooks path, which other repositories may
+// share.
+func (i installer) installHook(flag bool) error {
+	if !i.wants(flag, "Install the commit-msg hook (refuses direct commits on main and develop, applies the commit convention)?") {
+		return nil
+	}
+	dir, configured, err := i.repo.HooksDir()
+	if err != nil {
+		return err
+	}
+	byHand := "add this line to your commit-msg hook yourself: gh flow commit-msg \"$1\""
+	if configured {
+		fmt.Fprintln(i.out, "core.hooksPath is set, so no hook was written; "+byHand)
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	created, err := createNew(root, "commit-msg", commitHook, 0o755)
+	if err != nil {
+		return err
+	}
+	if !created {
+		fmt.Fprintln(i.out, "A commit-msg hook already exists and was not touched; "+byHand)
+		return nil
+	}
+	fmt.Fprintln(i.out, "commit-msg hook installed in this clone")
+	return nil
+}
+
+// setConfig sets one key of .gh-flow, keeping the rest. The clone is not
+// trusted: a symlink would send the write outside it.
+func (i installer) setConfig(top, key, value string) error {
+	path := filepath.Join(top, configFile)
+	info, err := os.Lstat(path)
+	switch {
+	case err == nil && !info.Mode().IsRegular():
+		return fmt.Errorf("%s is not a regular file (a symlink?); gh flow will not write through it", configFile)
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return err
+	}
+	return i.repo.SetFileConfig(configFile, key, value)
+}
+
+func (i installer) addWorkflow(top string, flag bool) (bool, error) {
+	revision := ""
+	if i.d.Revision != nil {
+		revision = i.d.Revision()
+	}
+	if !revisionPattern.MatchString(revision) {
+		msg := "this build of gh flow does not know its own commit, so it cannot pin the action; add the workflow by hand (see the README)"
+		if flag {
+			return false, errors.New(msg)
+		}
+		if i.d.Interactive {
+			fmt.Fprintln(i.out, "CI check: "+msg)
+		}
+		return false, nil
+	}
+	if !i.wants(flag, "Add the CI check that validates each pull request (writes "+workflowPath+")?") {
+		return false, nil
+	}
+	// A Root refuses any path that leaves the clone through a symlink.
+	root, err := os.OpenRoot(top)
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	if err := root.MkdirAll(filepath.Dir(workflowPath), 0o755); err != nil {
+		return false, err
+	}
+	created, err := createNew(root, workflowPath, fmt.Sprintf(workflow, revision), 0o644)
+	if err != nil {
+		return false, err
+	}
+	if !created {
+		fmt.Fprintf(i.out, "%s already exists and was not touched\n", workflowPath)
+		return false, nil
+	}
+	fmt.Fprintf(i.out, "%s written. While gh-flow is private, allow this repository in its Settings > Actions > General > Access\n", workflowPath)
+	return true, nil
+}
+
+// createNew writes a file only if nothing has that name.
+func createNew(root *os.Root, name, content string, mode os.FileMode) (bool, error) {
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if errors.Is(err, os.ErrExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := f.WriteString(content); err != nil {
+		_ = f.Close()
+		return false, err
+	}
+	return true, f.Close()
+}
