@@ -23,6 +23,9 @@ type Input struct {
 	// Unreviewed allows a merge with no approving review, for repositories
 	// that do not require one. It never overrides a requested change.
 	Unreviewed bool
+	// NoChecks allows a merge when the commit has no check at all, for
+	// repositories without CI. It never overrides a check that exists.
+	NoChecks bool
 }
 
 // Gate returns what stands between the PR and the merge; empty means it may
@@ -33,6 +36,10 @@ func Gate(in Input) []string {
 	var missing []string
 	if in.Draft {
 		missing = append(missing, "the PR is a draft; mark it ready for review first")
+	}
+	// CI that has not registered its checks yet looks the same as no CI.
+	if len(in.Checks) == 0 && !in.NoChecks {
+		missing = append(missing, "no check ran on the head commit; wait for CI to start, or pass --no-checks if this repository has none")
 	}
 	for _, c := range in.Checks {
 		switch {

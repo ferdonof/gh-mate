@@ -18,18 +18,20 @@ import (
 
 func newFinish(d Deps) *cobra.Command {
 	var number int
-	var unreviewed bool
+	var unreviewed, noChecks bool
 	c := &cobra.Command{
-		Use:   "finish [--pr <number>] [--unreviewed]",
+		Use:   "finish [--pr <number>] [--unreviewed] [--no-checks]",
 		Short: "Merge a ready pull request, delete its branch and tag a release or hotfix",
-		Long: "Checks that the PR follows the Gitflow model, is not a draft, has no check that failed or is still running, " +
+		Long: "Checks that the PR follows the Gitflow model, is not a draft, has checks and none failed or is still running, " +
 			"has no requested change and has an approving review. If anything is missing it stops and lists it; nothing is written.\n\n" +
 			"Then it merges the PR with the method of its type (squash, or a merge commit for a release), pinned to the head that was checked, " +
 			"so a branch that moved after the checks is refused. The server's rules still apply. It deletes the remote branch, unless somebody pushed to it after the merge, " +
 			"and for a release or hotfix it runs gh flow tag. Last, if the clone is on the branch and clean, it switches to the target " +
 			"(develop after a hotfix), fast-forwards it and deletes the local branch, unless that branch has commits that were not merged.\n\n" +
 			"Once the merge is done nothing is undone. If a later step fails, the error says which command finishes the job.\n\n" +
-			"--unreviewed allows a merge with no approving review, for repositories that do not require one. It never overrides a requested change.",
+			"--unreviewed allows a merge with no approving review, for repositories that do not require one. It never overrides a requested change.\n\n" +
+			"--no-checks allows a merge when the head commit has no check at all, for repositories without CI. " +
+			"It never overrides a check that failed or is running.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, ok := account.FromContext(c.Context())
@@ -100,7 +102,7 @@ func newFinish(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := finish.Input{Draft: pr.Draft, Unreviewed: unreviewed}
+			in := finish.Input{Draft: pr.Draft, Unreviewed: unreviewed, NoChecks: noChecks}
 			for _, ch := range checks {
 				in.Checks = append(in.Checks, finish.Check{Name: ch.Name, Done: ch.Done, Conclusion: ch.Conclusion})
 			}
@@ -156,6 +158,7 @@ func newFinish(d Deps) *cobra.Command {
 	}
 	c.Flags().IntVar(&number, "pr", 0, "number of the pull request (default: the open PR of the current branch)")
 	c.Flags().BoolVar(&unreviewed, "unreviewed", false, "merge without an approving review (a requested change still stops it)")
+	c.Flags().BoolVar(&noChecks, "no-checks", false, "merge a commit that has no checks (a failed or running check still stops it)")
 	return c
 }
 

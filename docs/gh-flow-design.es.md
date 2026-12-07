@@ -203,6 +203,7 @@ Marca la PR en draft como lista para revisión. La API REST no lo permite; usa l
 
 **Estado de la implementación de `finish` (2026-12-06, probado con tests y contra GitHub real):**
 - **Antes de mergear** valida las reglas del modelo (las mismas que `check`), que no sea draft, que ningún check haya fallado ni esté en curso (check runs y estados de commit), que nadie haya pedido cambios y que haya una aprobación. Si falta algo lo lista y **no escribe nada**. Una lista de checks o de reviews que no cabe en una página es un error, nunca un pase.
+- **Un commit sin ningún check detiene el merge:** puede que CI todavía no los haya registrado. `--no-checks` lo permite, para repositorios sin CI; nunca salta un check fallido o en curso. Un check que se registra tarde, cuando otros ya pasaron, no se detecta.
 - **`--unreviewed`** permite mergear sin aprobación, para repositorios que no la exigen. Nunca salta un cambio pedido. Es una decisión mía pendiente de confirmar: el diseño dice "la revisión esté aprobada" y esto lo mantiene por defecto.
 - **El merge va atado al commit revisado** (`sha` de la cabeza). Si la rama se movió después de los checks, GitHub lo rechaza.
 - **Solo ramas del propio repositorio:** una PR desde un fork se rechaza, y `develop` nunca se mergea ni se borra.

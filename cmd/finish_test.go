@@ -70,6 +70,8 @@ func finishEnv(t *testing.T) (*startEnv, string) {
 	return e, tip
 }
 
+const greenRuns = `{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`
+
 func (e *startEnv) serveGate(sha, runs, statuses, reviews string) {
 	e.pages["repos/acme/gh-flow/commits/"+sha+"/check-runs?per_page=100"] = runs
 	e.pages["repos/acme/gh-flow/commits/"+sha+"/status?per_page=100"] = statuses
@@ -126,7 +128,7 @@ func TestFinishStopsAndListsWhatIsMissingWithoutWriting(t *testing.T) {
 
 func TestFinishUnreviewedMergesWithoutAnApprovalButNotPastAChangeRequest(t *testing.T) {
 	e, tip := finishEnv(t)
-	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, `[]`)
+	e.serveGate(tip, greenRuns, `{"total_count":0,"statuses":[]}`, `[]`)
 	if err := e.run(false, "", "finish"); err == nil {
 		t.Fatal("without --unreviewed an approval is required")
 	}
@@ -138,9 +140,26 @@ func TestFinishUnreviewedMergesWithoutAnApprovalButNotPastAChangeRequest(t *test
 	}
 
 	e, tip = finishEnv(t)
-	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"bob"},"state":"CHANGES_REQUESTED"}]`)
+	e.serveGate(tip, greenRuns, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"bob"},"state":"CHANGES_REQUESTED"}]`)
 	if err := e.run(false, "", "finish", "--unreviewed"); err == nil || len(e.puts) != 0 {
 		t.Errorf("a requested change always stops: %v %v", err, e.puts)
+	}
+}
+
+func TestFinishWithoutAnyCheckStopsUnlessToldThereAreNone(t *testing.T) {
+	e, tip := finishEnv(t)
+	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
+	if err := e.run(false, "", "finish"); err == nil || len(e.puts) != 0 || !e.onOrigin(t, featBranch) {
+		t.Fatalf("no check is not a pass: %v %v", err, e.puts)
+	}
+	if !strings.Contains(e.out.String(), "--no-checks") {
+		t.Errorf("the way out must be named: %q", e.out)
+	}
+	if err := e.run(false, "", "finish", "--no-checks"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.puts) != 1 {
+		t.Errorf("puts = %v", e.puts)
 	}
 }
 
@@ -285,7 +304,7 @@ func releaseFinish(t *testing.T) (*startEnv, string) {
 	e.pages[prPath] = openPR(branch, "main", tip, false, "release-type/minor")
 	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
 	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
-	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
+	e.serveGate(tip, greenRuns, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
 	e.putPages = map[string]string{mergePath: ""}
 	e.postPages[refsPost] = `{}`
 	e.postPages[releasesPost] = `{"id":1}`
@@ -328,7 +347,7 @@ func TestFinishAHotfixLandsOnDevelop(t *testing.T) {
 	e.pages[prPath] = openPR(branch, "main", tip, false, "release-type/patch")
 	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
 	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
-	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
+	e.serveGate(tip, greenRuns, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
 	e.putPages = map[string]string{mergePath: ""}
 	e.postPages[refsPost] = `{}`
 	e.postPages[releasesPost] = `{"id":1}`
