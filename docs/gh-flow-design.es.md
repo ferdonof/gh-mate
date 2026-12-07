@@ -127,7 +127,7 @@ cuentas con sesión en `gh`, y la cuenta activa puede no ser la que corresponde 
 - **Verificación en cada ejecución:** antes de cada comando se comprueba que `origin` siga apuntando al host y al repositorio registrados, y que la cuenta activa de `gh` en ese host sea la registrada (se pregunta a la API quién es el dueño del token, así que también cubre `GH_TOKEN`). Si no, el comando no corre y explica qué hacer.
 - **Identidad visible:** cada comando imprime `gh flow: <host> · <repo> · as <cuenta>` por stderr.
 - **Volver a registrar:** correr `init` de nuevo reemplaza el registro.
-- **CI:** `gh flow check` en GitHub Actions no usa el registro, porque ahí no hay una cuenta de usuario sino el token de la Action (por implementar con `check`).
+- **CI:** `gh flow check` en GitHub Actions no usa el registro, porque ahí no hay una cuenta de usuario sino el token del job (§5, `check`). Es el único comando exento.
 
 ### `gh flow start <tipo> <nombre> [--title <t>] [--jira <CLAVE>]`
 
@@ -255,7 +255,7 @@ cero y explica qué regla falla.
 - **Tags:** `git/matching-refs` devuelve **todos** los tags en una sola respuesta e ignora `page` y `per_page` (medido con 130 tags en `github.com`), así que hay una sola petición, con un límite de 10 000 que da error y nunca trunca.
 - **Sin tag previo,** `stale-version` no se puede comprobar y no falla: la primera versión es una decisión abierta.
 - **Falla en cerrado:** si la API falla al leer la PR, `.gh-flow` o los tags, el comando termina con error y nunca con "todo bien". Los nombres de servicio de `.gh-flow` se validan, porque terminan en rutas de la API.
-- **Modo CI, pendiente:** hoy `check` exige el clon registrado con `gh flow init`. Su ejecución en la GitHub Action (sin registro, con el token de la Action y `GH_HOST`) se implementa junto con la Action.
+- **Modo CI:** con `GITHUB_ACTIONS=true`, `check` no necesita clon ni `gh flow init`. Toma el host de `GITHUB_SERVER_URL` (solo `https://<host>`), el repositorio de `GITHUB_REPOSITORY` y el token de `GH_TOKEN` o `GITHUB_TOKEN`; `--pr` es obligatorio. El token solo se envía al servidor del runner. Si algo falta o es raro, falla antes de la primera petición. El token necesita `contents: read` y `pull-requests: read`. Cubierto por tests; sin probar todavía en un runner real.
 
 ### Registro de cambios (`CHANGELOG.md`)
 

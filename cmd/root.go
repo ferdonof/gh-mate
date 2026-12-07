@@ -27,6 +27,9 @@ type Deps struct {
 	Now         func() time.Time                         // the clock; time.Now when nil
 	Interactive bool                                     // stdin and stdout are a terminal
 	In          io.Reader
+
+	Getenv       func(key string) string                // the environment; empty when nil
+	ConnectToken func(host, token string) (Conn, error) // a client for a token given by CI
 }
 
 // Conn is a verified connection: the login and the very client that proved it.
@@ -44,6 +47,14 @@ func connectDefault(host string) (Conn, error) {
 		return Conn{}, err
 	}
 	return Conn{Login: login, REST: client, GraphQL: gql}, nil
+}
+
+func connectTokenDefault(host, token string) (Conn, error) {
+	client, gql, err := account.ConnectToken(host, token)
+	if err != nil {
+		return Conn{}, err
+	}
+	return Conn{REST: client, GraphQL: gql}, nil
 }
 
 type restKey struct{}
@@ -66,6 +77,9 @@ func DefaultDeps() Deps {
 		Connect:     connectDefault,
 		Interactive: isTerminal(os.Stdin) && isTerminal(os.Stdout),
 		In:          os.Stdin,
+
+		Getenv:       os.Getenv,
+		ConnectToken: connectTokenDefault,
 	}
 }
 
@@ -84,13 +98,19 @@ func NewRoot(d Deps) *cobra.Command {
 	if d.Origin == nil {
 		d.Origin = account.Origin
 	}
+	if d.Getenv == nil {
+		d.Getenv = func(string) string { return "" }
+	}
+	if d.ConnectToken == nil {
+		d.ConnectToken = connectTokenDefault
+	}
 	if d.Now == nil {
 		d.Now = time.Now
 	}
 	root := &cobra.Command{
 		Use:           "flow",
 		Short:         "Guide developers through the Gitflow branch lifecycle",
-		Long:          "gh flow guides developers through the Gitflow branch lifecycle and validates the same model in CI.\n\nEvery command except init refuses to run until the clone is registered with gh flow init, and checks on each run that the active gh account is the registered one.",
+		Long:          "gh flow guides developers through the Gitflow branch lifecycle and validates the same model in CI.\n\nEvery command except init refuses to run until the clone is registered with gh flow init, and checks on each run that the active gh account is the registered one. The exception is check inside GitHub Actions, which uses the job's token.",
 		Args:          cobra.NoArgs,
 		RunE:          func(c *cobra.Command, _ []string) error { return c.Help() },
 		SilenceUsage:  true,
@@ -99,14 +119,23 @@ func NewRoot(d Deps) *cobra.Command {
 			if runsWithoutAccount(c) {
 				return nil
 			}
-			b, conn, err := requireAccount(d)
+			ci := inActions(d) && c.Annotations[ciCheck] == "true"
+			connect := requireAccount
+			if ci {
+				connect = connectRunner
+			}
+			b, conn, err := connect(d)
 			if err != nil {
 				return err
 			}
 			ctx := account.WithBinding(c.Context(), b)
 			ctx = context.WithValue(ctx, restKey{}, conn.REST)
 			c.SetContext(context.WithValue(ctx, gqlKey{}, conn.GraphQL))
-			c.PrintErrf("gh flow: %s · %s · as %s\n", b.Host, b.Repo, b.Login)
+			who := "as " + b.Login
+			if ci {
+				who = "with the GitHub Actions token"
+			}
+			c.PrintErrf("gh flow: %s · %s · %s\n", b.Host, b.Repo, who)
 			return nil
 		},
 	}

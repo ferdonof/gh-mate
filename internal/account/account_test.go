@@ -280,3 +280,14 @@ func TestTrustedHostDoesNotTrustGitHubSubdomains(t *testing.T) {
 		t.Error("a bare ghe.com must not be trusted")
 	}
 }
+
+func TestConnectTokenRefusesAnEmptyTokenOrAnOddHost(t *testing.T) {
+	for _, c := range [][2]string{{"github.com", ""}, {"", "t"}, {"-x", "t"}, {"a b", "t"}, {"github.com/x", "t"}} {
+		if _, _, err := ConnectToken(c[0], c[1]); err == nil {
+			t.Errorf("ConnectToken(%q, %q) must fail", c[0], c[1])
+		}
+	}
+	if client, gql, err := ConnectToken("github.com", "t"); err != nil || client == nil || gql == nil {
+		t.Errorf("err = %v", err)
+	}
+}

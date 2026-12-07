@@ -20,8 +20,10 @@ func newCheck(d Deps) *cobra.Command {
 		Long: "Validates a pull request against the fixed Gitflow model: the branch type, the target branch, the release-type label " +
 			"and, on a release/*, that the version in the name is still the next one after the latest tag.\n\n" +
 			"The parameters in .gh-flow are read from the PR's TARGET branch, never from its head, so a PR cannot change the rules it is validated with.\n\n" +
+			"Inside GitHub Actions it needs no registered clone: it takes the repository from the runner, the token from GH_TOKEN or GITHUB_TOKEN, and --pr is required.\n\n" +
 			"Without --pr it validates the open PR of the current branch. It exits with an error and explains every rule that fails.",
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{ciCheck: "true"},
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, ok := account.FromContext(c.Context())
 			rest, okRest := restFrom(c.Context())
@@ -31,6 +33,10 @@ func newCheck(d Deps) *cobra.Command {
 			client, err := ghapi.New(rest, b.Repo)
 			if err != nil {
 				return err
+			}
+
+			if inActions(d) && !c.Flags().Changed("pr") {
+				return errors.New("inside GitHub Actions pass --pr <number>: there is no branch to look it up from")
 			}
 
 			var pr ghapi.PullRequest

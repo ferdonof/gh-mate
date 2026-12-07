@@ -80,6 +80,9 @@ func Origin(dir string) (Remote, error) {
 // Binding is the registration of a clone: which host, account and repository.
 type Binding struct{ Host, Login, Repo string }
 
+// ValidHost reports whether s is a safe host name.
+func ValidHost(s string) bool { return hostPattern.MatchString(s) }
+
 // ValidFullName reports whether s is a safe <owner>/<repo>.
 func ValidFullName(s string) bool {
 	owner, repo, ok := strings.Cut(s, "/")
@@ -218,12 +221,7 @@ func Connect(host string) (string, *api.RESTClient, *api.GraphQLClient, error) {
 	if token == "" {
 		return "", nil, nil, fmt.Errorf("no gh login for %s; run: gh auth login --hostname %s", host, host)
 	}
-	opts := api.ClientOptions{Host: host, AuthToken: token, Timeout: 15 * time.Second}
-	client, err := api.NewRESTClient(opts)
-	if err != nil {
-		return "", nil, nil, err
-	}
-	gql, err := api.NewGraphQLClient(opts)
+	client, gql, err := ConnectToken(host, token)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -232,6 +230,24 @@ func Connect(host string) (string, *api.RESTClient, *api.GraphQLClient, error) {
 		return "", nil, nil, err
 	}
 	return login, client, gql, nil
+}
+
+// ConnectToken returns clients that send token to host. It does not decide
+// whether the host may have that token: the caller must have established that.
+func ConnectToken(host, token string) (*api.RESTClient, *api.GraphQLClient, error) {
+	if !ValidHost(host) || token == "" {
+		return nil, nil, errors.New("a valid host name and a token are needed")
+	}
+	opts := api.ClientOptions{Host: host, AuthToken: token, Timeout: 15 * time.Second}
+	client, err := api.NewRESTClient(opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	gql, err := api.NewGraphQLClient(opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	return client, gql, nil
 }
 
 type ctxKey struct{}
