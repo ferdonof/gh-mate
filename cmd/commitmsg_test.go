@@ -19,6 +19,8 @@ func TestCommitMsg(t *testing.T) {
 		{"direct commit on develop", "", "develop", "feat: x\n", true},
 		{"direct commit on main", convention, "main", "feat: x\n", true},
 		{"a merge is a direct commit too", convention, "develop", "Merge branch 'feature/x'\n", true},
+		// A branch that does not track .gh-flow cannot say that master is the main one.
+		{"direct commit on an undeclared master", "", "master", "feat: x\n", true},
 		{"unreadable configuration", "[commits\n", "feature/x", "feat: x\n", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

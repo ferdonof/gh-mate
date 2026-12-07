@@ -52,7 +52,7 @@ gh flow finish
 | `abort [--yes]` | Closes the PR and deletes the current branch, after asking |
 | `cleanup [--yes]` | Deletes local branches whose PR is merged or closed, after asking |
 | `tag [--pr <n>]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
-| `commit-msg <file>` | For git's `commit-msg` hook: refuses direct commits on main or develop, and applies the commit convention |
+| `commit-msg <file>` | For git's `commit-msg` hook: refuses direct commits on main, master or develop, and applies the commit convention |
 
 Write the name in words: `gh flow start feature/create login system` makes the branch `feature/create-login-system` and a
 draft PR titled "Create login system". Accents are dropped from the branch, and a long branch name is cut at a word.
