@@ -1,34 +1,27 @@
-// Package changelog builds and reads CHANGELOG.md sections. It is pure. PR
-// titles are written by people, so every title is reduced to one clean line
-// before it is written into a file that is committed.
+// Package changelog builds and reads CHANGELOG.md sections. It is pure. Branch
+// names are written by people, so every one is reduced to one clean line before
+// it is written into a file that is committed.
 package changelog
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"gh-flow/internal/model"
 )
 
-// MaxTitle bounds the title of one line.
-const MaxTitle = 150
+// MaxName bounds the branch name of one line.
+const MaxName = 150
 
 // Entry is one merged PR.
 type Entry struct {
 	Number int
-	Title  string
 	Head   string // head branch of the PR, "feature/proj-31-login"
 }
 
-var conventional = regexp.MustCompile(`^[A-Za-z]+(\([^)]*\))?!?:\s*`)
-
-// cleanTitle makes a title a single printable line without its conventional
-// commit prefix, which the group and the Jira key already say.
-func cleanTitle(t string) string {
+// clean makes a name a single printable line.
+func clean(t string) string {
 	var b strings.Builder
 	for _, r := range t {
 		switch {
@@ -40,9 +33,8 @@ func cleanTitle(t string) string {
 		}
 	}
 	s := strings.Join(strings.Fields(b.String()), " ")
-	s = conventional.ReplaceAllString(s, "")
-	if utf8.RuneCountInString(s) > MaxTitle {
-		s = string([]rune(s)[:MaxTitle]) + "..."
+	if utf8.RuneCountInString(s) > MaxName {
+		s = string([]rune(s)[:MaxName]) + "..."
 	}
 	return s
 }
@@ -59,16 +51,11 @@ func group(head string) string {
 }
 
 func line(e Entry) string {
-	title := cleanTitle(e.Title)
-	if title == "" {
-		title = "(no title)"
+	name := clean(e.Head)
+	if name == "" {
+		name = "(unknown branch)"
 	}
-	if _, name, ok := strings.Cut(e.Head, "/"); ok {
-		if key, ok := model.JiraKey(name); ok {
-			return fmt.Sprintf("- %s: %s (#%d)", key, title, e.Number)
-		}
-	}
-	return fmt.Sprintf("- %s (#%d)", title, e.Number)
+	return fmt.Sprintf("- %s (#%d)", name, e.Number)
 }
 
 func heading(service, version string) string {
@@ -84,7 +71,7 @@ func Section(service, version, date, previous string, entries []Entry) string {
 	var b strings.Builder
 	b.WriteString(heading(service, version) + date + "\n")
 	if len(entries) == 0 {
-		fmt.Fprintf(&b, "\n_No pull requests since %s._\n", cleanTitle(previous))
+		fmt.Fprintf(&b, "\n_No pull requests since %s._\n", clean(previous))
 		return b.String()
 	}
 	sorted := append([]Entry(nil), entries...)

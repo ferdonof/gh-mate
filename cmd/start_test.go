@@ -99,7 +99,7 @@ func TestStartFeatureCreatesBranchCommitPushAndDraftPR(t *testing.T) {
 	e.serve("feature/proj-31-login")
 	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(9, "feature/proj-31-login", "develop")
 
-	if err := e.run(false, "", "start", "feature", "login", "--jira", "PROJ-31"); err != nil {
+	if err := e.run(false, "", "start", "feature/proj", "31", "login"); err != nil {
 		t.Fatal(err)
 	}
 	if got := gitIn(t, e.dir, "branch", "--show-current"); got != "feature/proj-31-login" {
@@ -112,7 +112,7 @@ func TestStartFeatureCreatesBranchCommitPushAndDraftPR(t *testing.T) {
 		t.Errorf("commit = %q", msg)
 	}
 	if len(e.posts) != 1 || !strings.Contains(e.posts[0], `"draft":true`) || !strings.Contains(e.posts[0], `"base":"develop"`) ||
-		!strings.Contains(e.posts[0], `"head":"feature/proj-31-login"`) || !strings.Contains(e.posts[0], `"title":"feat(PROJ-31): login"`) {
+		!strings.Contains(e.posts[0], `"head":"feature/proj-31-login"`) || !strings.Contains(e.posts[0], `"title":"Proj 31 login"`) {
 		t.Errorf("posts = %v", e.posts)
 	}
 	out := e.out.String()
@@ -125,7 +125,7 @@ func TestStartIsIdempotent(t *testing.T) {
 	e := newStartEnv(t)
 	e.serve("feature/proj-31-login")
 	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(9, "feature/proj-31-login", "develop")
-	if err := e.run(false, "", "start", "feature", "login", "--jira", "PROJ-31"); err != nil {
+	if err := e.run(false, "", "start", "feature/proj", "31", "login"); err != nil {
 		t.Fatal(err)
 	}
 	tip := gitIn(t, e.dir, "rev-parse", "HEAD")
@@ -133,7 +133,7 @@ func TestStartIsIdempotent(t *testing.T) {
 	e.pages[e.prList("feature/proj-31-login")] = "[" + prJSON(9, "feature/proj-31-login", "develop") + "]"
 	e.posts = nil
 	gitIn(t, e.dir, "switch", "-q", "develop")
-	if err := e.run(false, "", "start", "feature", "login", "--jira", "PROJ-31"); err != nil {
+	if err := e.run(false, "", "start", "feature/proj", "31", "login"); err != nil {
 		t.Fatal(err)
 	}
 	if len(e.posts) != 0 {
@@ -203,12 +203,11 @@ func TestStartRejectsBadInputBeforeTouchingGitOrTheAPI(t *testing.T) {
 	cases := [][]string{
 		{"start"},
 		{"start", "feature"},
-		{"start", "feature", "x"}, // Jira required
-		{"start", "feature", "x;rm", "--jira", "P-1"},
-		{"start", "feature", "--jira=-P-1", "x"},
+		{"start", "feature", "!!!"}, // names nothing
+		{"start", "feature", "x", "--jira", "P-1"}, // the flag is gone
+		{"start", "release", "patch", "--branch-only"},
 		{"start", "automated", "x"},
 		{"start", "nope", "x"},
-		{"start", "chore", "UPPER"},
 		{"start", "chore", "x", "--title", "bad\x1b[2J"},
 	}
 	for _, args := range cases {
@@ -242,7 +241,7 @@ func TestStartHotfixBranchesFromMainAndLabelsThePR(t *testing.T) {
 	e.serve("hotfix/ops-9-crash")
 	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(6, "hotfix/ops-9-crash", "main")
 	e.postPages["repos/acme/gh-flow/issues/6/labels"] = `[]`
-	if err := e.run(false, "", "start", "hotfix", "crash", "--jira", "OPS-9"); err != nil {
+	if err := e.run(false, "", "start", "hotfix", "ops", "9", "crash"); err != nil {
 		t.Fatal(err)
 	}
 	if e.commitsAhead(t, "hotfix/ops-9-crash", "main") != "1" {
@@ -369,7 +368,7 @@ func TestStartReleaseWritesTheChangelogFromThePRsInTheRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := gitIn(t, e.bare, "show", "release/billing-1.1.0:CHANGELOG.md")
-	for _, want := range []string{"# Changelog", "## billing 1.1.0 - 2026-12-06", "### Features", "- PROJ-31: login (#12)", "### Other", "- bump deps (#14)"} {
+	for _, want := range []string{"# Changelog", "## billing 1.1.0 - 2026-12-06", "### Features", "- feature/proj-31-login (#12)", "### Other", "- chore/bump-deps (#14)"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("CHANGELOG.md lacks %q:\n%s", want, doc)
 		}
@@ -441,5 +440,36 @@ func TestStartReleaseRerunCommitsAChangelogLeftBehindByAFailedCommit(t *testing.
 	}
 	if out := gitIn(t, e.dir, "status", "--porcelain"); out != "" {
 		t.Errorf("the worktree must be clean after the rerun: %q", out)
+	}
+}
+
+func TestStartBranchOnlyStaysLocalAndALaterStartOpensThePR(t *testing.T) {
+	e := newStartEnv(t)
+	const branch = "feature/crear-sistema-login"
+	e.serve(branch)
+	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(9, branch, "develop")
+
+	if err := e.run(false, "", "start", "feature/crear", "sistema", "login", "--branch-only"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != branch {
+		t.Fatalf("current branch = %q", got)
+	}
+	if len(e.posts) != 0 || e.remoteHas(t, branch) || e.commitsAhead(t, branch, "develop") != "0" {
+		t.Errorf("nothing may leave the clone or be committed: posts=%v", e.posts)
+	}
+	if !strings.Contains(e.out.String(), "without --branch-only") {
+		t.Errorf("out = %q", e.out)
+	}
+
+	gitIn(t, e.dir, "commit", "-q", "--allow-empty", "-m", "my work")
+	if err := e.run(false, "", "start", "feature/crear sistema login"); err != nil {
+		t.Fatal(err)
+	}
+	if !e.remoteHas(t, branch) || e.commitsAhead(t, branch, "develop") != "1" {
+		t.Error("the user's commit is published, with no empty one added")
+	}
+	if len(e.posts) != 1 || !strings.Contains(e.posts[0], `"title":"Crear sistema login"`) || !strings.Contains(e.posts[0], `"draft":true`) {
+		t.Errorf("posts = %v", e.posts)
 	}
 }

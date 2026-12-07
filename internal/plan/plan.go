@@ -12,17 +12,20 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
 	"gh-flow/internal/config"
 	"gh-flow/internal/model"
 	"gh-flow/internal/version"
 )
 
-// MaxTitleLength bounds a title given with --title.
+// MaxTitleLength bounds a title, typed as the name or given with --title.
 const MaxTitleLength = 200
 
 var (
-	jiraFlag    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*-[0-9]+$`)
-	jiraPrefix  = regexp.MustCompile(`^[a-z][a-z0-9]*-[0-9]+-`)
+	kebabWord   = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)+$`)
+	notInBranch = regexp.MustCompile(`[^a-z0-9.]+`)
+	dots        = regexp.MustCompile(`\.{2,}`)
 	startable   = map[string]bool{"feature": true, "bugfix": true, "chore": true, "release": true, "hotfix": true}
 	increments  = map[string]bool{"major": true, "minor": true, "patch": true}
 	errNoTagYet = "%s has no tag yet, so there is no version to increment; the first version is still an open decision (design §10): create the first tag by hand"
@@ -31,8 +34,7 @@ var (
 // Input is what the user typed plus what the repository says.
 type Input struct {
 	Kind   string
-	Args   []string // <name>, or for a release [<service>] <increment>
-	Jira   string   // --jira
+	Args   []string // the name in words, or for a release [<service>] <increment>
 	Title  string   // --title
 	Config config.Config
 	// Tags returns the names of the tags that start with prefix.
@@ -57,6 +59,10 @@ type Plan struct {
 // Build validates the input and returns the plan, or an error that says what
 // to fix. Nothing is returned for input the model does not accept.
 func Build(in Input) (Plan, error) {
+	// "feature/crear sistema login" names the type and the first words at once.
+	if kind, first, ok := strings.Cut(in.Kind, "/"); ok && kind != "release" {
+		in.Kind, in.Args = kind, append([]string{first}, in.Args...)
+	}
 	if !startable[in.Kind] {
 		return Plan{}, fmt.Errorf("%q cannot be started: use feature, bugfix, chore, release or hotfix", in.Kind)
 	}
@@ -80,44 +86,61 @@ func Build(in Input) (Plan, error) {
 	return p, nil
 }
 
-// work plans feature, bugfix, chore and hotfix.
+// work plans feature, bugfix, chore and hotfix: the words the user typed are the
+// PR title, and their kebab-case form is the branch.
 func (p *Plan) work(in Input) error {
-	if len(in.Args) != 1 {
-		return fmt.Errorf("usage: gh flow start %s <name> [--jira <KEY>]", in.Kind)
+	usage := fmt.Errorf("usage: gh flow start %s <name in words>, such as: gh flow start %s create login", in.Kind, in.Kind)
+	words := strings.Join(strings.Fields(strings.Join(in.Args, " ")), " ")
+	if words == "" {
+		return usage
 	}
-	name := in.Args[0]
-	if !model.ValidName(name) { // before the Jira prefix can hide a leading "-"
-		return fmt.Errorf("invalid name %q: lowercase letters, digits, dots and dashes, starting with a letter or digit", name)
+	title, err := cleanTitle(words)
+	if err != nil {
+		return fmt.Errorf("the name: %w", err)
 	}
-	if in.Jira != "" {
-		if !jiraFlag.MatchString(in.Jira) {
-			return fmt.Errorf("--jira %q is not a Jira key such as PROJ-31", in.Jira)
-		}
-		name = strings.ToLower(in.Jira) + "-" + name
+	name := slug(title, model.MaxBranchLength-len(in.Kind)-1)
+	if name == "" {
+		return fmt.Errorf("%q has no letter or digit to name a branch with; %w", words, usage)
 	}
 	branch := in.Kind + "/" + name
-	parsed, err := model.Parse(branch)
-	if err != nil {
+	if _, err := model.Parse(branch); err != nil {
 		return err
 	}
-	p.Branch = branch
+	if kebabWord.MatchString(title) {
+		title = strings.ReplaceAll(title, "-", " ")
+	}
+	first, size := utf8.DecodeRuneInString(title)
+	p.Branch, p.Title = branch, string(unicode.ToUpper(first))+title[size:]
+	p.Body = "Created with gh flow start."
 	if in.Kind == "hotfix" {
 		p.Label = "release-type/patch"
 	}
-
-	words := strings.ReplaceAll(jiraPrefix.ReplaceAllString(parsed.Name, ""), "-", " ")
-	if strings.TrimSpace(words) == "" {
-		return fmt.Errorf("branch %q: after the Jira key there must be a short description", branch)
-	}
-	body := "Created with gh flow start."
-	if key, ok := model.JiraKey(parsed.Name); ok {
-		p.Title = fmt.Sprintf("%s(%s): %s", p.Def.TitlePrefix, key, words)
-		body = "Jira: " + key + "\n\n" + body
-	} else {
-		p.Title = fmt.Sprintf("%s: %s", p.Def.TitlePrefix, words)
-	}
-	p.Body = body
 	return nil
+}
+
+// slug turns words into the name part of a branch: accents are dropped, anything
+// else that is not a letter, a digit or a dot becomes one dash, and a long name
+// is cut at a word. It holds nothing git would read as an option or refuse.
+func slug(words string, max int) string {
+	var plain strings.Builder
+	for _, r := range norm.NFD.String(words) {
+		if !unicode.Is(unicode.Mn, r) {
+			plain.WriteRune(unicode.ToLower(r))
+		}
+	}
+	s := notInBranch.ReplaceAllString(plain.String(), "-")
+	s = strings.Trim(dots.ReplaceAllString(s, "."), "-.")
+	if len(s) > max {
+		cut := s[:max]
+		if i := strings.LastIndex(cut, "-"); i > 0 && s[max] != '-' {
+			cut = cut[:i]
+		}
+		s = strings.Trim(cut, "-.")
+	}
+	if rest, ok := strings.CutSuffix(s, ".lock"); ok {
+		s = rest + "-lock"
+	}
+	return s
 }
 
 // release plans release/<service>-<version> from the latest tag.
@@ -186,14 +209,14 @@ func (p *Plan) release(in Input) error {
 func cleanTitle(t string) (string, error) {
 	t = strings.TrimSpace(t)
 	if t == "" {
-		return "", errors.New("--title is empty")
+		return "", errors.New("the title is empty")
 	}
 	if utf8.RuneCountInString(t) > MaxTitleLength {
-		return "", fmt.Errorf("--title is longer than %d characters", MaxTitleLength)
+		return "", fmt.Errorf("the title is longer than %d characters", MaxTitleLength)
 	}
 	for _, r := range t {
 		if unicode.IsControl(r) || r == utf8.RuneError {
-			return "", errors.New("--title has control characters")
+			return "", errors.New("the title has control characters")
 		}
 	}
 	return t, nil

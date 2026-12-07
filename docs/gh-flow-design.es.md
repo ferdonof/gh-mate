@@ -31,7 +31,7 @@ tipo y un nombre.
 | R7 | Aplicar un único modelo Gitflow, fijo en el código; cada repositorio solo ajusta parámetros (§4) |
 | R8 | Validar las PRs en CI con el mismo binario (`gh flow check`), para que el cliente y el servidor nunca se contradigan |
 | R9 | Al terminar una `release/*` o `hotfix/*`, crear el tag semver `<servicio>/<versión>` sobre el commit mergeado en la rama principal, y la GitHub Release, dejando todo listo para el deploy |
-| R10 | Llevar un `CHANGELOG.md` con las tarjetas de Jira que llegan a producción en cada versión |
+| R10 | Llevar un `CHANGELOG.md` con las ramas que llegan a producción en cada versión |
 | R11 | Registrar cada clon con la cuenta de GitHub que debe usar, y negarse a correr si la cuenta activa de `gh` no es esa, para que un usuario con varias cuentas no se confunda |
 
 ## 3. Arquitectura
@@ -84,7 +84,7 @@ Los nombres cumplen `^[a-z0-9][a-z0-9.-]*$` y la rama completa (`<tipo>/<nombre>
 caracteres. Ambos son **constantes del modelo, escritas en el código**: no se configuran ni en `.gh-flow` ni en
 ningún otro lado.
 
-**Clave de Jira (propuesta, ver §10):** en `feature/*`, `bugfix/*` y `hotfix/*` el nombre empieza con la clave en minúsculas seguida de `-` (`feature/proj-31-login`), con el patrón `^[a-z][a-z0-9]*-[0-9]+-`. `check` lo valida. `chore/*` no la exige. El `CHANGELOG.md` (§5) depende de esta clave.
+**Nombres libres:** no se exige ninguna clave de tarea; vale cualquier nombre que cumpla el patrón.
 
 ### Parámetros por repositorio
 
@@ -129,14 +129,13 @@ cuentas con sesión en `gh`, y la cuenta activa puede no ser la que corresponde 
 - **Volver a registrar:** correr `init` de nuevo reemplaza el registro.
 - **CI:** `gh flow check` en GitHub Actions no usa el registro, porque ahí no hay una cuenta de usuario sino el token del job (§5, `check`). Es el único comando exento.
 
-### `gh flow start <tipo> <nombre> [--title <t>] [--jira <CLAVE>]`
+### `gh flow start <tipo> <nombre en palabras> [--title <t>] [--branch-only]`
 
 Para iniciar una release: `gh flow start release <servicio> <major|minor|patch>`.
 
 1. **Valida la entrada:**
     - que el tipo sea uno de los de la tabla del §4;
-    - que `<nombre>` cumpla el patrón del §4;
-    - que `<tipo>/<nombre>` tenga como máximo 63 caracteres;
+    - que de las palabras salga un nombre que cumpla el patrón del §4 (ver abajo);
     - que el árbol de trabajo esté limpio.
 2. Ejecuta `git fetch origin <base>`.
 3. **Si la rama ya existe** en local o en el remoto, la retoma: hace checkout, configura el tracking y salta al paso 6. El push es idempotente: si la rama ya estaba en el remoto, no hace nada, y si solo estaba en local, la sube.
@@ -144,12 +143,14 @@ Para iniciar una release: `gh flow start release <servicio> <major|minor|patch>`
 5. Crea un commit vacío, `git commit --allow-empty -m "chore: start <tipo>/<nombre>"`, que respeta la configuración de firma del usuario. GitHub rechaza una PR sin commits entre head y base. Con merge squash (`feature`, `bugfix`, `chore`, `hotfix`), este commit desaparece. Con merge `--no-ff` (`release`, `automated`), **queda en el historial** de la rama destino. Es un costo aceptado: es un commit vacío y solo aparece en esos tipos.
 6. Pushea con `git push -u origin <tipo>/<nombre>`.
 7. **Si la rama no tiene PR**, crea la PR por la API (`POST /repos/{owner}/{repo}/pulls` con `draft: true`, base `<destino>` y head `<rama>`). Define:
-    - el título `<titlePrefix>: <nombre en palabras>`, o el valor de `--title`;
+    - el título, que es el nombre tal como se escribió, o el valor de `--title`;
     - el cuerpo a partir de la plantilla de PR;
     - la `label` del tipo, si tiene.
 8. Muestra la rama, la URL de la PR y el siguiente comando sugerido.
 
-**Con `--jira <CLAVE>` (obligatorio en `feature`, `bugfix` y `hotfix`; propuesta, ver §10):** la clave va en minúsculas en el nombre de la rama (`feature/proj-31-login`), porque el patrón del §4 solo admite minúsculas, y se conserva tal cual (`PROJ-31`) en el título y el cuerpo de la PR.
+**Del texto a la rama:** `gh flow start feature/crear sistema login` (o `start feature crear sistema login`) crea `feature/crear-sistema-login` y una PR en draft titulada `Crear sistema login`. La rama va en kebab-case y sin acentos; si pasa de 63 caracteres se corta en una palabra, y el título queda completo.
+
+**`--branch-only`:** crea solo la rama local, sin commit, push ni PR. Repetir el comando sin el flag abre la PR. No aplica a releases.
 
 **Para `release`:**
 - La herramienta lee el último tag `<servicio>/*` y calcula la siguiente versión según el incremento. La primera versión de un servicio sin tags es una pregunta abierta (§10).
@@ -159,7 +160,7 @@ Para iniciar una release: `gh flow start release <servicio> <major|minor|patch>`
 - Actualiza el `CHANGELOG.md` en la rama con un commit (ver *Registro de cambios* más abajo).
 
 **Estado de la implementación de `start` (2026-12-06, verificado en `github.com`):**
-- **Hecho:** los pasos 1 a 8 para `feature`, `bugfix`, `chore`, `hotfix` y `release`, idempotentes (retoma una rama local, una rama solo remota, un push que falló, una PR que falló y una rama sin el commit vacío). El título es `feat(PROJ-31): login` (la clave como *scope*, para que la lea el CHANGELOG sin ambigüedad) y `release: <servicio> <versión>`. La PR siempre se crea en draft, con la label del tipo.
+- **Hecho:** los pasos 1 a 8 para `feature`, `bugfix`, `chore`, `hotfix` y `release`, idempotentes (retoma una rama local, una rama solo remota, un push que falló, una PR que falló y una rama sin el commit vacío). El título es el nombre que escribe el usuario (`Crear sistema login`) y `release: <servicio> <versión>`. La PR siempre se crea en draft, con la label del tipo.
 - **Dónde lee `.gh-flow`:** de la rama `develop`, porque hace falta antes de saber cuál es la rama principal. `check` lo lee de la rama **destino** de la PR; las dos copias convergen con las PRs `automated/sync-*`.
 - **Árbol limpio:** solo cuentan los cambios en archivos **versionados**; los archivos sin seguimiento no impiden cambiar de rama.
 - **Release sin tag previo:** falla y no crea nada, porque la primera versión es una decisión abierta (§10). Hay que crear el primer tag a mano.
@@ -267,15 +268,15 @@ cero y explica qué regla falla.
 
 ### Registro de cambios (`CHANGELOG.md`)
 
-Registra qué tarjetas de Jira llegan a producción en cada versión.
+Registra qué ramas llegan a producción en cada versión.
 
 - **Quién lo escribe:** `gh flow start release` lo actualiza en la rama `release/*` con un commit, así pasa por la revisión de la PR como cualquier otro cambio.
-- **De dónde sale:** de las PRs mergeadas a `develop` desde el último tag del servicio, consultadas por la API. La clave de Jira sale del nombre de la rama de cada PR (`head.ref`; por ejemplo `feature/proj-31-login` → `PROJ-31`).
-- **Formato:** una sección por versión (`## billing 1.5.0 - 2026-12-06`), con una línea por PR agrupada por tipo: `PROJ-31: <título> (#123)`. Una PR sin clave (`chore/*`) va sin clave.
+- **De dónde sale:** de las PRs mergeadas a `develop` desde el último tag del servicio, consultadas por la API. De cada PR solo se usa el nombre de su rama (`head.ref`).
+- **Formato:** una sección por versión (`## billing 1.5.0 - 2026-12-06`), con una línea por PR agrupada por tipo: `feature/crear-sistema-login (#123)`.
 - **Release notes:** `gh flow tag` usa la sección de esa versión como notas de la GitHub Release.
 - **Implementado (2026-12-06, verificado en `github.com`):** el contenido de una release es lo que está en la rama de release y **no** en el último tag (`git rev-list <tag>..<rama>`, sin el commit `chore: start` de la propia herramienta). Cada commit se resuelve a su PR por la API (`commits/{sha}/pulls`); se descartan las PRs `automated/*` y las que no se mergearon a `develop`. No se usan fechas, que dejarían fuera las PRs mergeadas mientras la release se estabilizaba. Si un commit no tiene PR (un push directo), se avisa por stderr con el número, no se oculta. Más de 500 commits es un error, nunca una lista parcial.
-- **Formato real:** `## <servicio> <versión> - <fecha UTC>`, y debajo `### Features`, `### Fixes` y `### Other` según el tipo de la rama; una línea por PR, `PROJ-5: alpha (#13)`, con el título sin su prefijo *conventional commit* y reducido a una sola línea de hasta 150 caracteres.
-- **Seguridad:** si `CHANGELOG.md` es un enlace simbólico, `start` se niega a escribir (un clon hostil podría apuntarlo a otro archivo). El título de una PR no puede inyectar encabezados ni secuencias de escape.
+- **Formato real:** `## <servicio> <versión> - <fecha UTC>`, y debajo `### Features`, `### Fixes` y `### Other` según el tipo de la rama; una línea por PR, `feature/alpha (#13)`, reducida a una sola línea de hasta 150 caracteres.
+- **Seguridad:** si `CHANGELOG.md` es un enlace simbólico, `start` se niega a escribir (un clon hostil podría apuntarlo a otro archivo). El nombre de una rama no puede inyectar encabezados ni secuencias de escape.
 - **Idempotente:** si la sección de esa versión ya existe, no se reescribe. Un tag local con el mismo nombre que apunte a otro commit que el de `origin` hace fallar el comando con una explicación; `gh flow` nunca mueve un tag.
 - **Release notes:** `gh flow tag` usa el cuerpo de esa sección. Si falta el archivo o la sección, usa `Release <tag>` y avisa; si el archivo no se puede leer, falla y no publica.
 - **Pendiente:** el monorepo (§10): la sección lista todas las PRs de la release, de cualquier servicio. Un hotfix no genera `CHANGELOG`.
@@ -337,7 +338,7 @@ comando corre sin preguntar nada, así se puede usar en scripts.
     - `tag` después de un merge con squash y de uno con merge: el tag apunta a `merge_commit_sha`;
     - `tag` repetido (mismo commit) y con un tag existente sobre otro commit;
     - `tag` con una versión que ya no es la siguiente;
-    - generación del `CHANGELOG.md` con PRs con y sin clave de Jira;
+    - generación del `CHANGELOG.md` con las ramas de cada PR;
     - árbol de trabajo con cambios;
     - `update` con conflicto;
     - `finish` con checks fallidos;
@@ -363,7 +364,7 @@ de esta lista entra solo si sirve a ese objetivo.
 | Comportamiento ante una rama existente | Hacer explícito y opcional el comportamiento de `start` que la retoma |
 | Saltar el fetch | Trabajar sin red o con un fetch reciente |
 | Worktrees | Abrir un hotfix sin salir de la feature actual (mejora futura) |
-| Clave de issue o de Jira | Clave opcional y configurable en el nombre de la rama y en la PR |
+| Referencia a una tarea | Gestor opcional (Jira, Asana, Trello o ClickUp), uno por repositorio, para elegir la tarea y usar su título (pendiente) |
 
 **Descartado:**
 - **El modelo atado a issues.** `gh flow` trabaja a partir del tipo de rama.
@@ -377,8 +378,8 @@ de esta lista entra solo si sirve a ese objetivo.
 - [ ] **Bloqueante:** ¿el plan de GHE de la organización tiene PRs en draft? Sin esto R1 no se cumple. Confirmarlo antes de implementar.
 - [ ] **Bloqueante:** ¿la versión de GHE soporta workflows obligatorios a nivel de organización (§4, Seguridad)? Si no, el check depende de `CODEOWNERS` sobre `.github/workflows/`.
 - [x] ~~¿El nombre de la rama de release lleva la versión y CI la toma de ahí?~~ Resuelto como propuesta: el nombre lleva la versión, CI la calcula de la label y del último tag, y `check` falla si no coinciden (§5, `start`).
-- [ ] ¿El título de la PR sigue Conventional Commits (`feat: …`) y se valida en CI?
-- [ ] **Propuesta pendiente de confirmar:** la clave de Jira es obligatoria en `feature`, `bugfix` y `hotfix` (§4), porque el `CHANGELOG.md` depende de ella. Si no, el registro queda incompleto.
+- [x] ~~¿El título de la PR sigue Conventional Commits?~~ Resuelto: no; es el nombre que escribe el usuario.
+- [x] ~~¿La clave de Jira es obligatoria?~~ Resuelto: no. El nombre es libre.
 - [ ] ¿Qué matices del modelo hay que soportar, y cuáles se resuelven como parámetros de `.gh-flow`?
 - [ ] ¿`chore/` es el único tipo adicional necesario, o hace falta también `docs/`? Hoy `docs/` no está en la tabla del §4.
 - [x] ~~¿Las operaciones sobre la PR van por la API o por el ejecutable `gh`?~~ Resuelto: por la API con `go-gh` (§3).

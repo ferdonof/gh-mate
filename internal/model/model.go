@@ -18,28 +18,24 @@ const (
 // MaxBranchLength is the longest allowed full branch name (<type>/<name>).
 const MaxBranchLength = 63
 
-var (
-	namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
-	jiraPattern = regexp.MustCompile(`^([a-z][a-z0-9]*)-([0-9]+)-`)
-)
+var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
 
 // Def describes one branch type.
 type Def struct {
-	Kind         string
-	Base         string // branch it is created from; "" when CI creates it
-	Target       string // branch its PR goes into
-	Merge        string // "squash" or "merge" (the API merge_method)
-	TitlePrefix  string
-	Label        string
-	JiraRequired bool
+	Kind        string
+	Base        string // branch it is created from; "" when CI creates it
+	Target      string // branch its PR goes into
+	Merge       string // "squash" or "merge" (the API merge_method)
+	TitlePrefix string
+	Label       string
 }
 
 var table = []Def{
-	{Kind: "feature", Base: Develop, Target: Develop, Merge: "squash", TitlePrefix: "feat", JiraRequired: true},
-	{Kind: "bugfix", Base: Develop, Target: Develop, Merge: "squash", TitlePrefix: "fix", JiraRequired: true},
+	{Kind: "feature", Base: Develop, Target: Develop, Merge: "squash", TitlePrefix: "feat"},
+	{Kind: "bugfix", Base: Develop, Target: Develop, Merge: "squash", TitlePrefix: "fix"},
 	{Kind: "chore", Base: Develop, Target: Develop, Merge: "squash", TitlePrefix: "chore"},
 	{Kind: "release", Base: Develop, Target: Main, Merge: "merge", TitlePrefix: "release", Label: "release-type/<bump>"},
-	{Kind: "hotfix", Base: Main, Target: Main, Merge: "squash", TitlePrefix: "fix", Label: "release-type/patch", JiraRequired: true},
+	{Kind: "hotfix", Base: Main, Target: Main, Merge: "squash", TitlePrefix: "fix", Label: "release-type/patch"},
 	{Kind: "automated", Target: Develop, Merge: "merge"},
 	{Kind: "develop", Target: Main, Merge: "merge", Label: "release-type/*"},
 }
@@ -90,25 +86,11 @@ func Parse(branch string) (Parsed, error) {
 	if len(branch) > MaxBranchLength {
 		return Parsed{}, fmt.Errorf("branch %q: at most %d characters, got %d", branch, MaxBranchLength, len(branch))
 	}
-	if d.JiraRequired {
-		if _, ok := JiraKey(name); !ok {
-			return Parsed{}, fmt.Errorf("branch %q: a %s name must start with a Jira key such as proj-31-", branch, kind)
-		}
-	}
 	return Parsed{Kind: kind, Name: name, Def: d}, nil
 }
 
 // ValidName reports whether name is a valid branch name part on its own.
 func ValidName(name string) bool { return namePattern.MatchString(name) }
-
-// JiraKey extracts the Jira key a branch name starts with, in uppercase.
-func JiraKey(name string) (string, bool) {
-	m := jiraPattern.FindStringSubmatch(name)
-	if m == nil {
-		return "", false
-	}
-	return upper(m[1]) + "-" + m[2], true
-}
 
 func indexByte(s string, b byte) int {
 	for i := 0; i < len(s); i++ {
@@ -117,14 +99,4 @@ func indexByte(s string, b byte) int {
 		}
 	}
 	return -1
-}
-
-func upper(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'a' && c <= 'z' {
-			b[i] = c - 32
-		}
-	}
-	return string(b)
 }

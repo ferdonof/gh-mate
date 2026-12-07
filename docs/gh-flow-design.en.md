@@ -30,7 +30,7 @@ labels from the **branch type**. The user only provides the type and a name.
 | R7 | Apply a single Gitflow model, fixed in the code; each repository only sets parameters (§4) |
 | R8 | Validate PRs in CI with the same binary (`gh flow check`), so the client and the server never disagree |
 | R9 | When a `release/*` or `hotfix/*` finishes, create the semver tag `<service>/<version>` on the commit merged into the main branch, and the GitHub Release, leaving everything ready for the deploy |
-| R10 | Keep a `CHANGELOG.md` with the Jira cards that reach production in each version |
+| R10 | Keep a `CHANGELOG.md` with the branches that reach production in each version |
 | R11 | Register each clone with the GitHub account it must use, and refuse to run if the active `gh` account is not that one, so a user with several accounts is not confused |
 
 ## 3. Architecture
@@ -83,7 +83,7 @@ Names match `^[a-z0-9][a-z0-9.-]*$`, and the full branch name (`<type>/<name>`) 
 long. Both are **model constants written in the code**: they are not configurable, neither in `.gh-flow` nor
 anywhere else.
 
-**Jira key (proposal, see §10):** in `feature/*`, `bugfix/*` and `hotfix/*` the name starts with the lowercase key followed by `-` (`feature/proj-31-login`), with the pattern `^[a-z][a-z0-9]*-[0-9]+-`. `check` validates it. `chore/*` does not require it. The `CHANGELOG.md` (§5) depends on this key.
+**Free names:** no task key is required; any name that matches the pattern is valid.
 
 ### Per-repository parameters
 
@@ -128,14 +128,13 @@ to several accounts in `gh`, and the active account may not be the one that belo
 - **Registering again:** running `init` again replaces the registration.
 - **CI:** `gh flow check` in GitHub Actions does not use the registration, because there is no user account there, only the job's token (§5, `check`). It is the only exempt command.
 
-### `gh flow start <type> <name> [--title <t>] [--jira <KEY>]`
+### `gh flow start <type> <name in words> [--title <t>] [--branch-only]`
 
 To start a release: `gh flow start release <service> <major|minor|patch>`.
 
 1. **Validate the input:**
     - the type is one of the types in the §4 table;
-    - `<name>` matches the §4 pattern;
-    - `<type>/<name>` is at most 63 characters;
+    - the words yield a name that matches the §4 pattern (see below);
     - the working tree is clean.
 2. Run `git fetch origin <base>`.
 3. **If the branch already exists** locally or remotely, resume it: check it out, set up tracking, and jump to step 6. The push is idempotent: if the branch was already on the remote it does nothing, and if it was only local it uploads it.
@@ -143,12 +142,14 @@ To start a release: `gh flow start release <service> <major|minor|patch>`.
 5. Create an empty commit, `git commit --allow-empty -m "chore: start <type>/<name>"`, which respects the user's signing configuration. GitHub refuses a PR with no commits between head and base. With a squash merge (`feature`, `bugfix`, `chore`, `hotfix`) this commit disappears. With a `--no-ff` merge (`release`, `automated`) it **stays in the history** of the target branch. This is an accepted cost: it is an empty commit and appears only for those types.
 6. Push with `git push -u origin <type>/<name>`.
 7. **If no PR exists for the branch**, create it through the API (`POST /repos/{owner}/{repo}/pulls` with `draft: true`, base `<target>` and head `<branch>`). It sets:
-    - the title `<titlePrefix>: <name in words>`, or the value of `--title`;
+    - the title, which is the name as it was typed, or the value of `--title`;
     - the body from the PR template;
     - the type's `label`, if there is one.
 8. Print the branch, the PR URL and the next suggested command.
 
-**With `--jira <KEY>` (required for `feature`, `bugfix` and `hotfix`; proposal, see §10):** the key goes in lowercase in the branch name (`feature/proj-31-login`), because the §4 pattern accepts only lowercase, and it is kept as is (`PROJ-31`) in the PR title and body.
+**From text to branch:** `gh flow start feature/create login system` (or `start feature create login system`) creates `feature/create-login-system` and a draft PR titled `Create login system`. The branch is kebab-case with accents dropped; past 63 characters it is cut at a word, and the title stays whole.
+
+**`--branch-only`:** creates only the local branch, with no commit, push or PR. Running the command again without the flag opens the PR. It is not for releases.
 
 **For `release`:**
 - The tool reads the latest `<service>/*` tag and computes the next version from the bump. The first version of a service with no tag is an open question (§10).
@@ -158,7 +159,7 @@ To start a release: `gh flow start release <service> <major|minor|patch>`.
 - Updates `CHANGELOG.md` on the branch with a commit (see *Changelog* below).
 
 **Implementation status of `start` (2026-12-06, verified on `github.com`):**
-- **Done:** steps 1 to 8 for `feature`, `bugfix`, `chore`, `hotfix` and `release`, idempotent (it resumes a local branch, a remote-only branch, a failed push, a failed PR and a branch without the empty commit). The title is `feat(PROJ-31): login` (the key as the *scope*, so the CHANGELOG reads it unambiguously) and `release: <service> <version>`. The PR is always created as a draft, with the type's label.
+- **Done:** steps 1 to 8 for `feature`, `bugfix`, `chore`, `hotfix` and `release`, idempotent (it resumes a local branch, a remote-only branch, a failed push, a failed PR and a branch without the empty commit). The title is the name the user types (`Create login system`) and `release: <service> <version>`. The PR is always created as a draft, with the type's label.
 - **Where it reads `.gh-flow`:** from the `develop` branch, because it is needed before the main branch is known. `check` reads it from the PR's **target** branch; the two copies converge through the `automated/sync-*` PRs.
 - **Clean tree:** only changes to **tracked** files count; untracked files do not prevent a branch switch.
 - **Release with no previous tag:** it fails and creates nothing, because the first version is an open decision (§10). Create the first tag by hand.
@@ -267,15 +268,15 @@ explains which rule fails.
 
 ### Changelog (`CHANGELOG.md`)
 
-Records which Jira cards reach production in each version.
+Records which branches reach production in each version.
 
 - **Who writes it:** `gh flow start release` updates it on the `release/*` branch with a commit, so it goes through PR review like any other change.
-- **Where it comes from:** the PRs merged into `develop` since the service's latest tag, queried through the API. The Jira key comes from each PR's branch name (`head.ref`; for example `feature/proj-31-login` → `PROJ-31`).
-- **Format:** one section per version (`## billing 1.5.0 - 2026-12-06`), with one line per PR grouped by type: `PROJ-31: <title> (#123)`. A PR without a key (`chore/*`) appears without one.
+- **Where it comes from:** the PRs merged into `develop` since the service's latest tag, queried through the API. Only the name of each PR's branch is used (`head.ref`).
+- **Format:** one section per version (`## billing 1.5.0 - 2026-12-06`), with one line per PR grouped by type: `feature/create-login-system (#123)`.
 - **Release notes:** `gh flow tag` uses that version's section as the GitHub Release notes.
 - **Implemented (2026-12-06, verified on `github.com`):** a release's content is what is in the release branch and **not** in the latest tag (`git rev-list <tag>..<branch>`, without the tool's own `chore: start` commit). Each commit is resolved to its PR through the API (`commits/{sha}/pulls`); `automated/*` PRs and PRs not merged into `develop` are dropped. Dates are not used, because they would leave out PRs merged while the release was stabilizing. A commit with no PR (a direct push) is reported on stderr with its count, not hidden. More than 500 commits is an error, never a partial list.
-- **Actual format:** `## <service> <version> - <UTC date>`, and below it `### Features`, `### Fixes` and `### Other` by branch type; one line per PR, `PROJ-5: alpha (#13)`, with the title stripped of its *conventional commit* prefix and reduced to one line of at most 150 characters.
-- **Security:** if `CHANGELOG.md` is a symlink, `start` refuses to write (a hostile clone could point it at another file). A PR title cannot inject headings or escape sequences.
+- **Actual format:** `## <service> <version> - <UTC date>`, and below it `### Features`, `### Fixes` and `### Other` by branch type; one line per PR, `feature/alpha (#13)`, reduced to a single line of at most 150 characters.
+- **Security:** if `CHANGELOG.md` is a symlink, `start` refuses to write (a hostile clone could point it at another file). A branch name cannot inject headings or escape sequences.
 - **Idempotent:** if the section for that version already exists, it is not rewritten. A local tag with the same name pointing at another commit than `origin`'s makes the command fail with an explanation; `gh flow` never moves a tag.
 - **Release notes:** `gh flow tag` uses the body of that section. If the file or the section is missing, it uses `Release <tag>` and warns; if the file cannot be read, it fails and publishes nothing.
 - **Pending:** monorepo (§10): the section lists every PR of the release, for any service. A hotfix does not generate a `CHANGELOG`.
@@ -337,7 +338,7 @@ prompts, so it can be scripted.
     - `tag` after a squash merge and after a merge commit: the tag points to `merge_commit_sha`;
     - `tag` re-run (same commit) and with an existing tag on another commit;
     - `tag` with a version that is no longer the next one;
-    - `CHANGELOG.md` generation with PRs with and without a Jira key;
+    - `CHANGELOG.md` generation with the branch of each PR;
     - a dirty working tree;
     - `update` with a conflict;
     - `finish` with failing checks;
@@ -363,7 +364,7 @@ below gets in only if it serves that goal.
 | Behavior on an existing branch | Make the `start` resume behavior explicit and optional |
 | Skip the fetch | Work offline or with a recent fetch |
 | Worktrees | Open a hotfix without leaving the current feature (future improvement) |
-| Issue or Jira key | Optional, configurable key in the branch name and the PR |
+| Task reference | Optional manager (Jira, Asana, Trello or ClickUp), one per repository, to pick the task and use its title (pending) |
 
 **Discarded:**
 - **The issue-driven model.** `gh flow` works from the branch type.
@@ -377,8 +378,8 @@ below gets in only if it serves that goal.
 - [ ] **Blocking:** are draft PRs available on the organization's GHE plan? Without them R1 cannot be met. Confirm before implementing.
 - [ ] **Blocking:** does the GHE version support organization-level required workflows (§4, Security)? If not, the check depends on `CODEOWNERS` over `.github/workflows/`.
 - [x] ~~Should a release branch name carry the version, with CI taking it from there?~~ Resolved as a proposal: the name carries the version, CI computes it from the label and the latest tag, and `check` fails if they differ (§5, `start`).
-- [ ] Should the PR title follow Conventional Commits (`feat: …`) and be validated in CI?
-- [ ] **Proposal pending confirmation:** the Jira key is mandatory in `feature`, `bugfix` and `hotfix` (§4), because `CHANGELOG.md` depends on it. Otherwise the record is incomplete.
+- [x] ~~Does the PR title follow Conventional Commits?~~ Resolved: no; it is the name the user types.
+- [x] ~~Is the Jira key mandatory?~~ Resolved: no. The name is free.
 - [ ] Which variations of the model must be supported, and which can be handled as `.gh-flow` parameters?
 - [ ] Is `chore/` the only extra type needed, or is `docs/` needed too? Today `docs/` is not in the §4 table.
 - [x] ~~Should PR operations go through the API or through the `gh` executable?~~ Resolved: through the API with `go-gh` (§3).

@@ -33,7 +33,7 @@ host, owner and repository, so an SSH host alias or `ssh.github.com` as push URL
 
 ```sh
 gh flow init --login <account>
-gh flow start feature login --jira PROJ-31
+gh flow start feature/create login system
 gh flow status
 gh flow ready
 gh flow finish
@@ -42,7 +42,7 @@ gh flow finish
 | Command | What it does |
 |---|---|
 | `init [--login <account>]` | Registers the clone with its host, repository and account |
-| `start <type> <name> [--jira <key>] [--title <title>]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
+| `start <type> <name in words> [--title <title>] [--branch-only]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
 | `update [--rebase\|--merge]` | Brings the target branch in: rebase while draft, merge once ready |
 | `status` | Shows the branch, its PR, checks, review and position; read only |
@@ -53,7 +53,10 @@ gh flow finish
 | `cleanup [--yes]` | Deletes local branches whose PR is merged or closed, after asking |
 | `tag [--pr <n>]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
 
-`--jira` is required for `feature`, `bugfix` and `hotfix`. Run `gh flow <command> --help` for the details.
+Write the name in words: `gh flow start feature/create login system` makes the branch `feature/create-login-system` and a
+draft PR titled "Create login system". Accents are dropped from the branch, and a long branch name is cut at a word.
+`--branch-only` creates just the local branch; run the same command without it to open the PR. Quote a name that has
+characters your shell reads. Run `gh flow <command> --help` for the details.
 
 `finish` merges nothing, and lists what is missing, when the PR is a draft or breaks the branch model, a check failed
 or is still running, somebody requested changes, or:

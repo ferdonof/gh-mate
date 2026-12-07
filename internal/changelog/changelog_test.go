@@ -5,22 +5,22 @@ import (
 	"testing"
 )
 
-func TestSectionGroupsByTypeAndKeepsTheKeyAndNumber(t *testing.T) {
+func TestSectionListsTheMergedBranchesGroupedByType(t *testing.T) {
 	got := Section("billing", "1.5.0", "2026-12-06", "billing/1.4.0", []Entry{
-		{Number: 14, Title: "chore: bump deps", Head: "chore/bump-deps"},
-		{Number: 12, Title: "feat(PROJ-31): login", Head: "feature/proj-31-login"},
-		{Number: 13, Title: "fix: crash on empty cart", Head: "bugfix/proj-40-crash"},
+		{Number: 14, Head: "chore/bump-deps"},
+		{Number: 12, Head: "feature/proj-31-login"},
+		{Number: 13, Head: "bugfix/proj-40-crash"},
 	})
 	want := `## billing 1.5.0 - 2026-12-06
 
 ### Features
-- PROJ-31: login (#12)
+- feature/proj-31-login (#12)
 
 ### Fixes
-- PROJ-40: crash on empty cart (#13)
+- bugfix/proj-40-crash (#13)
 
 ### Other
-- bump deps (#14)
+- chore/bump-deps (#14)
 `
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
@@ -34,14 +34,15 @@ func TestSectionWithoutServiceAndWithoutEntries(t *testing.T) {
 	}
 }
 
-func TestATitleCannotInjectStructure(t *testing.T) {
+// Branch names of forks are somebody else's text.
+func TestABranchNameCannotInjectStructure(t *testing.T) {
 	got := Section("s", "1.0.0", "2026-01-01", "s/0.9.0", []Entry{
-		{Number: 1, Title: "evil\n## s 9.9.9 - 2099-01-01\n\x1b[2J", Head: "chore/x"},
-		{Number: 2, Title: strings.Repeat("a", 500), Head: "feature/proj-1-x"},
-		{Number: 3, Title: "   ", Head: "chore/y"},
+		{Number: 1, Head: "chore/evil\n## s 9.9.9 - 2099-01-01\n\x1b[2J"},
+		{Number: 2, Head: "feature/" + strings.Repeat("a", 500)},
+		{Number: 3, Head: "   "},
 	})
 	if n := headings(got); n != 1 || strings.ContainsAny(got, "\x1b") {
-		t.Errorf("a title must be one clean line, and the only version heading is ours (%d):\n%q", n, got)
+		t.Errorf("a name must be one clean line, and the only version heading is ours (%d):\n%q", n, got)
 	}
 	for _, line := range strings.Split(got, "\n") {
 		if len(line) > 300 {
@@ -80,13 +81,13 @@ func TestInsertPutsTheNewestSectionFirst(t *testing.T) {
 }
 
 func TestHasAndExtract(t *testing.T) {
-	doc := Insert(Insert("", Section("s", "1.0.0", "2026-01-01", "p", []Entry{{Number: 1, Title: "a", Head: "chore/a"}})),
-		Section("s", "1.1.0", "2026-02-01", "p", []Entry{{Number: 2, Title: "b", Head: "chore/b"}}))
+	doc := Insert(Insert("", Section("s", "1.0.0", "2026-01-01", "p", []Entry{{Number: 1, Head: "chore/a"}})),
+		Section("s", "1.1.0", "2026-02-01", "p", []Entry{{Number: 2, Head: "chore/b"}}))
 	if !Has(doc, "s", "1.0.0") || !Has(doc, "s", "1.1.0") || Has(doc, "s", "1.2.0") || Has(doc, "t", "1.0.0") || Has(doc, "s", "1.1") {
 		t.Error("Has is wrong")
 	}
 	body, ok := Extract(doc, "s", "1.0.0")
-	if !ok || !strings.Contains(body, "- a (#1)") || strings.Contains(body, "- b (#2)") || headings(body) != 0 {
+	if !ok || !strings.Contains(body, "- chore/a (#1)") || strings.Contains(body, "- chore/b (#2)") || headings(body) != 0 {
 		t.Errorf("body = %q", body)
 	}
 	if _, ok := Extract(doc, "s", "9.9.9"); ok {

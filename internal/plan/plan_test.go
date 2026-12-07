@@ -7,6 +7,7 @@ import (
 
 	"gh-flow/internal/check"
 	"gh-flow/internal/config"
+	"gh-flow/internal/model"
 )
 
 func tags(list ...string) func(string) ([]string, error) {
@@ -23,65 +24,58 @@ func tags(list ...string) func(string) ([]string, error) {
 
 var cfg = config.Config{Main: "main", Services: []string{"billing", "mailController"}}
 
-func TestFeatureWithAJiraFlag(t *testing.T) {
-	p, err := Build(Input{Kind: "feature", Args: []string{"login"}, Jira: "PROJ-31", Config: cfg})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Branch != "feature/proj-31-login" || p.Base != "develop" || p.Target != "develop" {
-		t.Errorf("%+v", p)
-	}
-	if p.Title != "feat(PROJ-31): login" || !strings.Contains(p.Body, "PROJ-31") || p.Label != "" {
-		t.Errorf("title=%q body=%q label=%q", p.Title, p.Body, p.Label)
-	}
-}
-
-func TestFeatureWithTheKeyInTheName(t *testing.T) {
-	p, err := Build(Input{Kind: "feature", Args: []string{"proj-31-user-login"}, Config: cfg})
-	if err != nil || p.Branch != "feature/proj-31-user-login" || p.Title != "feat(PROJ-31): user login" {
-		t.Errorf("%+v %v", p, err)
-	}
-}
-
-func TestJiraIsRequiredWhereTheModelSaysSo(t *testing.T) {
-	for _, kind := range []string{"feature", "bugfix", "hotfix"} {
-		if _, err := Build(Input{Kind: kind, Args: []string{"login"}, Config: cfg}); err == nil {
-			t.Errorf("%s without a Jira key must fail", kind)
+func TestTheWordsTheUserTypesBecomeTheBranchAndTheTitle(t *testing.T) {
+	long := "permitir que el usuario recupere su contraseña desde el correo electrónico registrado"
+	for _, c := range []struct {
+		kind          string
+		args          []string
+		branch, title string
+	}{
+		{"feature/crear", []string{"sistema", "login"}, "feature/crear-sistema-login", "Crear sistema login"},
+		{"feature/crear sistema login", nil, "feature/crear-sistema-login", "Crear sistema login"},
+		{"feature", []string{"crear sistema login"}, "feature/crear-sistema-login", "Crear sistema login"},
+		{"feature", []string{"crear-sistema-login"}, "feature/crear-sistema-login", "Crear sistema login"},
+		{"bugfix", []string{"Añadir  sesión: usuario/clave (v2.1)"}, "bugfix/anadir-sesion-usuario-clave-v2.1", "Añadir sesión: usuario/clave (v2.1)"},
+		{"chore", []string{"x..y", "--force", "$(rm)", "z.lock"}, "chore/x.y-force-rm-z-lock", "X..y --force $(rm) z.lock"},
+		{"feature", []string{long}, "feature/permitir-que-el-usuario-recupere-su-contrasena-desde-el", "Permitir que el usuario recupere su contraseña desde el correo electrónico registrado"},
+	} {
+		p, err := Build(Input{Kind: c.kind, Args: c.args, Config: cfg})
+		if err != nil || p.Branch != c.branch || p.Title != c.title {
+			t.Errorf("%q %q: branch=%q title=%q err=%v", c.kind, c.args, p.Branch, p.Title, err)
+			continue
 		}
-	}
-	p, err := Build(Input{Kind: "chore", Args: []string{"bump-deps"}, Config: cfg})
-	if err != nil || p.Title != "chore: bump deps" || p.Branch != "chore/bump-deps" {
-		t.Errorf("%+v %v", p, err)
+		if len(p.Branch) > 63 || p.Label != "" || p.Base != "develop" {
+			t.Errorf("%+v", p)
+		}
+		if _, err := model.Parse(p.Branch); err != nil {
+			t.Errorf("start must create names check accepts: %v", err)
+		}
 	}
 }
 
 func TestHotfixBranchesFromTheConfiguredMainAndCarriesTheLabel(t *testing.T) {
 	c := config.Config{Main: "master"}
-	p, err := Build(Input{Kind: "hotfix", Args: []string{"crash"}, Jira: "OPS-9", Config: c})
+	p, err := Build(Input{Kind: "hotfix", Args: []string{"crash"}, Config: c})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Base != "master" || p.Target != "master" || p.Label != "release-type/patch" {
+	if p.Base != "master" || p.Target != "master" || p.Label != "release-type/patch" || p.Branch != "hotfix/crash" {
 		t.Errorf("%+v", p)
 	}
 }
 
-func TestHostileInputIsRejectedBeforeAnythingElse(t *testing.T) {
+func TestInputThatNamesNothingOrIsHostileIsRejected(t *testing.T) {
 	bad := []Input{
-		{Kind: "feature", Args: []string{"--force"}, Jira: "PROJ-1", Config: cfg},
-		{Kind: "feature", Args: []string{"x;rm"}, Jira: "PROJ-1", Config: cfg},
-		{Kind: "feature", Args: []string{"UPPER"}, Jira: "PROJ-1", Config: cfg},
-		{Kind: "feature", Args: []string{"a/b"}, Jira: "PROJ-1", Config: cfg},
-		{Kind: "feature", Args: []string{"x"}, Jira: "-PROJ-1", Config: cfg},
-		{Kind: "feature", Args: []string{"x"}, Jira: "PROJ-1\nfoo", Config: cfg},
-		{Kind: "feature", Args: []string{"x"}, Jira: "PROJ", Config: cfg},
-		{Kind: "feature", Args: []string{strings.Repeat("a", 60)}, Jira: "PROJ-1", Config: cfg},
-		{Kind: "feature", Args: []string{"proj-1-"}, Config: cfg}, // a key and nothing else
+		{Kind: "feature", Config: cfg},
+		{Kind: "feature/", Config: cfg},
+		{Kind: "feature", Args: []string{"   "}, Config: cfg},
+		{Kind: "feature", Args: []string{"!!!", "..."}, Config: cfg},
+		{Kind: "feature", Args: []string{"bad\x1b[2Jname"}, Config: cfg},
+		{Kind: "feature", Args: []string{strings.Repeat("a ", 150)}, Config: cfg},
 		{Kind: "automated", Args: []string{"x"}, Config: cfg},
-		{Kind: "develop", Args: []string{"x"}, Config: cfg},
+		{Kind: "develop/x", Config: cfg},
 		{Kind: "nope", Args: []string{"x"}, Config: cfg},
-		{Kind: "feature", Args: nil, Jira: "PROJ-1", Config: cfg},
-		{Kind: "feature", Args: []string{"a", "b"}, Jira: "PROJ-1", Config: cfg},
+		{Kind: "release/billing", Args: []string{"minor"}, Config: cfg},
 		{Kind: "chore", Args: []string{"x"}, Title: "bad\x1b[2Jtitle", Config: cfg},
 		{Kind: "chore", Args: []string{"x"}, Title: strings.Repeat("t", 201), Config: cfg},
 		{Kind: "chore", Args: []string{"x"}, Title: "  ", Config: cfg},

@@ -10,14 +10,13 @@ func TestTableMatchesDesign(t *testing.T) {
 		kind                        string
 		base, target, merge, prefix string
 		label                       string
-		jira                        bool
 	}{
-		{"feature", "develop", "develop", "squash", "feat", "", true},
-		{"bugfix", "develop", "develop", "squash", "fix", "", true},
-		{"chore", "develop", "develop", "squash", "chore", "", false},
-		{"release", "develop", "main", "merge", "release", "release-type/<bump>", false},
-		{"hotfix", "main", "main", "squash", "fix", "release-type/patch", true},
-		{"automated", "", "develop", "merge", "", "", false},
+		{"feature", "develop", "develop", "squash", "feat", ""},
+		{"bugfix", "develop", "develop", "squash", "fix", ""},
+		{"chore", "develop", "develop", "squash", "chore", ""},
+		{"release", "develop", "main", "merge", "release", "release-type/<bump>"},
+		{"hotfix", "main", "main", "squash", "fix", "release-type/patch"},
+		{"automated", "", "develop", "merge", "", ""},
 	}
 	for _, c := range cases {
 		d, ok := Lookup(c.kind)
@@ -25,7 +24,7 @@ func TestTableMatchesDesign(t *testing.T) {
 			t.Fatalf("%s: missing from table", c.kind)
 		}
 		if d.Base != c.base || d.Target != c.target || d.Merge != c.merge ||
-			d.TitlePrefix != c.prefix || d.Label != c.label || d.JiraRequired != c.jira {
+			d.TitlePrefix != c.prefix || d.Label != c.label {
 			t.Errorf("%s: got %+v", c.kind, d)
 		}
 	}
@@ -35,6 +34,15 @@ func TestTableMatchesDesign(t *testing.T) {
 	}
 	if _, ok := Lookup("docs"); ok {
 		t.Error("docs must not be in the table")
+	}
+}
+
+// No card or key is needed: any name that follows the convention is valid.
+func TestParseAcceptsAnyKebabName(t *testing.T) {
+	for _, b := range []string{"feature/login", "bugfix/crash", "hotfix/urgent", "feature/proj-31"} {
+		if _, err := Parse(b); err != nil {
+			t.Errorf("%s: %v", b, err)
+		}
 	}
 }
 
@@ -80,9 +88,6 @@ func TestParseInvalid(t *testing.T) {
 		{"chore/a_b", "invalid name"},
 		{"chore/a b", "invalid name"},
 		{long, "at most 63"},
-		{"feature/login", "Jira key"},
-		{"hotfix/crash", "Jira key"},
-		{"feature/proj-31", "Jira key"},
 		{"develop/x", "unknown branch type"},
 	}
 	for _, c := range cases {
@@ -101,24 +106,5 @@ func TestParseLengthBoundary(t *testing.T) {
 	ok63 := "chore/" + strings.Repeat("a", 57)
 	if _, err := Parse(ok63); err != nil {
 		t.Errorf("63 chars must be valid: %v", err)
-	}
-}
-
-func TestJiraKey(t *testing.T) {
-	cases := []struct {
-		name, key string
-		ok        bool
-	}{
-		{"proj-31-login", "PROJ-31", true},
-		{"abc1-7-x", "ABC1-7", true},
-		{"login", "", false},
-		{"proj-31", "", false},
-		{"31-proj-x", "", false},
-	}
-	for _, c := range cases {
-		key, ok := JiraKey(c.name)
-		if key != c.key || ok != c.ok {
-			t.Errorf("%s: got %q,%v", c.name, key, ok)
-		}
 	}
 }

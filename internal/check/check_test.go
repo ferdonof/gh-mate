@@ -91,7 +91,7 @@ func TestMainBranchComesFromConfig(t *testing.T) {
 }
 
 func TestInvalidBranchNames(t *testing.T) {
-	for _, head := range []string{"docs/readme", "readme", "feature/login", "chore/Upper", "feature/proj-1-" + strings.Repeat("a", 60)} {
+	for _, head := range []string{"docs/readme", "readme", "feature/-x", "chore/Upper", "feature/proj-1-" + strings.Repeat("a", 60)} {
 		vs := run(t, Input{Head: head, Base: "develop", Config: monorepo})
 		if rules(vs) != "branch-name" {
 			t.Errorf("%s: got %q", head, rules(vs))

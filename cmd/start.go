@@ -20,13 +20,18 @@ import (
 )
 
 func newStart(d Deps) *cobra.Command {
-	var jira, title string
+	var title string
+	var branchOnly bool
 	c := &cobra.Command{
-		Use:   "start <type> <name> | start release [<service>] <major|minor|patch>",
+		Use:   "start <type> <name in words> | start release [<service>] <major|minor|patch>",
 		Short: "Start a branch of the Gitflow model and open its draft PR",
-		Long: "Starts a feature, bugfix, chore or hotfix branch (gh flow start feature login --jira PROJ-31), or a release " +
+		Long: "Starts a feature, bugfix, chore or hotfix branch, or a release. Write the name in words: " +
+			"gh flow start feature/create login system (or: start feature create login system) makes the branch " +
+			"feature/create-login-system and a PR titled \"Create login system\". Quote the name if it has characters your shell reads. " +
+			"For a release " +
 			"(gh flow start release billing minor, where the argument is the INCREMENT and the version is computed from the latest <service>/X.Y.Z tag).\n\n" +
-			"It creates the branch from its base, adds an empty commit (GitHub rejects a PR with no commits), pushes it and opens a draft PR with the right target and label. " +
+			"With --branch-only it only creates the local branch; run the same command without it to open the PR.\n\n" +
+			"Otherwise it creates the branch from its base, adds an empty commit (GitHub rejects a PR with no commits), pushes it and opens a draft PR with the right target and label. " +
 			"It is safe to repeat: whatever already exists is reused, and only what is missing is created.\n\n" +
 			"The working tree must have no uncommitted changes to tracked files; gh flow never stashes for you. " +
 			"The parameters in .gh-flow are read from the develop branch.",
@@ -52,9 +57,24 @@ func newStart(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, err := plan.Build(plan.Input{Kind: args[0], Args: args[1:], Jira: jira, Title: title, Config: cfg, Tags: client.Tags})
+			p, err := plan.Build(plan.Input{Kind: args[0], Args: args[1:], Title: title, Config: cfg, Tags: client.Tags})
 			if err != nil {
 				return err
+			}
+			if branchOnly {
+				if p.Def.Kind == "release" {
+					return errors.New("a release needs its changelog and its PR; --branch-only is not for releases")
+				}
+				created, err := switchToBranch(gitops.Repo{Dir: d.Dir}, p)
+				if err != nil {
+					return err
+				}
+				how := "already there"
+				if created {
+					how = "created from " + p.Base
+				}
+				fmt.Fprintf(c.OutOrStdout(), "Branch %s (%s), local only\nNext: do your work, then open the PR with the same command without --branch-only\n", p.Branch, how)
+				return nil
 			}
 
 			existing, err := client.PullRequestForBranch(p.Branch)
@@ -109,15 +129,14 @@ func newStart(d Deps) *cobra.Command {
 			return nil
 		},
 	}
-	c.Flags().StringVar(&jira, "jira", "", "Jira key of the card, such as PROJ-31 (required for feature, bugfix and hotfix)")
-	c.Flags().StringVar(&title, "title", "", "PR title (default: derived from the branch name)")
+	c.Flags().StringVar(&title, "title", "", "PR title (default: the name as you typed it)")
+	c.Flags().BoolVar(&branchOnly, "branch-only", false, "only create the local branch: no commit, push or PR")
 	return c
 }
 
-// prepareBranch leaves the clone on the branch of the plan, with at least one
-// commit over its base, pushed. It reports whether the branch was new. Each
-// step is safe to repeat, so a run that died halfway is finished by the next.
-func prepareBranch(r gitops.Repo, p plan.Plan) (created bool, err error) {
+// switchToBranch leaves the clone on the branch of the plan, creating it from
+// its base if neither the clone nor origin has it. It reports whether it did.
+func switchToBranch(r gitops.Repo, p plan.Plan) (created bool, err error) {
 	if err := r.Clean(); err != nil {
 		return false, err
 	}
@@ -144,6 +163,16 @@ func prepareBranch(r gitops.Repo, p plan.Plan) (created bool, err error) {
 		err = r.CreateFrom(p.Branch, p.Base)
 	}
 	if err != nil {
+		return false, err
+	}
+	return created, nil
+}
+
+// prepareBranch leaves the clone on the branch of the plan, with at least one
+// commit over its base, pushed. It reports whether the branch was new. Each
+// step is safe to repeat, so a run that died halfway is finished by the next.
+func prepareBranch(r gitops.Repo, p plan.Plan) (created bool, err error) {
+	if created, err = switchToBranch(r, p); err != nil {
 		return false, err
 	}
 
@@ -224,7 +253,7 @@ func writeChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo
 			found = true
 			if !seen[pr.Number] {
 				seen[pr.Number] = true
-				entries = append(entries, changelog.Entry{Number: pr.Number, Title: pr.Title, Head: pr.Head})
+				entries = append(entries, changelog.Entry{Number: pr.Number, Head: pr.Head})
 			}
 		}
 		if !found && len(prs) == 0 {
