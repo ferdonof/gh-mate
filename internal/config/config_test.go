@@ -127,3 +127,14 @@ func TestParseRejectsHostileServiceNames(t *testing.T) {
 		t.Errorf("valid names: %+v %v", c, err)
 	}
 }
+
+func TestParseCommitConvention(t *testing.T) {
+	c, err := Parse([]byte("[commits]\n    convention = conventional\n"))
+	if err != nil || c.Convention != "conventional" {
+		t.Errorf("got %+v %v", c, err)
+	}
+	// An unknown convention is an error: ignoring it would enforce nothing.
+	if _, err := Parse([]byte("[commits]\n    convention = gitmoji\n")); err == nil {
+		t.Error("expected an error")
+	}
+}

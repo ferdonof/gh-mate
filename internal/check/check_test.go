@@ -242,3 +242,47 @@ func TestDevelopIsNeverTheHeadOfAPR(t *testing.T) {
 		}
 	}
 }
+
+var conventional = config.Config{Main: "main", Convention: "conventional"}
+
+func subjects(s ...string) func() ([]string, error) {
+	return func() ([]string, error) { return s, nil }
+}
+
+func TestConventionAppliesToTheTitleAndCommitsOfSquashedBranches(t *testing.T) {
+	ok := subjects("feat: a", "test: b", "docs: c", "Merge branch 'develop'")
+	for _, c := range []struct {
+		head, title string
+		commits     func() ([]string, error)
+		want        string
+	}{
+		{"feature/x", "feat: add x", ok, ""},
+		{"feature/x", "feat(ui)!: add x", ok, ""},
+		{"bugfix/x", "fix: x", ok, ""},
+		{"chore/x", "chore: x", ok, ""},
+		{"feature/x", "Add x", ok, "title"},
+		{"feature/x", "fix: add x", ok, "title"},
+		{"feature/x", "feat: add x", subjects("feat: a", "oops"), "commits"},
+	} {
+		vs := run(t, Input{Head: c.head, Base: "develop", Config: conventional, Title: c.title, Commits: c.commits})
+		if rules(vs) != c.want {
+			t.Errorf("%s %q: got %v, want %q", c.head, c.title, vs, c.want)
+		}
+	}
+	// Without a declared convention nothing changes.
+	if vs := run(t, Input{Head: "feature/x", Base: "develop", Config: single, Title: "Add x"}); len(vs) != 0 {
+		t.Errorf("got %v", vs)
+	}
+	// A release is merged, not squashed: its title and history stay as they are.
+	if vs := run(t, Input{Head: "release/1.5.0", Base: "main", Config: conventional, Title: "release: 1.5.0", Labels: []string{"release-type/minor"}, Tags: latest("1.4.0")}); len(vs) != 0 {
+		t.Errorf("got %v", vs)
+	}
+}
+
+func TestConventionFailsClosedWhenTheCommitsCannotBeRead(t *testing.T) {
+	for _, commits := range []func() ([]string, error){nil, func() ([]string, error) { return nil, errors.New("boom") }} {
+		if _, err := Validate(Input{Head: "feature/x", Base: "develop", Config: conventional, Title: "feat: x", Commits: commits}); err == nil {
+			t.Error("expected an error")
+		}
+	}
+}

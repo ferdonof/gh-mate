@@ -97,7 +97,16 @@ YAML parser. It is optional: without it, the defaults apply.
 
 [services]                 # monorepos only; without this section, one version for the whole repository
     list = billing mailController reportworker
+
+[commits]                  # optional; without it, commit messages are free
+    convention = conventional
 ```
+
+With `commits.convention`, commits are `type(scope)!: description` with any type, and the title of a squashed PR
+(feature, bugfix, chore, hotfix) starts with the prefix of its type. `start` writes the title, `check` validates title
+and commits (rules `title` and `commits`), `finish` squashes under that title, and `gh flow commit-msg` applies the
+same rule from git's hook, where it also refuses direct commits on the main branch and `develop`. An unknown value is
+an error. Releases and sync PRs are merged and are not checked; a PR with 100 or more commits is an error, not a pass.
 
 The variations that get defined later are added here as parameters, not as new rules.
 
@@ -378,7 +387,7 @@ below gets in only if it serves that goal.
 - [ ] **Blocking:** are draft PRs available on the organization's GHE plan? Without them R1 cannot be met. Confirm before implementing.
 - [ ] **Blocking:** does the GHE version support organization-level required workflows (§4, Security)? If not, the check depends on `CODEOWNERS` over `.github/workflows/`.
 - [x] ~~Should a release branch name carry the version, with CI taking it from there?~~ Resolved as a proposal: the name carries the version, CI computes it from the label and the latest tag, and `check` fails if they differ (§5, `start`).
-- [x] ~~Does the PR title follow Conventional Commits?~~ Resolved: no; it is the name the user types.
+- [x] ~~Does the PR title follow Conventional Commits?~~ Resolved: it is the name the user types; only with `commits.convention` does it get the prefix of the branch type (§4).
 - [x] ~~Is the Jira key mandatory?~~ Resolved: no. The name is free.
 - [ ] Which variations of the model must be supported, and which can be handled as `.gh-flow` parameters?
 - [ ] Is `chore/` the only extra type needed, or is `docs/` needed too? Today `docs/` is not in the §4 table.

@@ -47,6 +47,12 @@ func (r Repo) run(args ...string) (string, error) {
 	return stdout.String(), nil
 }
 
+// Current is the checked-out branch, or "" on a detached HEAD.
+func (r Repo) Current() (string, error) {
+	out, err := r.run("branch", "--show-current")
+	return strings.TrimSpace(out), err
+}
+
 // Clean fails when tracked files have uncommitted changes. Untracked files do
 // not block a branch switch.
 func (r Repo) Clean() error {

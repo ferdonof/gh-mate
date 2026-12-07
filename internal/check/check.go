@@ -4,10 +4,12 @@
 package check
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 
+	"gh-flow/internal/commitmsg"
 	"gh-flow/internal/config"
 	"gh-flow/internal/model"
 	"gh-flow/internal/version"
@@ -18,7 +20,10 @@ type Input struct {
 	Head   string // head branch of the PR
 	Base   string // base (target) branch of the PR
 	Labels []string
-	Config config.Config // read from the PR's TARGET branch, never from its head
+	Title  string
+	// Commits returns the subjects of the PR's commits.
+	Commits func() ([]string, error)
+	Config  config.Config // read from the PR's TARGET branch, never from its head
 	// Tags returns the names of the tags that start with prefix.
 	Tags func(prefix string) ([]string, error)
 }
@@ -53,12 +58,45 @@ func Validate(in Input) ([]Violation, error) {
 	bump, labelOK, lv := checkLabels(p, in.Labels)
 	vs = append(vs, lv...)
 
+	// Only a squashed branch: its title becomes the commit on the target. A
+	// release and a sync are merged and keep their history.
+	if in.Config.Convention != "" && p.Def.Merge == "squash" {
+		cv, err := checkConvention(p, in)
+		if err != nil {
+			return nil, err
+		}
+		vs = append(vs, cv...)
+	}
+
 	if p.Kind == "release" {
 		rv, err := checkRelease(p, in, bump, labelOK)
 		if err != nil {
 			return nil, err
 		}
 		vs = append(vs, rv...)
+	}
+	return vs, nil
+}
+
+// checkConvention holds the title to the prefix of the branch type, and every
+// commit to any Conventional Commits type. Both strings come from the API, so
+// they are only printed quoted.
+func checkConvention(p model.Parsed, in Input) ([]Violation, error) {
+	var vs []Violation
+	if kind, ok := commitmsg.Type(in.Title); !ok || kind != p.Def.TitlePrefix {
+		vs = append(vs, Violation{"title", fmt.Sprintf("the title of a %s PR must start with %q, not %q", describe(p), p.Def.TitlePrefix+": ", in.Title)})
+	}
+	if in.Commits == nil {
+		return nil, errors.New("the commits of the pull request cannot be read")
+	}
+	subjects, err := in.Commits()
+	if err != nil {
+		return nil, fmt.Errorf("reading the commits: %w", err)
+	}
+	for _, s := range subjects {
+		if !commitmsg.Valid(s) {
+			vs = append(vs, Violation{"commits", fmt.Sprintf("commit %q is not type(scope)!: description", s)})
+		}
 	}
 	return vs, nil
 }

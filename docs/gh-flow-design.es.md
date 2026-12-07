@@ -98,7 +98,17 @@ parser de YAML. Es opcional: si no existe, valen los valores por defecto.
 
 [services]                 # solo en monorepos; sin esta sección, una sola versión para todo el repositorio
     list = billing mailController reportworker
+
+[commits]                  # opcional; sin esta sección, los mensajes son libres
+    convention = conventional
 ```
+
+Con `commits.convention`, los commits son `tipo(ámbito)!: descripción` con cualquier tipo, y el título de una PR que se
+mergea con squash (feature, bugfix, chore, hotfix) empieza por el prefijo de su tipo. `start` escribe el título, `check`
+valida título y commits (reglas `title` y `commits`), `finish` hace el squash con ese título, y `gh flow commit-msg`
+aplica la misma regla desde el hook de git, donde además rechaza commits directos en la rama principal y en `develop`.
+Un valor desconocido es un error. Las releases y las PRs de sincronización se mergean y no se validan; una PR con 100
+commits o más es un error, no un pase.
 
 Los matices que se definan más adelante se agregan aquí como parámetros, no como reglas nuevas.
 
@@ -378,7 +388,7 @@ de esta lista entra solo si sirve a ese objetivo.
 - [ ] **Bloqueante:** ¿el plan de GHE de la organización tiene PRs en draft? Sin esto R1 no se cumple. Confirmarlo antes de implementar.
 - [ ] **Bloqueante:** ¿la versión de GHE soporta workflows obligatorios a nivel de organización (§4, Seguridad)? Si no, el check depende de `CODEOWNERS` sobre `.github/workflows/`.
 - [x] ~~¿El nombre de la rama de release lleva la versión y CI la toma de ahí?~~ Resuelto como propuesta: el nombre lleva la versión, CI la calcula de la label y del último tag, y `check` falla si no coinciden (§5, `start`).
-- [x] ~~¿El título de la PR sigue Conventional Commits?~~ Resuelto: no; es el nombre que escribe el usuario.
+- [x] ~~¿El título de la PR sigue Conventional Commits?~~ Resuelto: es el nombre que escribe el usuario; solo con `commits.convention` recibe el prefijo del tipo de rama (§4).
 - [x] ~~¿La clave de Jira es obligatoria?~~ Resuelto: no. El nombre es libre.
 - [ ] ¿Qué matices del modelo hay que soportar, y cuáles se resuelven como parámetros de `.gh-flow`?
 - [ ] ¿`chore/` es el único tipo adicional necesario, o hace falta también `docs/`? Hoy `docs/` no está en la tabla del §4.

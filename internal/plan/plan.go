@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"gh-flow/internal/commitmsg"
 	"gh-flow/internal/config"
 	"gh-flow/internal/model"
 	"gh-flow/internal/version"
@@ -83,7 +84,30 @@ func Build(in Input) (Plan, error) {
 			return Plan{}, err
 		}
 	}
+	if in.Config.Convention != "" && def.Merge == "squash" {
+		if err := p.conventional(in.Title != ""); err != nil {
+			return Plan{}, err
+		}
+	}
 	return p, nil
+}
+
+// conventional puts the prefix of the branch type on the title, which is what
+// the squash leaves on the target. A title the user gave may already have it.
+func (p *Plan) conventional(given bool) error {
+	if kind, ok := commitmsg.Type(p.Title); ok && given {
+		if kind != p.Def.TitlePrefix {
+			return fmt.Errorf("the title of a %s branch starts with %q, not %q", p.Def.Kind, p.Def.TitlePrefix+":", kind+":")
+		}
+		return nil
+	}
+	if !given {
+		// The words as typed, without the capital a plain title gets.
+		first, size := utf8.DecodeRuneInString(p.Title)
+		p.Title = string(unicode.ToLower(first)) + p.Title[size:]
+	}
+	p.Title = p.Def.TitlePrefix + ": " + p.Title
+	return nil
 }
 
 // work plans feature, bugfix, chore and hotfix: the words the user typed are the

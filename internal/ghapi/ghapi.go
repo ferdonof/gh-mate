@@ -455,14 +455,18 @@ func (c *Client) PullsOfCommit(sha string) ([]PullRequest, error) {
 // Merge merges a PR. The merge is pinned to sha, the head that was checked: if
 // the branch moved after the checks, GitHub refuses instead of merging code
 // nobody looked at.
-func (c *Client) Merge(number int, method, sha string) error {
+func (c *Client) Merge(number int, method, sha string, title ...string) error {
 	if number <= 0 || !shaPattern.MatchString(sha) {
 		return fmt.Errorf("cannot merge #%d at %q: not a pull request number and a full hash", number, sha)
 	}
 	if method != "squash" && method != "merge" && method != "rebase" {
 		return fmt.Errorf("%q is not a merge method", method)
 	}
-	body, err := json.Marshal(map[string]string{"merge_method": method, "sha": sha})
+	fields := map[string]string{"merge_method": method, "sha": sha}
+	if len(title) == 1 && title[0] != "" {
+		fields["commit_title"] = title[0]
+	}
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}
@@ -638,4 +642,28 @@ func (c *Client) PullRequestsForBranch(branch string) ([]PullRequest, error) {
 		}
 	}
 	return prs, nil
+}
+
+// PullCommits returns the subjects of the commits of a PR.
+// A full page is an error: a commit that was not read must never count as a pass.
+func (c *Client) PullCommits(number int) ([]string, error) {
+	if number <= 0 {
+		return nil, fmt.Errorf("%d is not a valid pull request number", number)
+	}
+	var list []struct {
+		Commit struct {
+			Message string `json:"message"`
+		} `json:"commit"`
+	}
+	if err := c.rest.Get(fmt.Sprintf("repos/%s/pulls/%d/commits?per_page=%d", c.repo, number, perPage), &list); err != nil {
+		return nil, fmt.Errorf("reading the commits of #%d: %w", number, err)
+	}
+	if len(list) >= perPage {
+		return nil, fmt.Errorf("pull request #%d has %d or more commits; gh flow will not guess about the unread ones", number, perPage)
+	}
+	out := make([]string, len(list))
+	for i, e := range list {
+		out[i], _, _ = strings.Cut(e.Commit.Message, "\n")
+	}
+	return out, nil
 }

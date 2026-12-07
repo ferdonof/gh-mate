@@ -692,3 +692,17 @@ func TestClosePullRequestRequiresTheAPIToConfirm(t *testing.T) {
 		t.Error("0 is not a PR")
 	}
 }
+
+func TestPullCommits(t *testing.T) {
+	const path = "repos/acme/gh-flow/pulls/7/commits?per_page=100"
+	c, _ := newClient(t, map[string]string{path: `[{"commit":{"message":"feat: a\n\nbody"}},{"commit":{"message":"b"}}]`})
+	got, err := c.PullCommits(7)
+	if err != nil || len(got) != 2 || got[0] != "feat: a" || got[1] != "b" {
+		t.Errorf("got %q %v", got, err)
+	}
+	full := "[" + strings.Repeat(`{"commit":{"message":"x"}},`, 99) + `{"commit":{"message":"x"}}]`
+	c, _ = newClient(t, map[string]string{path: full})
+	if _, err := c.PullCommits(7); err == nil {
+		t.Error("a full page must be an error: an unread commit is not a pass")
+	}
+}

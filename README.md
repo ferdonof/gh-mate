@@ -52,11 +52,32 @@ gh flow finish
 | `abort [--yes]` | Closes the PR and deletes the current branch, after asking |
 | `cleanup [--yes]` | Deletes local branches whose PR is merged or closed, after asking |
 | `tag [--pr <n>]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
+| `commit-msg <file>` | For git's `commit-msg` hook: refuses direct commits on main or develop, and applies the commit convention |
 
 Write the name in words: `gh flow start feature/create login system` makes the branch `feature/create-login-system` and a
 draft PR titled "Create login system". Accents are dropped from the branch, and a long branch name is cut at a word.
 `--branch-only` creates just the local branch; run the same command without it to open the PR. Quote a name that has
 characters your shell reads. Run `gh flow <command> --help` for the details.
+
+### Conventional Commits (optional)
+
+Declare it in `.gh-flow`:
+
+```ini
+[commits]
+    convention = conventional
+```
+
+- Commits are `type(scope)!: description`, with any type: a feature branch may hold `test:` and `docs:` commits.
+- The PR title of a feature, bugfix, chore or hotfix starts with the prefix of its type (`feat`, `fix`, `chore`,
+  `fix`). `start` writes it, and `finish` uses the title as the squash message.
+- `check` validates the title and the commits of those PRs. Releases and sync PRs are merged, and are not checked.
+- Locally, put this in `.git/hooks/commit-msg` and make it executable:
+
+  ```sh
+  #!/bin/sh
+  exec gh flow commit-msg "$1"
+  ```
 
 `finish` merges nothing, and lists what is missing, when the PR is a draft or breaks the branch model, a check failed
 or is still running, somebody requested changes, or:

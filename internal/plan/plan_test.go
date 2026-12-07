@@ -160,3 +160,23 @@ func TestAReleaseCreatedByStartPassesCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestWithAConventionTheTitleCarriesThePrefixOfTheBranchType(t *testing.T) {
+	c := config.Config{Main: "main", Convention: "conventional"}
+	for _, tt := range []struct{ kind, name, title, want string }{
+		{"feature", "create login", "", "feat: create login"},
+		{"bugfix", "crash-on-save", "", "fix: crash on save"},
+		{"hotfix", "crash", "", "fix: crash"},
+		{"chore", "update deps", "", "chore: update deps"},
+		{"feature", "login", "Add the login", "feat: Add the login"},
+		{"feature", "login", "feat(ui)!: login", "feat(ui)!: login"},
+	} {
+		p, err := Build(Input{Kind: tt.kind, Args: []string{tt.name}, Title: tt.title, Config: c})
+		if err != nil || p.Title != tt.want {
+			t.Errorf("%s %q %q: title=%q err=%v", tt.kind, tt.name, tt.title, p.Title, err)
+		}
+	}
+	if _, err := Build(Input{Kind: "feature", Args: []string{"x"}, Title: "fix: x", Config: c}); err == nil {
+		t.Error("a title of another type must be refused before anything is created")
+	}
+}

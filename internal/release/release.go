@@ -109,7 +109,9 @@ func violationsError(vs []check.Violation) error {
 }
 
 func (r *Result) validate(in Input, tags []Tag) error {
-	vs, err := check.Validate(check.Input{Head: in.PR.Head, Base: in.PR.Base, Labels: in.PR.Labels, Config: in.Config,
+	cfg := in.Config
+	cfg.Convention = "" // checked before the merge; a merged PR is not held back by it
+	vs, err := check.Validate(check.Input{Head: in.PR.Head, Base: in.PR.Base, Labels: in.PR.Labels, Config: cfg,
 		Tags: func(string) ([]string, error) { return names(tags), nil }})
 	if err != nil {
 		return err

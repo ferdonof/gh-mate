@@ -19,8 +19,9 @@ var (
 
 // Config holds the per-repository parameters.
 type Config struct {
-	Main     string   // main branch, "main" by default
-	Services []string // monorepo services; empty means one version for the repository
+	Convention string   // "conventional", or empty when commits are free
+	Main       string   // main branch, "main" by default
+	Services   []string // monorepo services; empty means one version for the repository
 }
 
 func defaults() Config { return Config{Main: "main"} }
@@ -75,6 +76,12 @@ func Parse(content []byte) (Config, error) {
 				return Config{}, fmt.Errorf(".gh-flow: flow.main %q is not a valid branch name", value)
 			}
 			cfg.Main = value
+		case "commits.convention":
+			// Ignoring an unknown value would enforce nothing, silently.
+			if value != "conventional" {
+				return Config{}, fmt.Errorf(".gh-flow: commits.convention %q is not supported; use conventional", value)
+			}
+			cfg.Convention = value
 		case "services.list":
 			services, err := parseServices(value)
 			if err != nil {

@@ -34,6 +34,7 @@ func newStart(d Deps) *cobra.Command {
 			"Otherwise it creates the branch from its base, adds an empty commit (GitHub rejects a PR with no commits), pushes it and opens a draft PR with the right target and label. " +
 			"It is safe to repeat: whatever already exists is reused, and only what is missing is created.\n\n" +
 			"The working tree must have no uncommitted changes to tracked files; gh flow never stashes for you. " +
+			"When .gh-flow declares commits.convention, the title of a feature, bugfix, chore or hotfix starts with the prefix of its type (feat, fix, chore, fix). " +
 			"The parameters in .gh-flow are read from the develop branch.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {

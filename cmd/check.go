@@ -18,7 +18,8 @@ func newCheck(d Deps) *cobra.Command {
 		Use:   "check [--pr <number>]",
 		Short: "Validate a pull request against the Gitflow model",
 		Long: "Validates a pull request against the fixed Gitflow model: the branch type, the target branch, the release-type label " +
-			"and, on a release/*, that the version in the name is still the next one after the latest tag.\n\n" +
+			"and, on a release/*, that the version in the name is still the next one after the latest tag. " +
+			"When .gh-flow declares commits.convention, it also validates the title and the commits of a squashed PR.\n\n" +
 			"The parameters in .gh-flow are read from the PR's TARGET branch, never from its head, so a PR cannot change the rules it is validated with.\n\n" +
 			"Inside GitHub Actions it needs no registered clone: it takes the repository from the runner, the token from GH_TOKEN or GITHUB_TOKEN, and --pr is required.\n\n" +
 			"Without --pr it validates the open PR of the current branch. It exits with an error and explains every rule that fails.",
@@ -70,7 +71,8 @@ func newCheck(d Deps) *cobra.Command {
 				return err
 			}
 
-			violations, err := check.Validate(check.Input{Head: pr.Head, Base: pr.Base, Labels: pr.Labels, Config: cfg, Tags: client.Tags})
+			violations, err := check.Validate(check.Input{Head: pr.Head, Base: pr.Base, Labels: pr.Labels, Config: cfg, Tags: client.Tags,
+				Title: pr.Title, Commits: func() ([]string, error) { return client.PullCommits(pr.Number) }})
 			if err != nil {
 				return err
 			}

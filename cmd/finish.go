@@ -90,7 +90,8 @@ func newFinish(d Deps) *cobra.Command {
 			}
 
 			out, errOut := c.OutOrStdout(), c.ErrOrStderr()
-			violations, err := check.Validate(check.Input{Head: pr.Head, Base: pr.Base, Labels: pr.Labels, Config: cfg, Tags: client.Tags})
+			violations, err := check.Validate(check.Input{Head: pr.Head, Base: pr.Base, Labels: pr.Labels, Config: cfg, Tags: client.Tags,
+				Title: pr.Title, Commits: func() ([]string, error) { return client.PullCommits(pr.Number) }})
 			if err != nil {
 				return err
 			}
@@ -121,7 +122,13 @@ func newFinish(d Deps) *cobra.Command {
 				return fmt.Errorf("%d thing(s) stand in the way; nothing was merged", len(violations)+len(missing))
 			}
 
-			if err := client.Merge(pr.Number, parsed.Def.Merge, pr.HeadSHA); err != nil {
+			// The repository's settings choose the squash message otherwise, and
+			// could drop the title that was just checked.
+			title := ""
+			if cfg.Convention != "" && parsed.Def.Merge == "squash" {
+				title = fmt.Sprintf("%s (#%d)", pr.Title, pr.Number)
+			}
+			if err := client.Merge(pr.Number, parsed.Def.Merge, pr.HeadSHA, title); err != nil {
 				return err
 			}
 			fmt.Fprintf(out, "PR #%d merged into %s (%s)\n", pr.Number, pr.Base, parsed.Def.Merge)

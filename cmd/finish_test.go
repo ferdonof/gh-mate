@@ -415,3 +415,18 @@ func TestFinishIgnoresAnApprovalOfAnOlderCommitOrByAnOutsider(t *testing.T) {
 		})
 	}
 }
+
+func TestFinishWithAConventionSquashesUnderThePRTitle(t *testing.T) {
+	e, tip := finishEnv(t)
+	pr := strings.Replace(openPR(featBranch, "develop", tip, false), `{`, `{"title":"feat: add login",`, 1)
+	e.pages[e.prList(featBranch)] = "[" + pr + "]"
+	e.pages[cfgDevelop] = base64File("[commits]\n    convention = conventional\n")
+	e.pages["repos/acme/gh-flow/pulls/7/commits?per_page=100"] = `[{"commit":{"message":"feat: a\n\nbody"}}]`
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatal(err, e.out.String())
+	}
+	want := mergePath + ` {"commit_title":"feat: add login (#7)","merge_method":"squash","sha":"` + tip + `"}`
+	if len(e.puts) != 1 || e.puts[0] != want {
+		t.Errorf("puts = %v, want %s", e.puts, want)
+	}
+}
