@@ -7,8 +7,14 @@ tried on github.com. GitHub Enterprise and branch protection rules are not verif
 
 ## Install
 
-There are no published releases yet, so build from a clone. It needs the Go version declared in `go.mod`, `git` and
-an authenticated `gh`.
+It needs `git` and an authenticated `gh`. Install the binary of the latest release:
+
+```sh
+gh extension install ferdonof/gh-flow
+gh extension upgrade flow
+```
+
+To build from a clone instead, you also need the Go version declared in `go.mod`:
 
 ```sh
 go build -o gh-flow .
@@ -80,3 +86,6 @@ changed by the pull request it validates; see [design §4](docs/gh-flow-design.e
 After cloning, enable the security gate once: `scripts/install-hooks.sh`. It runs `scripts/check.sh`
 (format, vet, staticcheck, gosec, govulncheck, module verification, secrets scan, race tests) before every commit and
 push. The `security gate` workflow runs it again on GitHub.
+
+To publish a release, tag a commit of `main` as `vX.Y.Z` and push the tag. The `release` workflow runs the gate,
+builds the binaries for Linux, macOS and Windows and creates the GitHub Release.

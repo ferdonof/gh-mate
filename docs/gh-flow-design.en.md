@@ -51,7 +51,7 @@ labels from the **branch type**. The user only provides the type and a name.
 - **Authentication:** the user's `gh auth login` against the GHE host, set with `GH_HOST` or `gh` config. Every PR and branch is created under the user's identity. The host comes from the clone's `origin` remote, not from `GH_HOST`, and the account must be the one registered with `gh flow init` (see §5).
 - **No local state:** the tool derives everything from the branch name, the configuration and the PR found through the GitHub API. Nothing can go stale.
 - **Build and distribution:**
-    - CI cross-compiles one binary per OS and architecture with `cli/gh-extension-precompile`, and attaches them to a GitHub Release of `gh-flow`.
+    - CI cross-compiles one binary per OS and architecture with `scripts/build-release.sh` when a `vX.Y.Z` tag of `main` is pushed, and attaches them to a GitHub Release of `gh-flow`. No third-party action takes part in publishing.
     - Users install with `gh extension install <org>/gh-flow`, which downloads the binary for their platform. Updates come with `gh extension upgrade flow`.
 - **Portability:**
     - `git` and `gh` are resolved from `PATH`.

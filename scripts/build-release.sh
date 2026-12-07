@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Builds the binaries of a release, named the way `gh extension install` picks
+# them: gh-flow_<tag>_<os>-<arch>[.exe].
+#
+# Usage: scripts/build-release.sh vX.Y.Z <empty-or-new-directory>
+set -euo pipefail
+
+tag="${1:-}"
+out="${2:-}"
+number='(0|[1-9][0-9]*)'
+if [[ ! "$tag" =~ ^v${number}\.${number}\.${number}$ ]]; then
+  echo "the tag must be vX.Y.Z" >&2; exit 2
+fi
+if [ -z "$out" ] || [ -n "$(ls -A -- "$out" 2>/dev/null)" ]; then
+  echo "the output directory must be new or empty" >&2; exit 2
+fi
+mkdir -p -- "$out"
+out="$(cd -- "$out" && pwd)"
+cd "$(dirname "$0")/.."
+
+platforms="${PLATFORMS:-linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64}"
+for platform in $platforms; do
+  os="${platform%/*}"
+  arch="${platform#*/}"
+  ext=""
+  [ "$os" = windows ] && ext=".exe"
+  echo "building $os/$arch"
+  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -mod=readonly -trimpath -ldflags '-s -w' \
+    -o "$out/gh-flow_${tag}_${os}-${arch}${ext}" .
+done
+
+(cd "$out" && sha256sum gh-flow_* >checksums.txt)

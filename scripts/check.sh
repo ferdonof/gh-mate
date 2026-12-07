@@ -45,6 +45,9 @@ govulncheck ./...
 step "secret scanner self-test"
 ./scripts/scan-secrets_test.sh
 
+step "release build self-test"
+./scripts/build-release_test.sh
+
 step "secrets in the staged blobs and the working tree"
 ./scripts/scan-secrets.sh
 

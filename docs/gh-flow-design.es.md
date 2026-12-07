@@ -52,7 +52,7 @@ tipo y un nombre.
 - **Autenticación:** el `gh auth login` del usuario contra el host de GHE, definido con `GH_HOST` o en la configuración de `gh`. Cada PR y cada rama se crean con la identidad del usuario. El host sale del remoto `origin` del clon, no de `GH_HOST`, y la cuenta tiene que ser la registrada con `gh flow init` (ver §5).
 - **Sin estado local:** la herramienta deduce todo del nombre de la rama, de la configuración y de la PR que encuentra por la API de GitHub. No hay nada que pueda quedar desactualizado.
 - **Compilación y distribución:**
-    - CI compila un binario por sistema operativo y arquitectura con `cli/gh-extension-precompile`, y los adjunta a una GitHub Release de `gh-flow`.
+    - CI compila un binario por sistema operativo y arquitectura con `scripts/build-release.sh` cuando se sube un tag `vX.Y.Z` de `main`, y los adjunta a una GitHub Release de `gh-flow`. Ninguna action de terceros interviene en la publicación.
     - Los usuarios instalan con `gh extension install <org>/gh-flow`, que descarga el binario de su plataforma. Las actualizaciones llegan con `gh extension upgrade flow`.
 - **Portabilidad:**
     - `git` y `gh` se resuelven desde el `PATH`.
