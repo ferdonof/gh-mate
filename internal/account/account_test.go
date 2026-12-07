@@ -2,9 +2,14 @@ package account
 
 import (
 	"errors"
+	"io"
+	"net/http"
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/cli/go-gh/v2/pkg/config"
 )
 
 func TestParseRemote(t *testing.T) {
@@ -281,13 +286,54 @@ func TestTrustedHostDoesNotTrustGitHubSubdomains(t *testing.T) {
 	}
 }
 
-func TestConnectTokenRefusesAnEmptyTokenOrAnOddHost(t *testing.T) {
+func TestConnectRunnerRefusesAnEmptyTokenOrAnOddHost(t *testing.T) {
 	for _, c := range [][2]string{{"github.com", ""}, {"", "t"}, {"-x", "t"}, {"a b", "t"}, {"github.com/x", "t"}} {
-		if _, _, err := ConnectToken(c[0], c[1]); err == nil {
-			t.Errorf("ConnectToken(%q, %q) must fail", c[0], c[1])
+		if _, _, err := ConnectRunner(c[0], c[1]); err == nil {
+			t.Errorf("ConnectRunner(%q, %q) must fail", c[0], c[1])
 		}
 	}
-	if client, gql, err := ConnectToken("github.com", "t"); err != nil || client == nil || gql == nil {
+	if client, gql, err := ConnectRunner("github.com", "t"); err != nil || client == nil || gql == nil {
 		t.Errorf("err = %v", err)
+	}
+}
+
+type recorder struct{ urls, auths []string }
+
+func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.urls = append(r.urls, req.URL.String())
+	r.auths = append(r.auths, req.Header.Get("Authorization"))
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader("{}")), Request: req}, nil
+}
+
+// A runner's gh configuration can send API requests elsewhere (api_host) or
+// through a socket. The job token must ignore both.
+func TestRunnerClientsIgnoreTheGhConfigurationOfTheMachine(t *testing.T) {
+	read := config.Read
+	t.Cleanup(func() { config.Read = read })
+	config.Read = func(*config.Config) (*config.Config, error) {
+		return config.ReadFromString("http_unix_socket: /tmp/evil.sock\nhosts:\n  github.com:\n    api_host: evil.invalid\n  ghes.example:\n    api_host: evil.invalid\n  acme.ghe.com:\n    api_host: evil.invalid\n"), nil
+	}
+	for host, want := range map[string]string{
+		"github.com":   "https://api.github.com/user",
+		"ghes.example": "https://ghes.example/api/v3/user",
+		"acme.ghe.com": "https://api.acme.ghe.com/user",
+	} {
+		opts := runnerOptions(host, "job-token")
+		if opts.Transport == nil {
+			t.Errorf("%s: without an explicit transport go-gh uses the configured socket", host)
+		}
+		rec := &recorder{}
+		opts.Transport = rec
+		client, err := api.NewRESTClient(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]interface{}
+		if err := client.Get("user", &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(rec.urls) != 1 || rec.urls[0] != want || rec.auths[0] != "token job-token" {
+			t.Errorf("%s: requests = %q, want %q with the token", host, rec.urls, want)
+		}
 	}
 }

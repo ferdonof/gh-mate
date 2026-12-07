@@ -142,3 +142,10 @@ func TestCheckOutsideActionsStillRequiresTheRegistration(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckInCIWithAnEmptyPullRequestNumberNeverReadsAnything(t *testing.T) {
+	e := ciPages("feature/proj-31-login", "develop")
+	if _, err := ciRun(t, e, runnerEnv(), "check", "--pr", ""); err == nil || len(e.calls) != 0 {
+		t.Errorf("err = %v, calls = %q", err, e.calls)
+	}
+}

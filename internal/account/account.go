@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os/exec"
 	"regexp"
@@ -221,7 +222,7 @@ func Connect(host string) (string, *api.RESTClient, *api.GraphQLClient, error) {
 	if token == "" {
 		return "", nil, nil, fmt.Errorf("no gh login for %s; run: gh auth login --hostname %s", host, host)
 	}
-	client, gql, err := ConnectToken(host, token)
+	client, gql, err := newClients(api.ClientOptions{Host: host, AuthToken: token, Timeout: 15 * time.Second})
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -232,13 +233,28 @@ func Connect(host string) (string, *api.RESTClient, *api.GraphQLClient, error) {
 	return login, client, gql, nil
 }
 
-// ConnectToken returns clients that send token to host. It does not decide
-// whether the host may have that token: the caller must have established that.
-func ConnectToken(host, token string) (*api.RESTClient, *api.GraphQLClient, error) {
+// runnerOptions pins the destination of a CI job's token. Left empty, go-gh
+// takes the API host and a unix socket from the gh configuration of the machine,
+// which on a shared or self-hosted runner is not ours to trust.
+func runnerOptions(host, token string) api.ClientOptions {
+	apiHost := host // GitHub Enterprise Server serves the API on its own host
+	if host == "github.com" || strings.HasSuffix(host, ".ghe.com") {
+		apiHost = "api." + host
+	}
+	return api.ClientOptions{Host: host, APIHost: apiHost, AuthToken: token, Transport: http.DefaultTransport, Timeout: 15 * time.Second}
+}
+
+// ConnectRunner returns clients that send a CI job's token to host. The host
+// must be the runner's own server.
+func ConnectRunner(host, token string) (*api.RESTClient, *api.GraphQLClient, error) {
 	if !ValidHost(host) || token == "" {
 		return nil, nil, errors.New("a valid host name and a token are needed")
 	}
-	opts := api.ClientOptions{Host: host, AuthToken: token, Timeout: 15 * time.Second}
+	return newClients(runnerOptions(host, token))
+}
+
+// newClients builds the REST and GraphQL clients from the same options.
+func newClients(opts api.ClientOptions) (*api.RESTClient, *api.GraphQLClient, error) {
 	client, err := api.NewRESTClient(opts)
 	if err != nil {
 		return nil, nil, err

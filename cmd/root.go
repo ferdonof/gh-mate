@@ -50,7 +50,7 @@ func connectDefault(host string) (Conn, error) {
 }
 
 func connectTokenDefault(host, token string) (Conn, error) {
-	client, gql, err := account.ConnectToken(host, token)
+	client, gql, err := account.ConnectRunner(host, token)
 	if err != nil {
 		return Conn{}, err
 	}
