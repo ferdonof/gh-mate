@@ -337,3 +337,28 @@ func TestRunnerClientsIgnoreTheGhConfigurationOfTheMachine(t *testing.T) {
 		}
 	}
 }
+
+// A remote URL can carry a token, so no error may repeat any part of it.
+func TestParseRemoteNeverPrintsCredentials(t *testing.T) {
+	const secret = "SECRETTOKEN"
+	for name, raw := range map[string]string{
+		"missing repository": "https://x-access-token:" + secret + "@github.com/only-owner",
+		"too many segments":  "https://" + secret + "@github.com/a/b/c",
+		"url parse failure":  "https://u:" + secret + "@github.com/%zz",
+		"slash in password":  "https://u:" + secret + "/x@github.com/a/b",
+		"not a recognizable": secret + "@github.com",
+		"scp without owner":  secret + "@github.com:only",
+		"token in the query": "https://github.com/only?token=" + secret,
+		"invalid repo name":  "https://" + secret + "@github.com/a/-b",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseRemote(raw)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Errorf("the credential reached the message: %v", err)
+			}
+		})
+	}
+}

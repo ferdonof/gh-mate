@@ -42,6 +42,13 @@ func validRepoName(name string) bool {
 
 var scpLike = regexp.MustCompile(`^(?:[^@/]+@)?([^:/]+):(.+)$`)
 
+// A remote URL can carry a token, so these errors never repeat it, nor the
+// error of url.Parse, which quotes it.
+var (
+	errUnreadableRemote = errors.New("a remote URL is not a recognizable repository URL (see: git remote -v)")
+	errRemoteShape      = errors.New("a remote URL does not look like <host>/<owner>/<repo> (see: git remote -v)")
+)
+
 // ParseRemote reads https, ssh:// and scp-like (git@host:owner/repo) URLs.
 func ParseRemote(raw string) (Remote, error) {
 	var host, path string
@@ -49,18 +56,18 @@ func ParseRemote(raw string) (Remote, error) {
 	case strings.Contains(raw, "://"):
 		u, err := url.Parse(raw)
 		if err != nil {
-			return Remote{}, fmt.Errorf("remote %q: %w", raw, err)
+			return Remote{}, errUnreadableRemote
 		}
 		host, path = u.Hostname(), u.Path
 	case scpLike.MatchString(raw):
 		m := scpLike.FindStringSubmatch(raw)
 		host, path = m[1], m[2]
 	default:
-		return Remote{}, fmt.Errorf("remote %q is not a recognizable repository URL", raw)
+		return Remote{}, errUnreadableRemote
 	}
 	parts := strings.Split(strings.TrimSuffix(strings.Trim(path, "/"), ".git"), "/")
 	if host == "" || len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return Remote{}, fmt.Errorf("remote %q does not look like <host>/<owner>/<repo>", raw)
+		return Remote{}, errRemoteShape
 	}
 	r := Remote{Host: strings.ToLower(host), Owner: parts[0], Repo: parts[1]}
 	if !hostPattern.MatchString(r.Host) || !ownerPattern.MatchString(r.Owner) || !validRepoName(r.Repo) {
