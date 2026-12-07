@@ -24,8 +24,6 @@ type fake struct {
 	postFn      func(path string) (string, error)
 	puts        []string // "path body" of every PUT
 	putErr      error
-	dels        []string // path of every DELETE
-	delErr      error
 }
 
 type gqlFake struct {
@@ -60,11 +58,6 @@ func (f *fake) Patch(path string, body io.Reader, resp interface{}) error {
 		return nil
 	}
 	return json.Unmarshal([]byte(f.patchAnswer), resp)
-}
-
-func (f *fake) Delete(path string, resp interface{}) error {
-	f.dels = append(f.dels, path)
-	return f.delErr
 }
 
 func (f *fake) Post(path string, body io.Reader, resp interface{}) error {
@@ -561,24 +554,6 @@ func TestMergePinsTheHeadAndTheMethod(t *testing.T) {
 	f.putErr = errors.New("HTTP 409")
 	if err := c.Merge(7, "merge", head40); err == nil || !strings.Contains(err.Error(), "409") {
 		t.Errorf("the API refusal must be returned: %v", err)
-	}
-}
-
-func TestDeleteBranch(t *testing.T) {
-	c, f := newClient(t, nil)
-	if err := c.DeleteBranch("feature/proj-1-x"); err != nil {
-		t.Fatal(err)
-	}
-	if len(f.dels) != 1 || f.dels[0] != "repos/acme/gh-flow/git/refs/heads/feature/proj-1-x" {
-		t.Errorf("dels = %v", f.dels)
-	}
-	for _, bad := range []string{"", "-x", "a..b", "a b", "x?y", "x#y"} {
-		if err := c.DeleteBranch(bad); err == nil {
-			t.Errorf("DeleteBranch(%q) must fail", bad)
-		}
-	}
-	if len(f.dels) != 1 {
-		t.Errorf("a refused name must not reach the API: %v", f.dels)
 	}
 }
 

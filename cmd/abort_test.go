@@ -29,8 +29,8 @@ func localBranches(t *testing.T, dir string) string {
 func untouched(t *testing.T, e *startEnv) {
 	t.Helper()
 	gitIn(t, e.bare, "rev-parse", "--verify", "refs/heads/"+featBranch)
-	if len(e.patches)+len(e.dels) != 0 || !strings.Contains(localBranches(t, e.dir), featBranch) {
-		t.Errorf("nothing may be changed: patches=%v dels=%v branches=%q", e.patches, e.dels, localBranches(t, e.dir))
+	if len(e.patches) != 0 || !strings.Contains(localBranches(t, e.dir), featBranch) {
+		t.Errorf("nothing may be changed: patches=%v branches=%q", e.patches, localBranches(t, e.dir))
 	}
 }
 

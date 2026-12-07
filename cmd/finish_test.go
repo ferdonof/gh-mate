@@ -85,8 +85,8 @@ func TestFinishMergesPinnedToTheCheckedHeadDeletesTheBranchesAndLandsOnTheTarget
 	if len(e.puts) != 1 || e.puts[0] != want {
 		t.Errorf("puts = %v, want %s", e.puts, want)
 	}
-	if len(e.dels) != 1 || e.dels[0] != "repos/acme/gh-flow/git/refs/heads/"+featBranch {
-		t.Errorf("dels = %v", e.dels)
+	if e.onOrigin(t, featBranch) {
+		t.Error("the remote branch must be deleted")
 	}
 	if got := gitIn(t, e.dir, "branch", "--show-current"); got != "develop" {
 		t.Errorf("must end on develop, on %q", got)
@@ -116,8 +116,8 @@ func TestFinishStopsAndListsWhatIsMissingWithoutWriting(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
 	}
-	if len(e.puts)+len(e.dels)+len(e.posts) != 0 {
-		t.Errorf("nothing may be written: %v %v %v", e.puts, e.dels, e.posts)
+	if len(e.puts)+len(e.posts) != 0 || !e.onOrigin(t, featBranch) {
+		t.Errorf("nothing may be written: %v %v", e.puts, e.posts)
 	}
 	if got := gitIn(t, e.dir, "branch", "--show-current"); got != featBranch {
 		t.Errorf("the clone must stay where it was, on %q", got)
@@ -161,7 +161,7 @@ func TestFinishRefusesAHeadFromAnotherRepository(t *testing.T) {
 	e, tip := finishEnv(t)
 	forked := strings.Replace(openPR(featBranch, "develop", tip, false), `"full_name":"acme/gh-flow"`, `"full_name":"mallory/gh-flow"`, 1)
 	e.pages[e.prList(featBranch)] = "[" + forked + "]"
-	if err := e.run(false, "", "finish"); err == nil || len(e.puts)+len(e.dels) != 0 {
+	if err := e.run(false, "", "finish"); err == nil || len(e.puts) != 0 || !e.onOrigin(t, featBranch) {
 		t.Errorf("a fork must not be merged or have a branch deleted: %v", err)
 	}
 }
@@ -172,7 +172,7 @@ func TestFinishNeverMergesOrDeletesDevelop(t *testing.T) {
 	tip := gitIn(t, e.dir, "rev-parse", "HEAD")
 	e.pages[e.prList("develop")] = "[" + openPR("develop", "main", tip, false) + "]"
 	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
-	if err := e.run(false, "", "finish"); err == nil || len(e.puts)+len(e.dels) != 0 {
+	if err := e.run(false, "", "finish"); err == nil || len(e.puts) != 0 || !e.onOrigin(t, "develop") {
 		t.Errorf("develop is not finished by gh flow: %v", err)
 	}
 }
@@ -195,13 +195,53 @@ func TestFinishKeepsALocalBranchWithUnpublishedCommitsAndSaysSo(t *testing.T) {
 	_ = tip
 }
 
-func TestFinishDoesNotFailWhenTheRemoteBranchIsAlreadyGone(t *testing.T) {
+func (e *startEnv) onOrigin(t *testing.T, branch string) bool {
+	t.Helper()
+	return gitIn(t, e.bare, "for-each-ref", "refs/heads/"+branch) != ""
+}
+
+func TestFinishKeepsACommitPushedAfterTheMerge(t *testing.T) {
 	e, _ := finishEnv(t)
-	e.delPages = map[string]string{"repos/acme/gh-flow/git/refs/heads/" + featBranch: "HTTP 422"}
-	if err := e.run(false, "", "finish"); err != nil {
-		t.Fatalf("the merge is done; a branch the repository already deleted is a warning: %v", err)
+	var late string
+	e.onPut = func(string) {
+		e.serverMerge(t, featBranch, "develop", "squash")
+		late = e.serverCommit(t, featBranch, "late.txt", "x")
 	}
-	if !strings.Contains(e.errOut.String(), "could not delete") {
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatalf("the merge is done: %v", err)
+	}
+	if late == "" || !e.onOrigin(t, featBranch) || e.originTip(t, featBranch) != late {
+		t.Fatal("a commit that was not merged must survive on origin")
+	}
+	if !strings.Contains(e.errOut.String(), "was kept") {
+		t.Errorf("the user must be told: %q", e.errOut)
+	}
+}
+
+func TestFinishAcceptsARemoteBranchTheRepositoryAlreadyDeleted(t *testing.T) {
+	e, _ := finishEnv(t)
+	e.onPut = func(string) {
+		e.serverMerge(t, featBranch, "develop", "squash")
+		gitIn(t, e.bare, "update-ref", "-d", "refs/heads/"+featBranch)
+	}
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(e.errOut.String(), "warning") {
+		t.Errorf("a branch that is gone is done: %q", e.errOut)
+	}
+}
+
+func TestFinishDoesNotFailWhenTheRemoteDeleteIsRefused(t *testing.T) {
+	e, _ := finishEnv(t)
+	hook := "#!/bin/sh\nwhile read old new ref; do case $new in 0000000000000000000000000000000000000000) exit 1;; esac; done\n"
+	if err := os.WriteFile(filepath.Join(e.bare, "hooks", "pre-receive"), []byte(hook), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatalf("the merge is done: %v", err)
+	}
+	if !e.onOrigin(t, featBranch) || !strings.Contains(e.errOut.String(), "was kept") {
 		t.Errorf("warning expected: %q", e.errOut)
 	}
 }
@@ -228,8 +268,8 @@ func TestFinishReportsAMergeThatTheServerRefuses(t *testing.T) {
 	if err := e.run(false, "", "finish"); err == nil {
 		t.Fatal("the server's rules still apply")
 	}
-	if len(e.dels) != 0 {
-		t.Errorf("nothing is deleted when the merge failed: %v", e.dels)
+	if !e.onOrigin(t, featBranch) {
+		t.Error("nothing is deleted when the merge failed")
 	}
 	if got := gitIn(t, e.dir, "branch", "--show-current"); got != featBranch {
 		t.Errorf("the clone must stay put, on %q", got)

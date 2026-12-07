@@ -38,7 +38,6 @@ type REST interface {
 	Get(path string, response interface{}) error
 	Post(path string, body io.Reader, response interface{}) error
 	Put(path string, body io.Reader, response interface{}) error
-	Delete(path string, response interface{}) error
 	Patch(path string, body io.Reader, response interface{}) error
 }
 
@@ -470,17 +469,6 @@ func (c *Client) Merge(number int, method, sha string) error {
 	var out struct{}
 	if err := c.rest.Put(fmt.Sprintf("repos/%s/pulls/%d/merge", c.repo, number), bytes.NewReader(body), &out); err != nil {
 		return fmt.Errorf("merging pull request #%d: %w", number, err)
-	}
-	return nil
-}
-
-// DeleteBranch deletes a branch of the repository.
-func (c *Client) DeleteBranch(name string) error {
-	if !validRef(name) || strings.ContainsAny(name, "?#% ") {
-		return fmt.Errorf("%q is not a branch name gh flow will delete", name)
-	}
-	if err := c.rest.Delete("repos/"+c.repo+"/git/refs/heads/"+name, nil); err != nil {
-		return fmt.Errorf("deleting branch %s: %w", name, err)
 	}
 	return nil
 }

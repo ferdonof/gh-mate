@@ -22,7 +22,7 @@ func TestStatusShowsTypeRouteChecksReviewAndPosition(t *testing.T) {
 			t.Errorf("status lacks %q:\n%s", w, out)
 		}
 	}
-	if len(e.puts)+len(e.posts)+len(e.dels)+len(e.gqls) != 0 {
+	if len(e.puts)+len(e.posts)+len(e.patches)+len(e.gqls) != 0 {
 		t.Error("status only reads")
 	}
 }

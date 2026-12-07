@@ -25,7 +25,7 @@ func newFinish(d Deps) *cobra.Command {
 		Long: "Checks that the PR follows the Gitflow model, is not a draft, has no check that failed or is still running, " +
 			"has no requested change and has an approving review. If anything is missing it stops and lists it; nothing is written.\n\n" +
 			"Then it merges the PR with the method of its type (squash, or a merge commit for a release), pinned to the head that was checked, " +
-			"so a branch that moved after the checks is refused. The server's rules still apply. It deletes the remote branch, " +
+			"so a branch that moved after the checks is refused. The server's rules still apply. It deletes the remote branch, unless somebody pushed to it after the merge, " +
 			"and for a release or hotfix it runs gh flow tag. Last, if the clone is on the branch and clean, it switches to the target " +
 			"(develop after a hotfix), fast-forwards it and deletes the local branch, unless that branch has commits that were not merged.\n\n" +
 			"Once the merge is done nothing is undone. If a later step fails, the error says which command finishes the job.\n\n" +
@@ -126,8 +126,9 @@ func newFinish(d Deps) *cobra.Command {
 
 			// From here the merge is done and is never undone: every failure
 			// is reported with the command that finishes the job.
-			if err := client.DeleteBranch(pr.Head); err != nil {
-				fmt.Fprintf(errOut, "warning: could not delete the remote branch %s (the repository may have deleted it already): %s\n", pr.Head, Sanitize(err.Error()))
+			// Leased to the merged head: a push that came after it is kept.
+			if err := (gitops.Repo{Dir: d.Dir}).DeleteRemote(pr.Head, pr.HeadSHA); err != nil {
+				fmt.Fprintf(errOut, "warning: the remote branch %s was kept, because it moved after the merge or the push was refused: %s\n", pr.Head, Sanitize(err.Error()))
 			} else {
 				fmt.Fprintf(out, "Remote branch %s deleted\n", pr.Head)
 			}

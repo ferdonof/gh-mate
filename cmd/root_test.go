@@ -33,8 +33,6 @@ type env struct {
 	putPages   map[string]string // canned answers to PUTs by exact path ("" is success)
 	puts       []string          // "path body" of every PUT
 	onPut      func(path string) // what the server does when it accepts a PUT
-	dels       []string          // path of every DELETE
-	delPages   map[string]string // canned answers to DELETEs; a missing path succeeds
 	gqls       []string          // "variables" of every GraphQL call
 	patches    []string          // "path body" of every PATCH
 	patchPages map[string]string // canned answers to PATCHes by exact path
@@ -107,17 +105,6 @@ func (e *env) Patch(path string, body io.Reader, resp interface{}) error {
 		return &api.HTTPError{StatusCode: code, Message: "stub"}
 	}
 	return json.Unmarshal([]byte(out), resp)
-}
-
-// Delete records the call.
-func (e *env) Delete(path string, _ interface{}) error {
-	e.dels = append(e.dels, path)
-	if out, ok := e.delPages[path]; ok && strings.HasPrefix(out, "HTTP ") {
-		var code int
-		_, _ = fmt.Sscanf(out, "HTTP %d", &code)
-		return &api.HTTPError{StatusCode: code, Message: "stub"}
-	}
-	return nil
 }
 
 // Get serves the canned pages; an unexpected path fails the test.
