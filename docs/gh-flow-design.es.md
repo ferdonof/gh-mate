@@ -206,6 +206,7 @@ Marca la PR en draft como lista para revisión. La API REST no lo permite; usa l
 - **`--unreviewed`** permite mergear sin aprobación, para repositorios que no la exigen. Nunca salta un cambio pedido. Es una decisión mía pendiente de confirmar: el diseño dice "la revisión esté aprobada" y esto lo mantiene por defecto.
 - **El merge va atado al commit revisado** (`sha` de la cabeza). Si la rama se movió después de los checks, GitHub lo rechaza.
 - **Solo ramas del propio repositorio:** una PR desde un fork se rechaza, y `develop` nunca se mergea ni se borra.
+- **Un solo repositorio:** todos los comandos rechazan un clon cuyo `origin` haga push a otro repositorio.
 - **Desde el merge nada se deshace.** La rama remota se borra con `--force-with-lease` sobre el commit mergeado: si alguien le pusheó después, se conserva. Si falla el borrado es un aviso. Si falla `tag`, el error dice que ya está mergeada y que hay que ejecutar `gh flow tag --pr <n>`.
 - **Local:** solo si el clon está en esa rama y limpio cambia al destino (`develop` tras un hotfix), lo adelanta con `--ff-only` y borra la rama local, pero únicamente si su punta es la que se mergeó; si tiene commits sin mergear la conserva y avisa.
 - **Pendiente:** `--dry-run`, la lista de checks *requeridos* (hoy cuenta todos), y `--auto` (merge cuando pasen los checks).

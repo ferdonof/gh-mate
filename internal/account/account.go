@@ -69,13 +69,29 @@ func ParseRemote(raw string) (Remote, error) {
 	return r, nil
 }
 
-// Origin returns the repository the clone in dir points to.
+// Origin returns the repository the clone in dir points to. Every URL origin
+// pushes to must be that same repository: gh flow verifies one repository, and
+// must not push, force push or delete a branch in another.
 func Origin(dir string) (Remote, error) {
 	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output() // #nosec G204 -- dir is the clone path chosen by this program, argument list, no shell
 	if err != nil {
 		return Remote{}, errors.New("this repository has no remote named origin")
 	}
-	return ParseRemote(strings.TrimSpace(string(out)))
+	fetch, err := ParseRemote(strings.TrimSpace(string(out)))
+	if err != nil {
+		return Remote{}, err
+	}
+	out, err = exec.Command("git", "-C", dir, "remote", "get-url", "--push", "--all", "origin").Output() // #nosec G204 -- dir is the clone path chosen by this program, argument list, no shell
+	if err != nil {
+		return Remote{}, errors.New("cannot read where origin pushes to")
+	}
+	for _, raw := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		push, err := ParseRemote(raw)
+		if err != nil || push.Host != fetch.Host || !strings.EqualFold(push.Owner, fetch.Owner) || !strings.EqualFold(push.Repo, fetch.Repo) {
+			return Remote{}, fmt.Errorf("origin pushes to a place other than %s/%s/%s; gh flow only pushes to the repository it verifies (see: git remote -v)", fetch.Host, fetch.Owner, fetch.Repo)
+		}
+	}
+	return fetch, nil
 }
 
 // Binding is the registration of a clone: which host, account and repository.

@@ -128,7 +128,7 @@ func newFinish(d Deps) *cobra.Command {
 			// is reported with the command that finishes the job.
 			// Leased to the merged head: a push that came after it is kept.
 			if err := (gitops.Repo{Dir: d.Dir}).DeleteRemote(pr.Head, pr.HeadSHA); err != nil {
-				fmt.Fprintf(errOut, "warning: the remote branch %s was kept, because it moved after the merge or the push was refused: %s\n", pr.Head, Sanitize(err.Error()))
+				fmt.Fprintf(errOut, "warning: the remote branch %s was kept, because it moved after the merge or the push was refused; look at it and delete it yourself if nothing there is needed: %s\n", pr.Head, Sanitize(err.Error()))
 			} else {
 				fmt.Fprintf(out, "Remote branch %s deleted\n", pr.Head)
 			}
