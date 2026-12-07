@@ -244,6 +244,8 @@ Cierra la PR, borra la rama remota y la local, y vuelve a la rama base. Pide con
 
 Borra las ramas locales cuya PR está mergeada o cerrada. Primero las lista y pide confirmación.
 
+**Estado de la implementación (probado con tests):** solo borra una rama si su PR está mergeada o cerrada, no tiene otra abierta y todos sus commits están en esa PR; las demás se conservan y se dice por qué. Nunca borra la rama actual, `develop`, la principal ni ramas fuera del modelo. Confirma con `y/N` o `--yes`; la selección múltiple de la TUI no está implementada.
+
 ### `gh flow check [--pr <número>]`
 
 Valida una PR contra el modelo de §4: que el tipo de rama exista, que el destino corresponda a ese tipo, que

@@ -405,3 +405,16 @@ func (r Repo) PushRewritten(branch, seen string) error {
 	_, err := r.run("push", "--force-with-lease="+ref+":"+seen, "--", "origin", ref+":"+ref)
 	return err
 }
+
+// LocalBranches lists the branches of the clone.
+func (r Repo) LocalBranches() ([]string, error) {
+	out, err := r.run("for-each-ref", "--format=%(refname)", "refs/heads")
+	if err != nil {
+		return nil, err
+	}
+	var branches []string
+	for _, ref := range strings.Fields(out) {
+		branches = append(branches, strings.TrimPrefix(ref, "refs/heads/"))
+	}
+	return branches, nil
+}

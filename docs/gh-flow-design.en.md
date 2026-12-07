@@ -244,6 +244,8 @@ confirmation unless `--yes` is passed, because unpushed local commits would be l
 
 Deletes local branches whose PR is merged or closed. It lists them first and asks for confirmation.
 
+**Implementation status (tested):** it only deletes a branch whose PR is merged or closed, with no other one open and with all its commits in that PR; the others are kept, and it says why. It never deletes the current branch, `develop`, the main one or branches outside the model. It confirms with `y/N` or `--yes`; the multi-select of the TUI is not implemented.
+
 ### `gh flow check [--pr <number>]`
 
 Validates a PR against the model in §4: the branch type exists, the target matches that type, the name

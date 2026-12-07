@@ -622,3 +622,26 @@ func (c *Client) ClosePullRequest(number int) error {
 	}
 	return nil
 }
+
+// PullRequestsForBranch lists every PR, open or not, whose head is the branch. A
+// full page is an error: a PR that was not read could be the open one.
+func (c *Client) PullRequestsForBranch(branch string) ([]PullRequest, error) {
+	if !validRef(branch) {
+		return nil, fmt.Errorf("%q is not a branch name gh flow can look up", branch)
+	}
+	q := url.Values{"head": {c.owner + ":" + branch}, "state": {"all"}, "per_page": {fmt.Sprint(perPage)}}
+	var list []prJSON
+	if err := c.rest.Get("repos/"+c.repo+"/pulls?"+q.Encode(), &list); err != nil {
+		return nil, fmt.Errorf("listing the pull requests of %q: %w", branch, err)
+	}
+	if len(list) >= perPage {
+		return nil, fmt.Errorf("%q has too many pull requests to tell its state", branch)
+	}
+	var prs []PullRequest
+	for _, p := range list {
+		if p.Head.Ref == branch {
+			prs = append(prs, p.pr())
+		}
+	}
+	return prs, nil
+}
