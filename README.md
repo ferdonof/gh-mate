@@ -28,6 +28,9 @@ gh extension install .
 Register each clone once with the account it must use. Every other command refuses to run until then, and checks on
 each run that the active `gh` account is the registered one.
 
+It also refuses a clone whose `origin` pushes somewhere else than it fetches from. The push URL must name the same
+host, owner and repository, so an SSH host alias or `ssh.github.com` as push URL of an HTTPS clone is refused too.
+
 ```sh
 gh flow init --login <account>
 gh flow start feature login --jira PROJ-31
@@ -51,6 +54,15 @@ gh flow finish
 | `tag [--pr <n>]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
 
 `--jira` is required for `feature`, `bugfix` and `hotfix`. Run `gh flow <command> --help` for the details.
+
+`finish` merges nothing, and lists what is missing, when the PR is a draft or breaks the branch model, a check failed
+or is still running, somebody requested changes, or:
+
+- the head commit has no check at all, which is also how it looks before CI starts. Pass `--no-checks` if the
+  repository has no CI.
+- there is no approving review. Pass `--unreviewed` if the repository does not require one.
+
+Neither flag skips a failed or running check, or a requested change.
 
 ## Check pull requests in CI
 
