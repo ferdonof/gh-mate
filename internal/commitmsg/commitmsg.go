@@ -13,7 +13,7 @@ const Types = "feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert"
 var header = regexp.MustCompile(`^(` + Types + `)(\([A-Za-z0-9._/-]+\))?!?: \S`)
 
 // generated are the subjects git writes by itself.
-var generated = []string{"Merge ", `Revert "`, "fixup! ", "squash! ", "amend! "}
+var generated = []string{"Merge ", `Revert "`, `Reapply "`, "fixup! ", "squash! ", "amend! "}
 
 // Type returns the Conventional Commits type of a subject.
 func Type(subject string) (string, bool) {

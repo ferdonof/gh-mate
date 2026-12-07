@@ -104,7 +104,8 @@ func (i installer) run(s setup) error {
 	if err != nil {
 		return err
 	}
-	if err := i.installHook(s.hook); err != nil {
+	hooked, err := i.installHook(s.hook)
+	if err != nil {
 		return err
 	}
 	if cfg.Convention == "" && i.wants(s.conventional, "Require Conventional Commits in this repository (writes "+configFile+")?") {
@@ -123,7 +124,7 @@ func (i installer) run(s setup) error {
 	// The default is "main": any other name must be declared, or no command
 	// would find the branch.
 	if main != "" && main != cfg.Main {
-		if !created && !wrote {
+		if !created && !hooked && !wrote {
 			fmt.Fprintf(i.out, "The main branch is %s: declare it in %s under [flow] as main = %s\n", main, configFile, main)
 			return nil
 		}
@@ -182,38 +183,38 @@ func (i installer) createDevelop(flag bool, main string) (bool, error) {
 
 // installHook writes the commit-msg hook of this clone. It never replaces one,
 // and never writes into a configured hooks path, which other repositories may
-// share.
-func (i installer) installHook(flag bool) error {
+// share. It reports whether the user asked for the hook.
+func (i installer) installHook(flag bool) (bool, error) {
 	if !i.wants(flag, "Install the commit-msg hook (refuses direct commits on main and develop, applies the commit convention)?") {
-		return nil
+		return false, nil
 	}
 	dir, configured, err := i.repo.HooksDir()
 	if err != nil {
-		return err
+		return false, err
 	}
 	byHand := "add this line to your commit-msg hook yourself: gh flow commit-msg \"$1\""
 	if configured {
 		fmt.Fprintln(i.out, "core.hooksPath is set, so no hook was written; "+byHand)
-		return nil
+		return true, nil
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return err
+		return false, err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer root.Close()
 	created, err := createNew(root, "commit-msg", commitHook, 0o755)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !created {
 		fmt.Fprintln(i.out, "A commit-msg hook already exists and was not touched; "+byHand)
-		return nil
+		return true, nil
 	}
 	fmt.Fprintln(i.out, "commit-msg hook installed in this clone")
-	return nil
+	return true, nil
 }
 
 // setConfig sets one key of .gh-flow, keeping the rest. The clone is not

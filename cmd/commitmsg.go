@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -18,7 +17,7 @@ func newCommitMsg(d Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "commit-msg <message file>",
 		Short: "Check a commit before git records it (for the commit-msg hook)",
-		Long: "Meant to be run by git's commit-msg hook. It refuses a commit made directly on the main branch or on develop, " +
+		Long: "Meant to be run by git's commit-msg hook. It refuses any commit made on the main branch or on develop, merges included, " +
 			"and, when .gh-flow declares commits.convention = conventional, a subject that is not type(scope)!: description. " +
 			"Subjects git writes itself (Merge, Revert, fixup!, squash!, amend!) pass.\n\n" +
 			"It reads only the clone: no network and no registered account.",
@@ -38,7 +37,7 @@ func newCommitMsg(d Deps) *cobra.Command {
 				return err
 			}
 			subject := commitmsg.Subject(message)
-			if (branch == cfg.Main || branch == model.Develop) && !strings.HasPrefix(subject, "Merge ") {
+			if branch == cfg.Main || branch == model.Develop {
 				return fmt.Errorf("no direct commits on %s: start a branch with gh flow start", branch)
 			}
 			if cfg.Convention != "" && !commitmsg.Valid(subject) {

@@ -85,7 +85,7 @@ func Build(in Input) (Plan, error) {
 		}
 	}
 	if in.Config.Convention != "" && def.Merge == "squash" {
-		if err := p.conventional(in.Title != ""); err != nil {
+		if err := p.conventional(); err != nil {
 			return Plan{}, err
 		}
 	}
@@ -93,18 +93,13 @@ func Build(in Input) (Plan, error) {
 }
 
 // conventional puts the prefix of the branch type on the title, which is what
-// the squash leaves on the target. A title the user gave may already have it.
-func (p *Plan) conventional(given bool) error {
-	if kind, ok := commitmsg.Type(p.Title); ok && given {
+// the squash leaves on the target. What the user typed may already have it.
+func (p *Plan) conventional() error {
+	if kind, ok := commitmsg.Type(p.Title); ok {
 		if kind != p.Def.TitlePrefix {
 			return fmt.Errorf("the title of a %s branch starts with %q, not %q", p.Def.Kind, p.Def.TitlePrefix+":", kind+":")
 		}
 		return nil
-	}
-	if !given {
-		// The words as typed, without the capital a plain title gets.
-		first, size := utf8.DecodeRuneInString(p.Title)
-		p.Title = string(unicode.ToLower(first)) + p.Title[size:]
 	}
 	p.Title = p.Def.TitlePrefix + ": " + p.Title
 	return nil
@@ -133,8 +128,12 @@ func (p *Plan) work(in Input) error {
 	if kebabWord.MatchString(title) {
 		title = strings.ReplaceAll(title, "-", " ")
 	}
-	first, size := utf8.DecodeRuneInString(title)
-	p.Branch, p.Title = branch, string(unicode.ToUpper(first))+title[size:]
+	// A convention keeps the words as typed; a plain title gets a capital.
+	if in.Config.Convention == "" {
+		first, size := utf8.DecodeRuneInString(title)
+		title = string(unicode.ToUpper(first)) + title[size:]
+	}
+	p.Branch, p.Title = branch, title
 	p.Body = "Created with gh flow start."
 	if in.Kind == "hotfix" {
 		p.Label = "release-type/patch"

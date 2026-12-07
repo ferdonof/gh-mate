@@ -170,6 +170,8 @@ func TestWithAConventionTheTitleCarriesThePrefixOfTheBranchType(t *testing.T) {
 		{"chore", "update deps", "", "chore: update deps"},
 		{"feature", "login", "Add the login", "feat: Add the login"},
 		{"feature", "login", "feat(ui)!: login", "feat(ui)!: login"},
+		{"feature", "API key rotation", "", "feat: API key rotation"},
+		{"feature", "feat: login", "", "feat: login"},
 	} {
 		p, err := Build(Input{Kind: tt.kind, Args: []string{tt.name}, Title: tt.title, Config: c})
 		if err != nil || p.Title != tt.want {

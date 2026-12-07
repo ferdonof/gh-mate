@@ -105,7 +105,7 @@ YAML parser. It is optional: without it, the defaults apply.
 With `commits.convention`, commits are `type(scope)!: description` with any type, and the title of a squashed PR
 (feature, bugfix, chore, hotfix) starts with the prefix of its type. `start` writes the title, `check` validates title
 and commits (rules `title` and `commits`), `finish` squashes under that title, and `gh flow commit-msg` applies the
-same rule from git's hook, where it also refuses direct commits on the main branch and `develop`. An unknown value is
+same rule from git's hook, where it also refuses any commit on the main branch and `develop`, merges included. An unknown value is
 an error. Releases and sync PRs are merged and are not checked; a PR with 100 or more commits is an error, not a pass.
 
 The variations that get defined later are added here as parameters, not as new rules.

@@ -202,3 +202,17 @@ func TestInitWritesNothingWhenEveryStepIsDeclined(t *testing.T) {
 		t.Errorf("must say what .gh-flow needs: %s", e.out)
 	}
 }
+
+// The hook reads .gh-flow to know the main branch: without it, master would be
+// left unprotected.
+func TestInitHookDeclaresAMasterMainBranch(t *testing.T) {
+	e := newStartEnv(t)
+	gitIn(t, e.bare, "branch", "-m", "main", "master")
+	gitIn(t, e.dir, "fetch", "-q", "--prune", "origin")
+	if err := e.run(false, "", "init", "--login", "alice", "--hook"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(read(t, e, ".gh-flow"), "main = master") {
+		t.Errorf(".gh-flow = %q", read(t, e, ".gh-flow"))
+	}
+}

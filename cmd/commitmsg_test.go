@@ -18,7 +18,7 @@ func TestCommitMsg(t *testing.T) {
 		{"unconventional message", convention, "feature/x", "whatever\n", true},
 		{"direct commit on develop", "", "develop", "feat: x\n", true},
 		{"direct commit on main", convention, "main", "feat: x\n", true},
-		{"merge on develop", convention, "develop", "Merge branch 'develop' of origin\n", false},
+		{"a merge is a direct commit too", convention, "develop", "Merge branch 'feature/x'\n", true},
 		{"unreadable configuration", "[commits\n", "feature/x", "feat: x\n", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

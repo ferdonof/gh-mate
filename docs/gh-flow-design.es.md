@@ -106,7 +106,7 @@ parser de YAML. Es opcional: si no existe, valen los valores por defecto.
 Con `commits.convention`, los commits son `tipo(ámbito)!: descripción` con cualquier tipo, y el título de una PR que se
 mergea con squash (feature, bugfix, chore, hotfix) empieza por el prefijo de su tipo. `start` escribe el título, `check`
 valida título y commits (reglas `title` y `commits`), `finish` hace el squash con ese título, y `gh flow commit-msg`
-aplica la misma regla desde el hook de git, donde además rechaza commits directos en la rama principal y en `develop`.
+aplica la misma regla desde el hook de git, donde además rechaza cualquier commit en la rama principal y en `develop`, merges incluidos.
 Un valor desconocido es un error. Las releases y las PRs de sincronización se mergean y no se validan; una PR con 100
 commits o más es un error, no un pase.
 

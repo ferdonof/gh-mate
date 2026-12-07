@@ -10,6 +10,7 @@ func TestValid(t *testing.T) {
 		"test: x":                     true,
 		"Merge branch 'develop'":      true,
 		`Revert "feat: add login"`:    true,
+		`Reapply "feat: add login"`:   true,
 		"fixup! feat: add login":      true,
 		"squash! feat: add login":     true,
 		"amend! feat: add login":      true,
