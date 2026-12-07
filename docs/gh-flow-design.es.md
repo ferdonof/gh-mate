@@ -188,7 +188,7 @@ Trae a la rama lo último de `origin/<destino>`.
 - **Después de un rebase:** pushea con `--force-with-lease`, y solo al nombre de su propia rama. Nunca hace force push a `develop` ni a `main`.
 - **Ante un conflicto:** se detiene y explica cómo continuar (`git rebase --continue`) o abortar.
 
-**Estado de la implementación (probado con tests):** necesita una PR abierta que vaya al destino de su tipo. Si la rama de `origin` tiene commits que el clon no tiene, se detiene sin cambiar nada. El merge usa el mensaje `chore: merge <destino> into <rama>`. Se niega en `develop`, con cambios sin commitear o con un rebase o merge a medias.
+**Estado de la implementación (probado con tests):** necesita una PR abierta que vaya al destino de su tipo. Si la rama de `origin` tiene commits que el clon no tiene, se detiene sin cambiar nada. El merge usa el mensaje `chore: merge <destino> into <rama>`. Una release siempre se actualiza con merge, y una rama con commits de merge nunca se rebasa. Se niega en `develop`, con cambios sin commitear o con un rebase o merge a medias.
 
 ### `gh flow ready`
 
@@ -238,7 +238,7 @@ sobre otro commit, se detiene con error. Después de esto, el deploy parte del t
 Cierra la PR, borra la rama remota y la local, y vuelve a la rama base. Pide confirmación salvo que se pase
 `--yes`, porque se perderían los commits locales no pusheados.
 
-**Estado de la implementación (probado con tests):** solo actúa sobre la rama actual. Se niega si la PR ya está mergeada, si hay cambios sin commitear o si la rama de `origin` tiene commits que el clon no tiene, aunque se pase `--yes`. Antes de preguntar dice cuántos commits sin pushear se perderían. Si un paso remoto falla, se puede volver a ejecutar.
+**Estado de la implementación (probado con tests):** solo actúa sobre la rama actual. Se niega si la PR ya está mergeada, si hay cambios sin commitear o si la rama de `origin` tiene commits que el clon no tiene, aunque se pase `--yes`. Antes de preguntar dice cuántos commits sin pushear se perderían. La rama remota se borra con `--force-with-lease`: si alguien pushea mientras tanto, se conserva. Si un paso remoto falla, se puede volver a ejecutar.
 
 ### `gh flow cleanup`
 

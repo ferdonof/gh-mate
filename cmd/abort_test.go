@@ -9,8 +9,6 @@ import (
 
 const (
 	closePath = "repos/acme/gh-flow/pulls/7"
-	refPath   = "repos/acme/gh-flow/git/ref/heads/" + featBranch
-	delPath   = "repos/acme/gh-flow/git/refs/heads/" + featBranch
 )
 
 func abortEnv(t *testing.T) (*startEnv, string) {
@@ -19,7 +17,6 @@ func abortEnv(t *testing.T) (*startEnv, string) {
 	tip := e.workBranch(t, featBranch, "develop")
 	e.pages[e.prList(featBranch)] = "[" + openPR(featBranch, "develop", tip, true) + "]"
 	e.pages[cfgDevelop] = "HTTP 404"
-	e.pages[refPath] = "{}"
 	e.patchPages = map[string]string{closePath: `{"state":"closed"}`}
 	return e, tip
 }
@@ -31,6 +28,7 @@ func localBranches(t *testing.T, dir string) string {
 
 func untouched(t *testing.T, e *startEnv) {
 	t.Helper()
+	gitIn(t, e.bare, "rev-parse", "--verify", "refs/heads/"+featBranch)
 	if len(e.patches)+len(e.dels) != 0 || !strings.Contains(localBranches(t, e.dir), featBranch) {
 		t.Errorf("nothing may be changed: patches=%v dels=%v branches=%q", e.patches, e.dels, localBranches(t, e.dir))
 	}
@@ -44,8 +42,8 @@ func TestAbortClosesThePRDeletesBothBranchesAndReturnsToTheBase(t *testing.T) {
 	if len(e.patches) != 1 || e.patches[0] != closePath+` {"state":"closed"}` {
 		t.Errorf("patches = %v", e.patches)
 	}
-	if len(e.dels) != 1 || e.dels[0] != delPath {
-		t.Errorf("dels = %v", e.dels)
+	if got := gitIn(t, e.bare, "for-each-ref", "refs/heads/"+featBranch); got != "" {
+		t.Errorf("the remote branch must be deleted: %q", got)
 	}
 	if got := gitIn(t, e.dir, "branch", "--show-current"); got != "develop" {
 		t.Errorf("on %q", got)
@@ -113,9 +111,12 @@ func TestAbortRefusesAMergedPRADirtyTreeAndASharedBranch(t *testing.T) {
 
 func TestAbortCanBeRunAgainAfterAFailedStep(t *testing.T) {
 	e, _ := abortEnv(t)
-	e.delPages = map[string]string{delPath: "HTTP 500"}
+	hook := filepath.Join(e.bare, "hooks", "pre-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.run(false, "", "abort", "--yes"); err == nil {
-		t.Fatal("a failed delete must be reported")
+		t.Fatal("a refused delete must be reported")
 	}
 	if got := gitIn(t, e.dir, "branch", "--show-current"); got != featBranch {
 		t.Fatalf("it must stay on the branch to be re-run, on %q", got)
@@ -123,12 +124,15 @@ func TestAbortCanBeRunAgainAfterAFailedStep(t *testing.T) {
 	// the PR is closed now, and was never merged
 	e.pages[e.prList(featBranch)] = "[]"
 	e.pages[e.allPRs(featBranch)] = "[]"
-	e.delPages, e.patches, e.dels = nil, nil, nil
+	e.patches = nil
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.run(false, "", "abort", "--yes"); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.patches) != 0 || len(e.dels) != 1 {
-		t.Errorf("patches = %v, dels = %v", e.patches, e.dels)
+	if len(e.patches) != 0 || strings.Contains(localBranches(t, e.dir), featBranch) {
+		t.Errorf("patches = %v, branches = %q", e.patches, localBranches(t, e.dir))
 	}
 }
 
@@ -154,4 +158,32 @@ func TestAbortKeepsACommitPushedWhileItWasAsking(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	untouched(t, e)
+}
+
+// The remote branch is deleted only if it is still where it was looked at.
+func TestAbortKeepsACommitPushedWhileThePRWasBeingClosed(t *testing.T) {
+	e, _ := abortEnv(t)
+	var theirs string
+	e.onPatch = func() { theirs = e.serverCommit(t, featBranch, "late.txt", "x") }
+	if err := e.run(false, "", "abort", "--yes"); err == nil {
+		t.Fatal("the branch moved: abort must fail")
+	}
+	if theirs == "" || e.originTip(t, featBranch) != theirs {
+		t.Error("their commit must survive")
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != featBranch {
+		t.Errorf("it must stay on the branch to be re-run, on %q", got)
+	}
+}
+
+func TestAbortStopsBeforeClosingWhenItCannotReturnToTheBase(t *testing.T) {
+	e, tip := abortEnv(t)
+	gitIn(t, e.dir, "worktree", "add", "-q", filepath.Join(t.TempDir(), "wt"), "develop")
+	if err := e.run(false, "", "abort", "--yes"); err == nil {
+		t.Fatal("develop is busy in another worktree")
+	}
+	untouched(t, e)
+	if e.originTip(t, featBranch) != tip {
+		t.Error("the remote branch must stay")
+	}
 }

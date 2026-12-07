@@ -187,7 +187,7 @@ Brings the latest `origin/<target>` into the branch.
 - **After a rebase:** the tool pushes with `--force-with-lease`, and only to the branch's own name. It never force-pushes to `develop` or `main`.
 - **On a conflict:** it stops and explains how to continue (`git rebase --continue`) or abort.
 
-**Implementation status (tested):** it needs an open PR that goes into the target of its type. If the branch on `origin` has commits the clone lacks, it stops without changing anything. The merge uses the message `chore: merge <target> into <branch>`. It refuses on `develop`, with uncommitted changes or with a rebase or merge in progress.
+**Implementation status (tested):** it needs an open PR that goes into the target of its type. If the branch on `origin` has commits the clone lacks, it stops without changing anything. The merge uses the message `chore: merge <target> into <branch>`. A release is always updated with a merge, and a branch with merge commits is never rebased. It refuses on `develop`, with uncommitted changes or with a rebase or merge in progress.
 
 ### `gh flow ready`
 
@@ -238,7 +238,7 @@ not part of `gh flow`.
 Closes the PR, deletes the remote and local branches, and switches back to the base branch. It asks for
 confirmation unless `--yes` is passed, because unpushed local commits would be lost.
 
-**Implementation status (tested):** it only acts on the current branch. It refuses when the PR is already merged, with uncommitted changes or when the branch on `origin` has commits the clone lacks, even with `--yes`. Before asking it says how many unpushed commits would be lost. If a remote step fails it can be run again.
+**Implementation status (tested):** it only acts on the current branch. It refuses when the PR is already merged, with uncommitted changes or when the branch on `origin` has commits the clone lacks, even with `--yes`. Before asking it says how many unpushed commits would be lost. The remote branch is deleted with `--force-with-lease`: if somebody pushes in the meantime, it is kept. If a remote step fails it can be run again.
 
 ### `gh flow cleanup`
 

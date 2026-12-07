@@ -67,15 +67,24 @@ func newAbort(d Deps) *cobra.Command {
 			if err := repo.Fetch(base); err != nil {
 				return err
 			}
+			busy, err := repo.BusyElsewhere(base)
+			if err != nil {
+				return err
+			}
+			if busy {
+				return fmt.Errorf("%s is checked out in another worktree, so this clone cannot return to it; nothing was changed", base)
+			}
 			head, err := repo.Tip(branch)
 			if err != nil {
 				return err
 			}
-			remote, err := client.BranchExists(branch)
+			remote, err := repo.RemoteExists(branch)
 			if err != nil {
 				return err
 			}
-			// published: origin's branch holds nothing this clone lacks.
+			// published: origin's branch holds nothing this clone lacks. seen is
+			// where it was, and the only commit it may be deleted at.
+			var seen string
 			published := func() error {
 				if !remote {
 					return nil
@@ -83,17 +92,18 @@ func newAbort(d Deps) *cobra.Command {
 				if err := repo.Fetch(branch); err != nil {
 					return fmt.Errorf("cannot read origin's %s: %w", branch, err)
 				}
-				seen, err := repo.RemoteTip(branch)
+				tip, err := repo.RemoteTip(branch)
 				if err != nil {
 					return err
 				}
-				has, err := repo.IsAncestor(seen, head)
+				has, err := repo.IsAncestor(tip, head)
 				if err != nil {
 					return err
 				}
 				if !has {
 					return fmt.Errorf("origin's %s has commits this clone does not have; look at them first (git pull), nothing was changed", branch)
 				}
+				seen = tip
 				return nil
 			}
 			if err := published(); err != nil {
@@ -132,8 +142,8 @@ func newAbort(d Deps) *cobra.Command {
 				fmt.Fprintf(out, "PR #%d closed\n", pr.Number)
 			}
 			if remote {
-				if err := client.DeleteBranch(branch); err != nil {
-					return fmt.Errorf("%w; run gh flow abort again", err)
+				if err := repo.DeleteRemote(branch, seen); err != nil {
+					return fmt.Errorf("the remote branch %s was kept, because it moved or the push was refused: %w; look at it and run gh flow abort again", branch, err)
 				}
 				fmt.Fprintf(out, "Remote branch %s deleted\n", branch)
 			}

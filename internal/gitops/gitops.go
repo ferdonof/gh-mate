@@ -161,7 +161,7 @@ func (r Repo) Push(branch string) error {
 	if err := validBranch(branch); err != nil {
 		return err
 	}
-	_, err := r.run("push", "--set-upstream", "--", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
+	_, err := r.run("push", "--no-follow-tags", "--set-upstream", "--", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
 	return err
 }
 
@@ -379,7 +379,8 @@ func (r Repo) Rebase(base string) error {
 	if err := validBranch(base); err != nil {
 		return err
 	}
-	_, err := r.run("-c", "rebase.updateRefs=false", "-c", "rebase.autoStash=false", "rebase", "refs/remotes/origin/"+base)
+	_, err := r.run("-c", "rebase.updateRefs=false", "-c", "rebase.autoStash=false",
+		"rebase", "--merge", "--reapply-cherry-picks", "refs/remotes/origin/"+base)
 	return err
 }
 
@@ -388,7 +389,7 @@ func (r Repo) Merge(base, message string) error {
 	if err := validBranch(base); err != nil {
 		return err
 	}
-	_, err := r.run("-c", "merge.autoStash=false", "merge", "--no-edit", "-m", message, "refs/remotes/origin/"+base)
+	_, err := r.run("-c", "merge.autoStash=false", "merge", "--no-ff", "--no-edit", "-m", message, "refs/remotes/origin/"+base)
 	return err
 }
 
@@ -402,7 +403,7 @@ func (r Repo) PushRewritten(branch, seen string) error {
 		return fmt.Errorf("%q is not a full commit hash", seen)
 	}
 	ref := "refs/heads/" + branch
-	_, err := r.run("push", "--force-with-lease="+ref+":"+seen, "--", "origin", ref+":"+ref)
+	_, err := r.run("push", "--no-follow-tags", "--force-with-lease="+ref+":"+seen, "--", "origin", ref+":"+ref)
 	return err
 }
 
@@ -417,4 +418,46 @@ func (r Repo) LocalBranches() ([]string, error) {
 		branches = append(branches, strings.TrimPrefix(ref, "refs/heads/"))
 	}
 	return branches, nil
+}
+
+// HasMerges reports whether the branch has merge commits origin/<base> does not.
+// A rebase would drop them, with whatever was resolved or added inside.
+func (r Repo) HasMerges(branch, base string) (bool, error) {
+	if err := validBranches(branch, base); err != nil {
+		return false, err
+	}
+	out, err := r.run("rev-list", "--merges", "--max-count=1", "refs/remotes/origin/"+base+"..refs/heads/"+branch)
+	return strings.TrimSpace(out) != "", err
+}
+
+// DeleteRemote deletes the branch on origin, but only while it is still at the
+// commit that was seen. A branch that is already gone is done.
+func (r Repo) DeleteRemote(branch, seen string) error {
+	if err := validBranch(branch); err != nil {
+		return err
+	}
+	if !hexPattern.MatchString(seen) {
+		return fmt.Errorf("%q is not a full commit hash", seen)
+	}
+	ref := "refs/heads/" + branch
+	_, err := r.run("push", "--no-follow-tags", "--force-with-lease="+ref+":"+seen, "--", "origin", ":"+ref)
+	if err != nil {
+		if there, lookErr := r.RemoteExists(branch); lookErr == nil && !there {
+			return nil
+		}
+	}
+	return err
+}
+
+// BusyElsewhere reports whether another worktree has the branch checked out, so
+// this one cannot switch to it. It is not for the current branch.
+func (r Repo) BusyElsewhere(branch string) (bool, error) {
+	if err := validBranch(branch); err != nil {
+		return false, err
+	}
+	out, err := r.run("worktree", "list", "--porcelain")
+	if err != nil {
+		return false, err
+	}
+	return strings.Contains(out, "\nbranch refs/heads/"+branch+"\n"), nil
 }

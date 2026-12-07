@@ -19,7 +19,8 @@ func newUpdate(d Deps) *cobra.Command {
 		Use:   "update [--rebase|--merge]",
 		Short: "Bring the latest of the target branch into the current branch",
 		Long: "Brings the latest origin/<target> into the current branch and pushes it: a rebase while its PR is a draft, " +
-			"a merge once it is ready for review, so the reviewers' context is not rewritten. --rebase or --merge choose one.\n\n" +
+			"a merge once it is ready for review, so the reviewers' context is not rewritten. --rebase or --merge choose one. " +
+			"A release is always merged, and a branch with merge commits is never rebased.\n\n" +
 			"After a rebase it pushes with --force-with-lease, only to the branch's own name. It stops, changing nothing, " +
 			"if origin's branch has commits this clone does not have. On a conflict it stops and says how to finish or abort.",
 		Args: cobra.NoArgs,
@@ -80,7 +81,7 @@ func newUpdate(d Deps) *cobra.Command {
 				return err
 			}
 			if !has {
-				return fmt.Errorf("origin's %s has commits this clone does not have; bring them in first (git pull), nothing was changed", branch)
+				return fmt.Errorf("origin's %s has commits this clone does not have, or it was rebased here and never pushed; nothing was changed. Look with: git log %s..origin/%s", branch, branch, branch)
 			}
 			_, behind, err := repo.AheadBehind(branch, target)
 			if err != nil {
@@ -89,10 +90,25 @@ func newUpdate(d Deps) *cobra.Command {
 			out := c.OutOrStdout()
 			if behind == 0 {
 				fmt.Fprintf(out, "%s is already up to date with origin/%s\n", branch, target)
+				if head != seen {
+					fmt.Fprintf(out, "It has commits that were never pushed: git push origin %s\n", branch)
+				}
 				return nil
 			}
 
-			if rebase || (!merge && pr.Draft) {
+			// A release is cut from develop: rebasing it would rewrite develop's commits.
+			release := parsed.Kind == "release"
+			if release && rebase {
+				return errors.New("a release branch is never rebased; run gh flow update without --rebase to merge")
+			}
+			if rebase || (!merge && !release && pr.Draft) {
+				merges, err := repo.HasMerges(branch, target)
+				if err != nil {
+					return err
+				}
+				if merges {
+					return fmt.Errorf("%s has merge commits, which a rebase would drop; run: gh flow update --merge", branch)
+				}
 				push := fmt.Sprintf("git push --force-with-lease=%s:%s origin %s", branch, seen, branch)
 				if err := repo.Rebase(target); err != nil {
 					return fmt.Errorf("the rebase on origin/%s stopped: %w\nfix the conflicts, git add them and run: git rebase --continue\nthen push with: %s\nor go back with: git rebase --abort", target, err, push)

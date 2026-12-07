@@ -39,6 +39,7 @@ type env struct {
 	patches    []string          // "path body" of every PATCH
 	patchPages map[string]string // canned answers to PATCHes by exact path
 	in         io.Reader         // replaces the text typed by the user
+	onPatch    func()            // what happens while the server handles a PATCH
 	gqlErr     error
 	origin     func(dir string) (account.Remote, error)
 	now        func() time.Time
@@ -93,6 +94,9 @@ func (e *env) Do(_ string, vars map[string]interface{}, resp interface{}) error 
 func (e *env) Patch(path string, body io.Reader, resp interface{}) error {
 	data, _ := io.ReadAll(body)
 	e.patches = append(e.patches, path+" "+string(data))
+	if e.onPatch != nil {
+		e.onPatch()
+	}
 	out, ok := e.patchPages[path]
 	if !ok {
 		return errors.New("unexpected API PATCH: " + path)
