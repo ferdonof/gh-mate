@@ -29,5 +29,17 @@ fi
 
 if PLATFORMS="plan9/nope" ./scripts/build-release.sh v1.2.3 "$tmp/broken" >/dev/null 2>&1; then fail "a failed build reported success"; fi
 
+# CDPATH must not redirect a relative output directory.
+repo="$PWD"
+mkdir "$tmp/cdp"
+(cd "$tmp/cdp" && CDPATH=. PLATFORMS=linux/amd64 "$repo/scripts/build-release.sh" v1.2.3 rel >/dev/null 2>&1)
+[ -f "$tmp/cdp/rel/gh-flow_v1.2.3_linux-amd64" ] || fail "CDPATH redirected the output"
+
+# A directory that cannot be listed cannot be known to be empty.
+mkdir "$tmp/hidden" && : >"$tmp/hidden/old" && chmod 300 "$tmp/hidden"
+PLATFORMS=linux/amd64 ./scripts/build-release.sh v1.2.3 "$tmp/hidden" >/dev/null 2>&1
+chmod 700 "$tmp/hidden"
+[ "$(ls -A "$tmp/hidden")" = old ] || fail "wrote into a directory it could not list"
+
 [ "$failures" -eq 0 ] || exit 1
 echo "build-release: ok"

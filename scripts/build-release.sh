@@ -4,6 +4,7 @@
 #
 # Usage: scripts/build-release.sh vX.Y.Z <empty-or-new-directory>
 set -euo pipefail
+unset CDPATH
 
 tag="${1:-}"
 out="${2:-}"
@@ -11,8 +12,11 @@ number='(0|[1-9][0-9]*)'
 if [[ ! "$tag" =~ ^v${number}\.${number}\.${number}$ ]]; then
   echo "the tag must be vX.Y.Z" >&2; exit 2
 fi
-if [ -z "$out" ] || [ -n "$(ls -A -- "$out" 2>/dev/null)" ]; then
-  echo "the output directory must be new or empty" >&2; exit 2
+refuse_output() { echo "the output directory must be new or empty" >&2; exit 2; }
+[ -n "$out" ] || refuse_output
+if [ -e "$out" ]; then
+  listing="$(ls -A -- "$out")" || refuse_output # unreadable is not empty
+  [ -z "$listing" ] || refuse_output
 fi
 mkdir -p -- "$out"
 out="$(cd -- "$out" && pwd)"
