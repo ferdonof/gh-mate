@@ -126,9 +126,9 @@ func printChecksAndReview(out io.Writer, client *ghapi.Client, pr ghapi.PullRequ
 	}
 	var rs []finish.Review
 	for _, r := range reviews {
-		rs = append(rs, finish.Review{User: r.User, State: r.State})
+		rs = append(rs, finish.Review{User: r.User, State: r.State, Commit: r.Commit, Association: r.Association})
 	}
-	approvals, changes := finish.Reviewed(rs)
+	approvals, changes := finish.Reviewed(rs, pr.HeadSHA)
 	switch {
 	case len(changes) > 0:
 		for _, u := range changes {

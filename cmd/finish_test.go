@@ -64,10 +64,15 @@ func finishEnv(t *testing.T) (*startEnv, string) {
 	e.pages[e.prList(featBranch)] = "[" + openPR(featBranch, "develop", tip, false) + "]"
 	e.pages[cfgDevelop] = base64File("[services]\n    list = billing\n")
 	e.serveGate(tip, `{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`,
-		`{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
+		`{"total_count":0,"statuses":[]}`, approval(tip))
 	e.putPages = map[string]string{mergePath: ""}
 	e.onPut = func(string) { e.serverMerge(t, featBranch, "develop", "squash") }
 	return e, tip
+}
+
+// approval is a review that counts: of sha, by a collaborator.
+func approval(sha string) string {
+	return `[{"user":{"login":"ann"},"state":"APPROVED","commit_id":"` + sha + `","author_association":"COLLABORATOR"}]`
 }
 
 const greenRuns = `{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`
@@ -148,7 +153,7 @@ func TestFinishUnreviewedMergesWithoutAnApprovalButNotPastAChangeRequest(t *test
 
 func TestFinishWithoutAnyCheckStopsUnlessToldThereAreNone(t *testing.T) {
 	e, tip := finishEnv(t)
-	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
+	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, approval(tip))
 	if err := e.run(false, "", "finish"); err == nil || len(e.puts) != 0 || !e.onOrigin(t, featBranch) {
 		t.Fatalf("no check is not a pass: %v %v", err, e.puts)
 	}
@@ -304,7 +309,7 @@ func releaseFinish(t *testing.T) (*startEnv, string) {
 	e.pages[prPath] = openPR(branch, "main", tip, false, "release-type/minor")
 	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
 	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
-	e.serveGate(tip, greenRuns, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
+	e.serveGate(tip, greenRuns, `{"total_count":0,"statuses":[]}`, approval(tip))
 	e.putPages = map[string]string{mergePath: ""}
 	e.postPages[refsPost] = `{}`
 	e.postPages[releasesPost] = `{"id":1}`
@@ -347,7 +352,7 @@ func TestFinishAHotfixLandsOnDevelop(t *testing.T) {
 	e.pages[prPath] = openPR(branch, "main", tip, false, "release-type/patch")
 	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
 	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
-	e.serveGate(tip, greenRuns, `{"total_count":0,"statuses":[]}`, `[{"user":{"login":"ann"},"state":"APPROVED"}]`)
+	e.serveGate(tip, greenRuns, `{"total_count":0,"statuses":[]}`, approval(tip))
 	e.putPages = map[string]string{mergePath: ""}
 	e.postPages[refsPost] = `{}`
 	e.postPages[releasesPost] = `{"id":1}`
@@ -385,5 +390,28 @@ func TestFinishSaysTheMergeIsDoneWhenTheTagFailsAndHowToFinish(t *testing.T) {
 	}
 	if len(e.puts) != 1 {
 		t.Errorf("the merge must not be retried or undone: %v", e.puts)
+	}
+}
+
+func TestFinishIgnoresAnApprovalOfAnOlderCommitOrByAnOutsider(t *testing.T) {
+	for name, reviews := range map[string]func(tip string) string{
+		"older commit": func(string) string { return approval(strings.Repeat("2", 40)) },
+		"outsider": func(tip string) string {
+			return strings.Replace(approval(tip), "COLLABORATOR", "NONE", 1)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, tip := finishEnv(t)
+			e.serveGate(tip, greenRuns, `{"total_count":0,"statuses":[]}`, reviews(tip))
+			if err := e.run(false, "", "finish"); err == nil {
+				t.Fatal("must stop")
+			}
+			if !strings.Contains(e.out.String(), "approving review") {
+				t.Errorf("output: %s", e.out.String())
+			}
+			if len(e.puts)+len(e.posts) != 0 || !e.onOrigin(t, featBranch) {
+				t.Errorf("nothing may be written: %v %v", e.puts, e.posts)
+			}
+		})
 	}
 }

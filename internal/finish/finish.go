@@ -13,11 +13,16 @@ type Check struct {
 }
 
 // Review is one review of the PR, in the order GitHub lists them (oldest first).
-type Review struct{ User, State string }
+type Review struct {
+	User, State string
+	Commit      string // the commit that was reviewed
+	Association string // what the author is to the repository, as GitHub says it
+}
 
 // Input is everything the gate looks at.
 type Input struct {
 	Draft   bool
+	Head    string // the commit that would be merged
 	Checks  []Check
 	Reviews []Review
 	// Unreviewed allows a merge with no approving review, for repositories
@@ -50,21 +55,25 @@ func Gate(in Input) []string {
 		}
 	}
 
-	approvals, changes := Reviewed(in.Reviews)
+	approvals, changes := Reviewed(in.Reviews, in.Head)
 	for _, u := range changes {
 		missing = append(missing, fmt.Sprintf("%q requested changes", u))
 	}
 	if approvals == 0 && !in.Unreviewed && len(changes) == 0 {
-		missing = append(missing, "no approving review; get one, or pass --unreviewed if this repository does not require it")
+		missing = append(missing, "no approving review of the head commit by an owner, member or collaborator; get one, or pass --unreviewed if this repository does not require it")
 	}
 	return missing
 }
 
-// Reviewed counts the approvals and lists who still has changes requested. The
-// latest meaningful review of each person counts: a comment changes nothing
-// and a dismissal takes the earlier verdict back.
-func Reviewed(reviews []Review) (approvals int, changesBy []string) {
-	latest := map[string]string{}
+// Reviewed counts the approvals of head and lists who still has changes
+// requested. The latest meaningful review of each person counts: a comment
+// changes nothing and a dismissal takes the earlier verdict back.
+//
+// An approval counts only for the commit that was read, and only from an owner,
+// member or collaborator: on a public repository anyone can submit one. A
+// requested change blocks whoever asked and whenever.
+func Reviewed(reviews []Review, head string) (approvals int, changesBy []string) {
+	latest := map[string]Review{}
 	var order []string
 	for _, r := range reviews {
 		switch r.State {
@@ -72,18 +81,25 @@ func Reviewed(reviews []Review) (approvals int, changesBy []string) {
 			if _, seen := latest[r.User]; !seen {
 				order = append(order, r.User)
 			}
-			latest[r.User] = r.State
+			latest[r.User] = r
 		}
 	}
 	for _, u := range order {
-		switch latest[u] {
+		r := latest[u]
+		switch r.State {
 		case "APPROVED":
-			approvals++
+			if head != "" && r.Commit == head && trusted(r.Association) {
+				approvals++
+			}
 		case "CHANGES_REQUESTED":
 			changesBy = append(changesBy, u)
 		}
 	}
 	return approvals, changesBy
+}
+
+func trusted(association string) bool {
+	return association == "OWNER" || association == "MEMBER" || association == "COLLABORATOR"
 }
 
 func passing(conclusion string) bool {

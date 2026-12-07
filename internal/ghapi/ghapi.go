@@ -533,7 +533,8 @@ func (c *Client) Checks(sha string) ([]Check, error) {
 }
 
 // Review is one review of a PR; User is empty when the account was deleted.
-type Review struct{ User, State string }
+// Commit is empty unless it is a full 40-digit hash.
+type Review struct{ User, State, Commit, Association string }
 
 // Reviews lists the reviews of a PR, oldest first. A full page is an error,
 // because an unread review could be a requested change.
@@ -545,7 +546,9 @@ func (c *Client) Reviews(number int) ([]Review, error) {
 		User *struct {
 			Login string `json:"login"`
 		} `json:"user"`
-		State string `json:"state"`
+		State       string `json:"state"`
+		CommitID    string `json:"commit_id"`
+		Association string `json:"author_association"`
 	}
 	if err := c.rest.Get(fmt.Sprintf("repos/%s/pulls/%d/reviews?per_page=%d", c.repo, number, perPage), &list); err != nil {
 		return nil, fmt.Errorf("reading the reviews of #%d: %w", number, err)
@@ -555,7 +558,10 @@ func (c *Client) Reviews(number int) ([]Review, error) {
 	}
 	out := make([]Review, len(list))
 	for i, r := range list {
-		out[i].State = r.State
+		out[i].State, out[i].Association = r.State, r.Association
+		if shaPattern.MatchString(r.CommitID) {
+			out[i].Commit = r.CommitID
+		}
 		if r.User != nil {
 			out[i].User = r.User.Login
 		}

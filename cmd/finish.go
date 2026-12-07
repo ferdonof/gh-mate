@@ -23,7 +23,7 @@ func newFinish(d Deps) *cobra.Command {
 		Use:   "finish [--pr <number>] [--unreviewed] [--no-checks]",
 		Short: "Merge a ready pull request, delete its branch and tag a release or hotfix",
 		Long: "Checks that the PR follows the Gitflow model, is not a draft, has checks and none failed or is still running, " +
-			"has no requested change and has an approving review. If anything is missing it stops and lists it; nothing is written.\n\n" +
+			"has no requested change and has an approving review of its head commit by an owner, member or collaborator. If anything is missing it stops and lists it; nothing is written.\n\n" +
 			"Then it merges the PR with the method of its type (squash, or a merge commit for a release), pinned to the head that was checked, " +
 			"so a branch that moved after the checks is refused. The server's rules still apply. It deletes the remote branch, unless somebody pushed to it after the merge, " +
 			"and for a release or hotfix it runs gh flow tag. Last, if the clone is on the branch and clean, it switches to the target " +
@@ -102,12 +102,12 @@ func newFinish(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := finish.Input{Draft: pr.Draft, Unreviewed: unreviewed, NoChecks: noChecks}
+			in := finish.Input{Draft: pr.Draft, Head: pr.HeadSHA, Unreviewed: unreviewed, NoChecks: noChecks}
 			for _, ch := range checks {
 				in.Checks = append(in.Checks, finish.Check{Name: ch.Name, Done: ch.Done, Conclusion: ch.Conclusion})
 			}
 			for _, r := range reviews {
-				in.Reviews = append(in.Reviews, finish.Review{User: r.User, State: r.State})
+				in.Reviews = append(in.Reviews, finish.Review{User: r.User, State: r.State, Commit: r.Commit, Association: r.Association})
 			}
 			missing := finish.Gate(in)
 			if len(violations)+len(missing) > 0 {

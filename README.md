@@ -63,7 +63,8 @@ or is still running, somebody requested changes, or:
 
 - the head commit has no check at all, which is also how it looks before CI starts. Pass `--no-checks` if the
   repository has no CI.
-- there is no approving review. Pass `--unreviewed` if the repository does not require one.
+- there is no approving review of the head commit by an owner, member or collaborator. An approval given before the
+  last push, or by anyone else, does not count. Pass `--unreviewed` if the repository does not require one.
 
 Neither flag skips a failed or running check, or a requested change.
 

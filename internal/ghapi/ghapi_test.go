@@ -595,12 +595,13 @@ func TestChecksFailClosedWhenTheListIsTruncatedOrTheHashIsBad(t *testing.T) {
 }
 
 func TestReviews(t *testing.T) {
-	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/7/reviews?per_page=100": `[{"user":{"login":"ann"},"state":"APPROVED"},{"user":null,"state":"COMMENTED"}]`})
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/7/reviews?per_page=100": `[{"user":{"login":"ann"},"state":"APPROVED","commit_id":"1111111111111111111111111111111111111111","author_association":"MEMBER"},{"user":null,"state":"COMMENTED","commit_id":"not-a-hash"}]`})
 	got, err := c.Reviews(7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].User != "ann" || got[0].State != "APPROVED" || got[1].User != "" {
+	if len(got) != 2 || got[0].User != "ann" || got[0].State != "APPROVED" || got[1].User != "" ||
+		got[0].Commit != strings.Repeat("1", 40) || got[0].Association != "MEMBER" || got[1].Commit != "" {
 		t.Errorf("got %+v", got)
 	}
 	full := "["
