@@ -41,6 +41,7 @@ gh flow finish
 | `init [--login <account>]` | Registers the clone with its host, repository and account |
 | `start <type> <name> [--jira <key>] [--title <title>]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
+| `update [--rebase\|--merge]` | Brings the target branch in: rebase while draft, merge once ready |
 | `status` | Shows the branch, its PR, checks, review and position; read only |
 | `ready [--pr <n>]` | Marks the draft PR ready for review |
 | `check [--pr <n>]` | Validates a PR against the branch model |

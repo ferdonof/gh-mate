@@ -304,3 +304,104 @@ func (r Repo) AheadBehind(branch, base string) (ahead, behind int, err error) {
 	}
 	return ahead, behind, nil
 }
+
+// InProgress names the operation git is in the middle of, or "".
+func (r Repo) InProgress() (string, error) {
+	for _, s := range []struct{ path, name string }{{"rebase-merge", "rebase"}, {"rebase-apply", "rebase"}, {"MERGE_HEAD", "merge"}} {
+		out, err := r.run("rev-parse", "--git-path", s.path)
+		if err != nil {
+			return "", err
+		}
+		p := strings.TrimSpace(out)
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(r.Dir, p)
+		}
+		_, err = os.Stat(p)
+		switch {
+		case err == nil:
+			return s.name, nil
+		case !errors.Is(err, os.ErrNotExist):
+			return "", err
+		}
+	}
+	return "", nil
+}
+
+func (r Repo) commit(ref string) (string, error) {
+	out, err := r.run("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	sha := strings.TrimSpace(out)
+	if !hexPattern.MatchString(sha) {
+		return "", fmt.Errorf("unexpected rev-parse output %q", out)
+	}
+	return sha, nil
+}
+
+// Tip is the commit of a local branch.
+func (r Repo) Tip(branch string) (string, error) {
+	if err := validBranch(branch); err != nil {
+		return "", err
+	}
+	return r.commit("refs/heads/" + branch)
+}
+
+// RemoteTip is the commit of origin/<branch> as of the last fetch.
+func (r Repo) RemoteTip(branch string) (string, error) {
+	if err := validBranch(branch); err != nil {
+		return "", err
+	}
+	return r.commit("refs/remotes/origin/" + branch)
+}
+
+// IsAncestor reports whether the history of commit b contains commit a. A commit
+// the clone does not have is an error, never a "yes".
+func (r Repo) IsAncestor(a, b string) (bool, error) {
+	if !hexPattern.MatchString(a) || !hexPattern.MatchString(b) {
+		return false, fmt.Errorf("%q and %q must be full commit hashes", a, b)
+	}
+	cmd := exec.Command("git", "-C", r.Dir, "merge-base", "--is-ancestor", a, b) // #nosec G204 -- full commit hashes, no shell
+	err := cmd.Run()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &ee) && ee.ExitCode() == 1:
+		return false, nil
+	}
+	return false, fmt.Errorf("comparing %s with %s: %w", a, b, err)
+}
+
+// Rebase replays the checked-out branch on origin/<base>. The user's
+// configuration must not stash their work or move other branches along.
+func (r Repo) Rebase(base string) error {
+	if err := validBranch(base); err != nil {
+		return err
+	}
+	_, err := r.run("-c", "rebase.updateRefs=false", "-c", "rebase.autoStash=false", "rebase", "refs/remotes/origin/"+base)
+	return err
+}
+
+// Merge merges origin/<base> into the checked-out branch.
+func (r Repo) Merge(base, message string) error {
+	if err := validBranch(base); err != nil {
+		return err
+	}
+	_, err := r.run("-c", "merge.autoStash=false", "merge", "--no-edit", "-m", message, "refs/remotes/origin/"+base)
+	return err
+}
+
+// PushRewritten force pushes a rewritten branch to its own name, and only while
+// origin still has the commit that was seen: anybody's later push is kept.
+func (r Repo) PushRewritten(branch, seen string) error {
+	if err := validBranch(branch); err != nil {
+		return err
+	}
+	if !hexPattern.MatchString(seen) {
+		return fmt.Errorf("%q is not a full commit hash", seen)
+	}
+	ref := "refs/heads/" + branch
+	_, err := r.run("push", "--force-with-lease="+ref+":"+seen, "--", "origin", ref+":"+ref)
+	return err
+}

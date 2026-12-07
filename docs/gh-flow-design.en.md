@@ -187,6 +187,8 @@ Brings the latest `origin/<target>` into the branch.
 - **After a rebase:** the tool pushes with `--force-with-lease`, and only to the branch's own name. It never force-pushes to `develop` or `main`.
 - **On a conflict:** it stops and explains how to continue (`git rebase --continue`) or abort.
 
+**Implementation status (tested):** it needs an open PR that goes into the target of its type. If the branch on `origin` has commits the clone lacks, it stops without changing anything. The merge uses the message `chore: merge <target> into <branch>`. It refuses on `develop`, with uncommitted changes or with a rebase or merge in progress.
+
 ### `gh flow ready`
 
 Marks the draft PR ready for review. The REST API does not allow it; it uses the GraphQL mutation `markPullRequestReadyForReview`.

@@ -188,6 +188,8 @@ Trae a la rama lo último de `origin/<destino>`.
 - **Después de un rebase:** pushea con `--force-with-lease`, y solo al nombre de su propia rama. Nunca hace force push a `develop` ni a `main`.
 - **Ante un conflicto:** se detiene y explica cómo continuar (`git rebase --continue`) o abortar.
 
+**Estado de la implementación (probado con tests):** necesita una PR abierta que vaya al destino de su tipo. Si la rama de `origin` tiene commits que el clon no tiene, se detiene sin cambiar nada. El merge usa el mensaje `chore: merge <destino> into <rama>`. Se niega en `develop`, con cambios sin commitear o con un rebase o merge a medias.
+
 ### `gh flow ready`
 
 Marca la PR en draft como lista para revisión. La API REST no lo permite; usa la mutación GraphQL `markPullRequestReadyForReview`.
