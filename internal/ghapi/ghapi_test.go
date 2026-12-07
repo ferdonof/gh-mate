@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -704,5 +705,16 @@ func TestPullCommits(t *testing.T) {
 	c, _ = newClient(t, map[string]string{path: full})
 	if _, err := c.PullCommits(7); err == nil {
 		t.Error("a full page must be an error: an unread commit is not a pass")
+	}
+}
+
+// GitHub answers a spent rate limit with 403 too: that is not a refusal.
+func TestARateLimitIsNotARefusal(t *testing.T) {
+	limited := &api.HTTPError{StatusCode: 403, Headers: http.Header{"X-Ratelimit-Remaining": {"0"}}}
+	if protectionRefused(limited) {
+		t.Error("a rate limit must be an error")
+	}
+	if !protectionRefused(&api.HTTPError{StatusCode: 403, Headers: http.Header{}}) {
+		t.Error("a plain 403 is a refusal")
 	}
 }

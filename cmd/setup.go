@@ -41,6 +41,9 @@ jobs:
       - uses: ferdonof/gh-flow@%s
 `
 
+// workflowBefore is everything the written workflow holds before the commit.
+var workflowBefore, _, _ = strings.Cut(workflow, "%s")
+
 var revisionPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // buildRevision is the commit this binary was built from, or "" when it is not
@@ -122,26 +125,23 @@ func (i installer) run(s setup) error {
 		return err
 	}
 	wrote = wrote || added
-	if err := i.protect(s.protect, main); err != nil {
-		return err
-	}
 
 	// The default is "main": any other name must be declared, or no command
 	// would find the branch.
 	if main != "" && main != cfg.Main {
-		if !created && !hooked && !wrote {
+		if created || hooked || wrote || s.protect {
+			if err := i.setConfig(top, "flow.main", main); err != nil {
+				return err
+			}
+			wrote = true
+		} else {
 			fmt.Fprintf(i.out, "The main branch is %s: declare it in %s under [flow] as main = %s\n", main, configFile, main)
-			return nil
 		}
-		if err := i.setConfig(top, "flow.main", main); err != nil {
-			return err
-		}
-		wrote = true
 	}
 	if wrote {
 		fmt.Fprintln(i.out, "Commit what was written through a pull request, starting with: git switch -c chore/gitflow-setup")
 	}
-	return nil
+	return i.protect(s.protect, main)
 }
 
 // mainBranch is the main branch of origin as the clone last saw it: the
@@ -288,7 +288,9 @@ func (i installer) protect(flag bool, main string) error {
 	if !i.wants(flag, "Protect "+main+" and develop on GitHub (pull request required, administrators included)?") {
 		return nil
 	}
-	const advisory = "GitHub does not let you protect branches here (a private repository needs a paid plan, and you need admin rights): the Gitflow rules are advisory only"
+	refused := func(branch string) {
+		fmt.Fprintf(i.out, "%s was not protected: GitHub refused (a private repository needs a paid plan, and you need admin rights), so the Gitflow rules are advisory only there\n", branch)
+	}
 	for _, branch := range []string{main, model.Develop} {
 		exists, err := i.repo.RemoteExists(branch)
 		if err != nil {
@@ -300,8 +302,8 @@ func (i installer) protect(flag bool, main string) error {
 		}
 		protected, err := i.api.Protected(branch)
 		if errors.Is(err, ghapi.ErrProtectionUnavailable) {
-			fmt.Fprintln(i.out, advisory)
-			return nil
+			refused(branch)
+			continue
 		}
 		if err != nil {
 			return err
@@ -316,8 +318,8 @@ func (i installer) protect(flag bool, main string) error {
 		}
 		err = i.api.Protect(branch, check)
 		if errors.Is(err, ghapi.ErrProtectionUnavailable) {
-			fmt.Fprintln(i.out, advisory)
-			return nil
+			refused(branch)
+			continue
 		}
 		if err != nil {
 			return err
@@ -331,14 +333,16 @@ func (i installer) protect(flag bool, main string) error {
 	return nil
 }
 
-// requirableCheck is the check to require on the branch, "" when it does not
-// carry the workflow: a check that never runs would block every pull request.
+// requirableCheck is the check to require on the branch, "" unless it carries
+// the workflow exactly as gh flow writes it: only that one is known to report
+// on every pull request, and a check that never reports blocks them all.
 func (i installer) requirableCheck(branch string) (string, error) {
 	data, found, err := i.api.File(workflowPath, branch)
 	if err != nil {
 		return "", err
 	}
-	if !found || !strings.Contains(string(data), "\n  check:\n") || !strings.Contains(string(data), "uses: ferdonof/gh-flow@") {
+	rest, ok := strings.CutPrefix(string(data), workflowBefore)
+	if !found || !ok || !revisionPattern.MatchString(strings.TrimSuffix(rest, "\n")) {
 		return "", nil
 	}
 	return "check", nil

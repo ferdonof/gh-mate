@@ -674,7 +674,13 @@ var ErrProtectionUnavailable = errors.New("branch protection is not available to
 
 func protectionRefused(err error) bool {
 	var httpErr *api.HTTPError
-	return errors.As(err, &httpErr) && (httpErr.StatusCode == 403 || httpErr.StatusCode == 404)
+	return errors.As(err, &httpErr) && (httpErr.StatusCode == 404 || forbidden(httpErr))
+}
+
+// forbidden is a 403 that is about rights: GitHub also answers a spent rate
+// limit with 403, and that says nothing about the repository.
+func forbidden(e *api.HTTPError) bool {
+	return e.StatusCode == 403 && e.Headers.Get("X-RateLimit-Remaining") != "0"
 }
 
 // Protected reports whether the branch already has a protection rule. Any
@@ -691,7 +697,7 @@ func (c *Client) Protected(branch string) (bool, error) {
 		return true, nil
 	case isNotFound(err):
 		return false, nil
-	case errors.As(err, &httpErr) && httpErr.StatusCode == 403:
+	case errors.As(err, &httpErr) && forbidden(httpErr):
 		return false, ErrProtectionUnavailable
 	}
 	return false, fmt.Errorf("reading the protection of %q: %w", branch, err)

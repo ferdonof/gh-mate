@@ -145,8 +145,8 @@ never replacing one and never writing into a configured `core.hooksPath`. `--con
 that does not know it exactly writes nothing. The clone is untrusted: nothing is written through a symlink. The written
 files reach the repository through a pull request.
 `--protect` protects the main branch and `develop`: pull request required (no approvals), administrators included, no force
-push or deletion. The check is required only on a branch that already carries the workflow, because a check that never runs
-blocks every PR. The API replaces the whole rule, so an existing one is never touched. Where plan or permissions refuse,
+push or deletion. The check is required only on a branch that already carries the workflow exactly as written by `init`,
+because a check that never reports blocks every PR. The API replaces the whole rule, so an existing one is never touched. Where plan or permissions refuse,
 `init` says the rules are advisory only; any other failure is an error.
 
 ### `gh flow start <type> <name in words> [--title <t>] [--branch-only]`

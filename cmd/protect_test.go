@@ -96,3 +96,53 @@ func TestInitDoesNotProtectUnlessAccepted(t *testing.T) {
 		t.Errorf("asked and declined: puts=%v out=%s", e.puts, e.out)
 	}
 }
+
+// Only the workflow gh flow writes is known to report the check on every pull
+// request: an edited one may rename the job or filter the branches.
+func TestInitProtectDoesNotRequireTheCheckOfAnEditedWorkflow(t *testing.T) {
+	written := fmt.Sprintf(workflow, rev)
+	for name, edited := range map[string]string{
+		"renamed job":   strings.Replace(written, "  check:\n", "  check:\n    name: Gitflow\n", 1),
+		"branch filter": strings.Replace(written, "  pull_request:\n", "  pull_request:\n    branches: [main]\n", 1),
+		"not pinned":    fmt.Sprintf(workflow, "v1"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := protectEnv(t)
+			e.pages[workflowOnDev] = base64File(edited)
+			if err := e.run(false, "", "init", "--login", "alice", "--protect"); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(strings.Join(e.puts, "\n"), `"contexts"`) {
+				t.Errorf("no check may be required: %v", e.puts)
+			}
+		})
+	}
+}
+
+// A refusal on one branch says which one, and does not deny what was done.
+func TestInitProtectReportsARefusalPerBranch(t *testing.T) {
+	e := protectEnv(t)
+	e.putPages[protectDevelop] = "HTTP 403"
+	if err := e.run(false, "", "init", "--login", "alice", "--protect"); err != nil {
+		t.Fatal(err)
+	}
+	out := e.out.String()
+	if !strings.Contains(out, "main is protected") || !strings.Contains(out, "develop was not protected") || strings.Contains(out, "main was not protected") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+// A failed protection must not leave a master repository undeclared.
+func TestInitProtectFailureStillDeclaresMaster(t *testing.T) {
+	e := setupEnv(t)
+	gitIn(t, e.bare, "branch", "-m", "main", "master")
+	gitIn(t, e.bare, "symbolic-ref", "HEAD", "refs/heads/master")
+	gitIn(t, e.dir, "fetch", "-q", "--prune", "origin")
+	e.pages["repos/acme/gh-flow/branches/master/protection"] = "HTTP 500"
+	if err := e.run(false, "", "init", "--login", "alice", "--develop", "--protect"); err == nil {
+		t.Error("expected an error")
+	}
+	if !strings.Contains(read(t, e, ".gh-flow"), "main = master") {
+		t.Errorf(".gh-flow = %q", read(t, e, ".gh-flow"))
+	}
+}
