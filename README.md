@@ -2,8 +2,8 @@
 
 `gh flow` is a GitHub CLI extension that guides developers through the Gitflow branch lifecycle.
 
-**Status:** first implementation. The local commands below work. Running `gh flow check` in CI, to enforce the model
-on the server, is not implemented yet. GitHub Enterprise and branch protection rules are not verified.
+**Status:** first implementation. The local commands below work. The GitHub Action that runs `gh flow check` in CI is
+covered by tests but has not run on a real runner yet. GitHub Enterprise and branch protection rules are not verified.
 
 ## Install
 
@@ -43,6 +43,31 @@ gh flow finish
 
 `--jira` is required for `feature`, `bugfix` and `hotfix`. Run `gh flow <command> --help` for the details.
 
+## Check pull requests in CI
+
+Add a workflow to the repository to validate, and make its job a required check. Pin the action to a full commit SHA.
+
+```yaml
+name: gitflow
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ferdonof/gh-flow@<commit-sha>
+```
+
+No checkout is needed: the action reads the pull request and `.gh-flow` through the API. While this repository is
+private, only repositories allowed under its Settings → Actions → Access can use the action. A workflow file can be
+changed by the pull request it validates; see [design §4](docs/gh-flow-design.en.md#single-source-of-truth).
+
 ## Documents
 
 | Document | English | Spanish |
@@ -53,4 +78,4 @@ gh flow finish
 
 After cloning, enable the security gate once: `scripts/install-hooks.sh`. It runs `scripts/check.sh`
 (format, vet, staticcheck, gosec, govulncheck, module verification, secrets scan, race tests) before every commit and
-push.
+push. The `security gate` workflow runs it again on GitHub.
