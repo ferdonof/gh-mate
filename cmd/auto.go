@@ -45,7 +45,7 @@ func awaitReady(ctx context.Context, w *waiter, client *ghapi.Client, pr ghapi.P
 		case len(violations)+len(missing) == 0:
 			// CI may still be adding jobs: after a wait, the checks have to
 			// be seen passing twice.
-			if w.spent == 0 || held {
+			if w.deadline.IsZero() || held {
 				return pr, nil
 			}
 			held = true
@@ -75,29 +75,34 @@ func awaitReady(ctx context.Context, w *waiter, client *ghapi.Client, pr ghapi.P
 
 // waiter paces finish --auto. Nothing is written while it waits.
 type waiter struct {
-	auto    bool
-	out     io.Writer
-	sleep   func(context.Context, time.Duration) error
-	timeout time.Duration
-	spent   time.Duration
-	said    string
+	auto     bool
+	out      io.Writer
+	sleep    func(context.Context, time.Duration) error
+	now      func() time.Time
+	timeout  time.Duration
+	deadline time.Time // zero until the first wait
+	said     string
 }
 
 // wait says what is being waited for, when that changes, and pauses.
 func (w *waiter) wait(ctx context.Context, number int, pending []string) error {
-	// The confirming read of checks that passed is not cut off.
-	if len(pending) > 0 && w.spent >= w.timeout {
-		return fmt.Errorf("PR #%d was still not ready after waiting %s; nothing was merged", number, w.timeout)
+	if w.deadline.IsZero() {
+		w.deadline = w.now().Add(w.timeout)
+	}
+	pause := pollEvery
+	// Nothing pending is the confirming read of checks that passed: it is
+	// never cut off.
+	if len(pending) > 0 {
+		left := w.deadline.Sub(w.now())
+		if left <= 0 {
+			return fmt.Errorf("PR #%d was still not ready after waiting %s; nothing was merged", number, w.timeout)
+		}
+		pause = min(pause, left)
 	}
 	if now := strings.Join(pending, "\n  "); len(pending) > 0 && now != w.said {
 		fmt.Fprintf(w.out, "Waiting for PR #%d (up to %s, Ctrl-C stops without merging):\n  %s\n", number, w.timeout, now)
 		w.said = now
 	}
-	pause := pollEvery
-	if left := w.timeout - w.spent; len(pending) > 0 && left < pause {
-		pause = left
-	}
-	w.spent += pause
 	return w.sleep(ctx, pause)
 }
 
@@ -108,6 +113,12 @@ func reread(client *ghapi.Client, first ghapi.PullRequest) (ghapi.PullRequest, e
 	switch {
 	case err != nil:
 		return now, err
+	case now.Merged:
+		hint := ""
+		if strings.HasPrefix(first.Head, "release/") || strings.HasPrefix(first.Head, "hotfix/") {
+			hint = fmt.Sprintf("; to tag it, run: gh mate tag --pr %d", first.Number)
+		}
+		return now, fmt.Errorf("PR #%d was merged by someone else while waiting; this command did nothing%s", first.Number, hint)
 	case now.State != "open":
 		return now, fmt.Errorf("PR #%d is not open any more; nothing was merged", first.Number)
 	case now.HeadSHA != first.HeadSHA || now.Head != first.Head || now.HeadRepo != first.HeadRepo:

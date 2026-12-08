@@ -21,7 +21,10 @@ func autoEnv(t *testing.T, runs string, step func(e *startEnv, tip string, n int
 	e.serveGate(tip, runs, `{"total_count":0,"statuses":[]}`, approval(tip))
 	e.pages[prPath] = openPR(featBranch, "develop", tip, false)
 	waits := new(int)
-	e.sleep = func(context.Context, time.Duration) error {
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	e.now = func() time.Time { return clock }
+	e.sleep = func(_ context.Context, d time.Duration) error {
+		clock = clock.Add(d)
 		*waits++
 		if *waits > 500 {
 			return errors.New("it never stops")
@@ -165,8 +168,37 @@ func TestFinishAutoAppliesTheConfigurationOfTheTargetAsItIsAtTheMerge(t *testing
 func TestFinishAutoNeverSleepsPastItsTimeout(t *testing.T) {
 	e, _, _ := autoEnv(t, runningRuns, nil)
 	var slept time.Duration
-	e.sleep = func(_ context.Context, d time.Duration) error { slept += d; return nil }
+	tick := e.sleep
+	e.sleep = func(ctx context.Context, d time.Duration) error { slept += d; return tick(ctx, d) }
 	if err := e.run(false, "", "finish", "--auto", "--timeout", "30s"); err == nil || slept != 30*time.Second {
 		t.Errorf("err=%v slept=%s", err, slept)
+	}
+}
+
+// Slow API reads count against the timeout like the pauses do.
+func TestFinishAutoTimeoutIsTimeOnTheClock(t *testing.T) {
+	e, _, waits := autoEnv(t, runningRuns, nil)
+	clock := e.now()
+	e.now = func() time.Time { return clock }
+	e.sleep = func(_ context.Context, d time.Duration) error {
+		*waits++
+		if *waits > 500 {
+			return errors.New("it never stops")
+		}
+		clock = clock.Add(d + time.Minute) // a round of slow reads
+		return nil
+	}
+	if err := e.run(false, "", "finish", "--auto", "--timeout", "3m"); err == nil || *waits != 3 {
+		t.Errorf("err=%v waits=%d", err, *waits)
+	}
+}
+
+func TestFinishAutoSaysWhenSomebodyElseMergedThePR(t *testing.T) {
+	e, _, _ := autoEnv(t, runningRuns, func(e *startEnv, tip string, _ int) {
+		e.pages[prPath] = strings.Replace(openPR(featBranch, "develop", tip, false), `"state":"open"`, `"state":"closed","merged":true`, 1)
+	})
+	err := e.run(false, "", "finish", "--auto")
+	if err == nil || len(e.puts) != 0 || !strings.Contains(err.Error(), "merged by someone else") {
+		t.Errorf("err=%v puts=%v", err, e.puts)
 	}
 }

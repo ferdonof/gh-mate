@@ -281,7 +281,7 @@ Una pantalla con las ramas locales del modelo y las PRs abiertas de la cuenta re
     - **Qué espera:** solo checks en ejecución, un check requerido que aún no está o un commit que todavía no tiene checks. Todo lo demás (un check fallido, falta de aprobación, cambios pedidos, un draft, conflictos, una regla del modelo incumplida) lo detiene en el acto.
     - **Qué mergea:** solo el commit que miró al principio. Un commit nuevo, otra base o una PR cerrada terminan la espera sin mergear nada. Todas las guardas se vuelven a leer cada vez, cada 20 segundos.
     - **Jobs tardíos:** después de esperar, los checks tienen que verse en verde dos veces antes del merge. Como sin `--auto`, un check no requerido que se registre después no se detecta.
-    - **Límites:** `--timeout` (30 minutos por defecto). Una lectura fallida de la API termina el comando; ejecútalo de nuevo. Cerrar la terminal o Ctrl-C no mergea nada. Con `--dry-run` no espera.
+    - **Límites:** `--timeout` (30 minutos por defecto) es tiempo de reloj; después no empieza ninguna espera nueva, aunque los checks que acaban de pasar conservan su lectura de confirmación. Una PR que otra persona mergee mientras tanto se informa como tal. Una lectura fallida de la API termina el comando; ejecútalo de nuevo. Cerrar la terminal o Ctrl-C no mergea nada. Con `--dry-run` no espera.
 
 ### `gh mate tag [--pr <número>]`
 

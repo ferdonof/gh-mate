@@ -278,7 +278,7 @@ A screen with the local branches of the model and the registered account's open 
     - **What it waits for:** only checks that are running, a required check that is not there yet, or a commit with no check yet. Anything else (a failed check, a missing approval, a requested change, a draft, conflicts, a broken model rule) stops it at once.
     - **What it merges:** only the commit it first looked at. A new commit, a new base or a closed PR ends the wait with nothing merged. Every guard is read again each time, every 20 seconds.
     - **Late jobs:** after waiting, the checks must be seen passing twice before the merge. As without `--auto`, a check that is not required and registers after that is not detected.
-    - **Limits:** `--timeout` (30 minutes by default). A failed API read ends the command; run it again. Closing the terminal or Ctrl-C merges nothing. With `--dry-run` it does not wait.
+    - **Limits:** `--timeout` (30 minutes by default) is time on the clock; no new wait starts after it, though checks that have just passed still get their confirming read. A PR that somebody else merges meanwhile is reported as such. A failed API read ends the command; run it again. Closing the terminal or Ctrl-C merges nothing. With `--dry-run` it does not wait.
 
 ### `gh mate tag [--pr <number>]`
 

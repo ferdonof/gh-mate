@@ -98,6 +98,9 @@ func newFinish(d Deps) *cobra.Command {
 			if w.sleep == nil {
 				w.sleep = sleep
 			}
+			if w.now = d.Now; w.now == nil {
+				w.now = time.Now
+			}
 			// Read on every round: the target's policy can change during a wait.
 			var cfg config.Config
 			pr, err = awaitReady(c.Context(), w, client, pr, func(pr ghapi.PullRequest) ([]check.Violation, finish.Input, error) {
