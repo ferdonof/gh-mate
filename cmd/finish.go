@@ -93,21 +93,21 @@ func newFinish(d Deps) *cobra.Command {
 				return fmt.Errorf("PR #%d has no readable head commit; nothing was merged", pr.Number)
 			}
 
-			data, _, err := client.File(".gh-mate", pr.Base)
-			if err != nil {
-				return err
-			}
-			cfg, err := config.Parse(data)
-			if err != nil {
-				return err
-			}
-
 			out, errOut := c.OutOrStdout(), c.ErrOrStderr()
 			w := &waiter{out: out, sleep: d.Sleep, timeout: timeout, auto: auto && !dry}
 			if w.sleep == nil {
 				w.sleep = sleep
 			}
+			// Read on every round: the target's policy can change during a wait.
+			var cfg config.Config
 			pr, err = awaitReady(c.Context(), w, client, pr, func(pr ghapi.PullRequest) ([]check.Violation, finish.Input, error) {
+				data, _, err := client.File(".gh-mate", pr.Base)
+				if err != nil {
+					return nil, finish.Input{}, err
+				}
+				if cfg, err = config.Parse(data); err != nil {
+					return nil, finish.Input{}, err
+				}
 				violations, in, err := inspect(client, pr, cfg)
 				in.Unreviewed, in.NoChecks = unreviewed, noChecks
 				return violations, in, err

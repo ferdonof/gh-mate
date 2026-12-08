@@ -93,8 +93,12 @@ func (w *waiter) wait(ctx context.Context, number int, pending []string) error {
 		fmt.Fprintf(w.out, "Waiting for PR #%d (up to %s, Ctrl-C stops without merging):\n  %s\n", number, w.timeout, now)
 		w.said = now
 	}
-	w.spent += pollEvery
-	return w.sleep(ctx, pollEvery)
+	pause := pollEvery
+	if left := w.timeout - w.spent; len(pending) > 0 && left < pause {
+		pause = left
+	}
+	w.spent += pause
+	return w.sleep(ctx, pause)
 }
 
 // reread is the PR as it is now. What is merged is what was first looked at, so

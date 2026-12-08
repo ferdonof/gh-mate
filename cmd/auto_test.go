@@ -149,3 +149,24 @@ func TestFinishAutoDryRunDoesNotWait(t *testing.T) {
 		t.Errorf("out = %s", e.out)
 	}
 }
+
+// The policy of the target can change during a long wait.
+func TestFinishAutoAppliesTheConfigurationOfTheTargetAsItIsAtTheMerge(t *testing.T) {
+	e, _, _ := autoEnv(t, runningRuns, func(e *startEnv, tip string, _ int) {
+		e.pages[cfgDevelop] = base64File("[services]\n    list = billing\n[commits]\n    convention = conventional\n")
+		e.pages["repos/acme/gh-mate/pulls/7/commits?per_page=100"] = `[{"commit":{"message":"not conventional"}}]`
+		checksOf(e, tip, greenRuns)
+	})
+	if err := e.run(false, "", "finish", "--auto"); err == nil || len(e.puts) != 0 || !strings.Contains(e.out.String(), "[commits]") {
+		t.Errorf("err=%v puts=%v\n%s", err, e.puts, e.out)
+	}
+}
+
+func TestFinishAutoNeverSleepsPastItsTimeout(t *testing.T) {
+	e, _, _ := autoEnv(t, runningRuns, nil)
+	var slept time.Duration
+	e.sleep = func(_ context.Context, d time.Duration) error { slept += d; return nil }
+	if err := e.run(false, "", "finish", "--auto", "--timeout", "30s"); err == nil || slept != 30*time.Second {
+		t.Errorf("err=%v slept=%s", err, slept)
+	}
+}
