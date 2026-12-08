@@ -178,7 +178,7 @@ func newFinish(d Deps) *cobra.Command {
 func inspect(client *ghapi.Client, pr ghapi.PullRequest, cfg config.Config) ([]check.Violation, finish.Input, error) {
 	in := finish.Input{Draft: pr.Draft, Head: pr.HeadSHA}
 	violations, err := check.Validate(check.Input{Head: pr.Head, Base: pr.Base, Labels: pr.Labels, Config: cfg, Tags: client.Tags,
-		Title: pr.Title, Commits: func() ([]string, error) { return client.PullCommits(pr.Number) }})
+		Title: pr.Title, Commits: func() ([]string, error) { return client.PullCommits(pr.Number) }, Listed: listed(client, pr)})
 	if err != nil {
 		return nil, in, err
 	}

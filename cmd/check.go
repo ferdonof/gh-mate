@@ -7,10 +7,22 @@ import (
 	"github.com/spf13/cobra"
 
 	"gh-mate/internal/account"
+	"gh-mate/internal/changelog"
 	"gh-mate/internal/check"
 	"gh-mate/internal/config"
 	"gh-mate/internal/ghapi"
 )
+
+// listed reads, on the head of the PR, which changelog sections list it.
+func listed(client *ghapi.Client, pr ghapi.PullRequest) func(string) ([]string, error) {
+	return func(service string) ([]string, error) {
+		data, _, err := client.FileUpTo(changelogFile, pr.HeadSHA, ghapi.MaxChangelogSize)
+		if err != nil {
+			return nil, err
+		}
+		return changelog.Listed(string(data), service, pr.Number), nil
+	}
+}
 
 func newCheck(d Deps) *cobra.Command {
 	var number int
@@ -20,6 +32,7 @@ func newCheck(d Deps) *cobra.Command {
 		Long: "Validates a pull request against the fixed Gitflow model: the branch type, the target branch, the release-type label " +
 			"and, on a release/*, that the version in the name is still the next one after the latest tag. " +
 			"When .gh-mate lists several services, a hotfix/* PR also needs exactly one service/<name> label naming one of them. " +
+			"The CHANGELOG.md of an open hotfix must not list it under a version that is already tagged. " +
 			"When .gh-mate declares commits.convention, it also validates the title and the commits of a squashed PR.\n\n" +
 			"The parameters in .gh-mate are read from the PR's TARGET branch, never from its head, so a PR cannot change the rules it is validated with.\n\n" +
 			"Inside GitHub Actions it needs no registered clone: it takes the repository from the runner, the token from GH_TOKEN or GITHUB_TOKEN, and --pr is required.\n\n" +
@@ -72,8 +85,12 @@ func newCheck(d Deps) *cobra.Command {
 				return err
 			}
 
-			violations, err := check.Validate(check.Input{Head: pr.Head, Base: pr.Base, Labels: pr.Labels, Config: cfg, Tags: client.Tags,
-				Title: pr.Title, Commits: func() ([]string, error) { return client.PullCommits(pr.Number) }})
+			in := check.Input{Head: pr.Head, Base: pr.Base, Labels: pr.Labels, Config: cfg, Tags: client.Tags,
+				Title: pr.Title, Commits: func() ([]string, error) { return client.PullCommits(pr.Number) }}
+			if !pr.Merged {
+				in.Listed = listed(client, pr)
+			}
+			violations, err := check.Validate(in)
 			if err != nil {
 				return err
 			}

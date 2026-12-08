@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gh-mate/internal/commitmsg"
@@ -26,6 +27,9 @@ type Input struct {
 	Config  config.Config // read from the PR's TARGET branch, never from its head
 	// Tags returns the names of the tags that start with prefix.
 	Tags func(prefix string) ([]string, error)
+	// Listed returns the versions of the service whose CHANGELOG.md section, on
+	// the head of the PR, lists it. Nil for a PR that is already merged.
+	Listed func(service string) ([]string, error)
 }
 
 // Violation is one broken rule.
@@ -64,6 +68,14 @@ func Validate(in Input) ([]Violation, error) {
 		}
 	}
 
+	if p.Kind == "hotfix" && in.Listed != nil {
+		sv, err := checkSection(in)
+		if err != nil {
+			return nil, err
+		}
+		vs = append(vs, sv...)
+	}
+
 	// Only a squashed branch: its title becomes the commit on the target. A
 	// release and a sync are merged and keep their history.
 	if in.Config.Convention != "" && p.Def.Merge == "squash" {
@@ -80,6 +92,40 @@ func Validate(in Input) ([]Violation, error) {
 			return nil, err
 		}
 		vs = append(vs, rv...)
+	}
+	return vs, nil
+}
+
+// checkSection refuses a hotfix whose changelog section carries a version that
+// was tagged without it: another release or hotfix of the service came first.
+func checkSection(in Input) ([]Violation, error) {
+	service := ""
+	switch {
+	case len(in.Config.Services) == 1:
+		service = in.Config.Services[0]
+	case len(in.Config.Services) > 1:
+		var ok bool
+		if service, ok = HotfixService(in.Labels, in.Config.Services); !ok {
+			return nil, nil // the service label rule already failed
+		}
+	}
+	versions, err := in.Listed(service)
+	if err != nil || len(versions) == 0 {
+		return nil, err
+	}
+	prefix := ""
+	if service != "" {
+		prefix = service + "/"
+	}
+	tags, err := in.Tags(prefix)
+	if err != nil {
+		return nil, fmt.Errorf("reading the tags: %w", err)
+	}
+	var vs []Violation
+	for _, v := range versions {
+		if slices.Contains(tags, prefix+v) {
+			vs = append(vs, Violation{"changelog", fmt.Sprintf("CHANGELOG.md lists this hotfix under %q, which is already tagged without it; run the same gh mate start hotfix command again", prefix+v)})
+		}
 	}
 	return vs, nil
 }

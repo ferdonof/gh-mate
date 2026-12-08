@@ -189,7 +189,7 @@ func newStart(d Deps) *cobra.Command {
 			}
 			// After the PR exists, so the section can list it.
 			if p.Def.Kind == "hotfix" {
-				if err := writeHotfixChangelog(c.ErrOrStderr(), d, gitops.Repo{Dir: d.Dir}, p, pr.Number); err != nil {
+				if err := writeHotfixChangelog(c.ErrOrStderr(), d, client, gitops.Repo{Dir: d.Dir}, p, pr.Number); err != nil {
 					return fmt.Errorf("%w (PR #%d is open; run the same command again to finish)", err, pr.Number)
 				}
 			}
@@ -408,7 +408,7 @@ func sameServices(client *ghapi.Client, develop config.Config) error {
 // the root of the repository, commits it and pushes the branch. It is safe to
 // repeat: a section already there is left as it is, added is false and kept is
 // its body.
-func commitChangelog(r gitops.Repo, p plan.Plan, section func() (string, error)) (kept string, added bool, err error) {
+func commitChangelog(r gitops.Repo, p plan.Plan, prepare func(string) string, section func() (string, error)) (kept string, added bool, err error) {
 	root, err := r.Root()
 	if err != nil {
 		return "", false, err
@@ -418,17 +418,25 @@ func commitChangelog(r gitops.Repo, p plan.Plan, section func() (string, error))
 	if err != nil {
 		return "", false, err
 	}
-	if body, ok := changelog.Extract(doc, p.Service, p.Version.String()); ok {
-		return body, false, nil
+	next := doc
+	if prepare != nil {
+		next = prepare(doc)
+	}
+	kept, there := changelog.Extract(next, p.Service, p.Version.String())
+	if there && next == doc {
+		return kept, false, nil
 	}
 	if err := changelogWritable(r); err != nil {
 		return "", false, err
 	}
-	text, err := section()
-	if err != nil {
-		return "", false, err
+	if !there {
+		text, err := section()
+		if err != nil {
+			return "", false, err
+		}
+		next = changelog.Insert(next, text)
 	}
-	if err := os.WriteFile(path, []byte(changelog.Insert(doc, text)), 0o644); err != nil { // #nosec G306 -- a repository file, readable like the rest of the tree
+	if err := os.WriteFile(path, []byte(next), 0o644); err != nil { // #nosec G306 -- a repository file, readable like the rest of the tree
 		return "", false, err
 	}
 	if err := r.CommitFile(changelogFile, "docs: changelog for "+p.Branch); err != nil {
@@ -439,14 +447,15 @@ func commitChangelog(r gitops.Repo, p plan.Plan, section func() (string, error))
 		}
 		return "", false, err
 	}
-	return "", true, r.Push(p.Branch)
+	return kept, !there, r.Push(p.Branch)
 }
 
 func today(d Deps) string { return d.Now().UTC().Format("2006-01-02") }
 
 // writeHotfixChangelog adds the section of the next patch, listing the PR of the
-// hotfix. Without a tag there is no version to write.
-func writeHotfixChangelog(notes io.Writer, d Deps, r gitops.Repo, p plan.Plan, number int) error {
+// hotfix. Without a tag there is no version to write. A section left under a
+// version that was tagged meanwhile no longer lists it.
+func writeHotfixChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo, p plan.Plan, number int) error {
 	if p.PreviousTag == "" {
 		who := p.Service
 		if who == "" {
@@ -455,7 +464,23 @@ func writeHotfixChangelog(notes io.Writer, d Deps, r gitops.Repo, p plan.Plan, n
 		fmt.Fprintf(notes, "note: %s has no tag yet, so %s gets no section for this hotfix\n", who, changelogFile)
 		return nil
 	}
-	kept, added, err := commitChangelog(r, p, func() (string, error) {
+	prefix := ""
+	if p.Service != "" {
+		prefix = p.Service + "/"
+	}
+	tags, err := client.Tags(prefix)
+	if err != nil {
+		return err
+	}
+	drop := func(doc string) string {
+		for _, v := range changelog.Listed(doc, p.Service, number) {
+			if v != p.Version.String() && slices.Contains(tags, prefix+v) {
+				doc = changelog.Drop(doc, p.Service, v, number)
+			}
+		}
+		return doc
+	}
+	kept, added, err := commitChangelog(r, p, drop, func() (string, error) {
 		return changelog.Section(p.Service, p.Version.String(), today(d), p.PreviousTag,
 			[]changelog.Entry{{Number: number, Head: p.Branch}}), nil
 	})
@@ -471,7 +496,7 @@ func writeHotfixChangelog(notes io.Writer, d Deps, r gitops.Repo, p plan.Plan, n
 // resolved to its PR through the API; a commit that has none is counted and
 // reported, never silently dropped. paths are the declared service folders.
 func writeChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo, p plan.Plan, paths map[string]string) error {
-	_, _, err := commitChangelog(r, p, func() (string, error) {
+	_, _, err := commitChangelog(r, p, nil, func() (string, error) {
 		return releaseSection(notes, d, client, r, p, paths)
 	})
 	return err

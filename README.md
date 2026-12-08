@@ -179,6 +179,10 @@ it, as a check run or as a commit status. If the rules cannot be read, nothing i
 Required *workflows* of a ruleset are not matched by name: GitHub enforces them. `status` lists the required checks
 that are missing or have not passed.
 
+`start` fills the PR with the repository's `pull_request_template.md`, and does not resume a branch that was created
+from the other base. A hotfix that another release or hotfix overtook is refused until `start` is run again, which
+moves its changelog section to the next version.
+
 `finish --auto` waits while the only things in the way are checks that are running or have not shown up, then finishes
 as usual. It stops at once for anything else, and merges nothing if the PR gets a new commit, changes its base or is
 closed. It waits in your terminal, at most `--timeout` (30 minutes by default).
