@@ -70,3 +70,17 @@ func TestStartResumesABranchCreatedFromItsOwnBase(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// gh mate update merges main into a release: that is not a wrong base.
+func TestStartResumesAReleaseThatHasMainMergedIn(t *testing.T) {
+	e, _ := releaseWithHistory(t)
+	e.serverCommit(t, "main", "hotfixed.txt", "x")
+	gitIn(t, e.dir, "fetch", "-q", "origin")
+	gitIn(t, e.dir, "switch", "-q", "-c", "release/billing-1.0.1", "origin/develop")
+	gitIn(t, e.dir, "merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
+	gitIn(t, e.dir, "switch", "-q", "develop")
+	e.pages[e.prList("release/billing-1.0.1")] = "[]"
+	if err := e.run(false, "", "start", "release", "billing", "patch", "--dry-run"); err != nil {
+		t.Fatal(err)
+	}
+}

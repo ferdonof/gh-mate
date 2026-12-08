@@ -87,8 +87,12 @@ func newStart(d Deps) *cobra.Command {
 			if p.Base == model.Develop {
 				other = cfg.Main
 			}
-			if err := fromItsBase(gitops.Repo{Dir: d.Dir}, p, other); err != nil {
-				return err
+			// A release is exempt: update merges the main branch into it, and
+			// that is where it is going anyway.
+			if p.Def.Kind != "release" {
+				if err := fromItsBase(gitops.Repo{Dir: d.Dir}, p, other); err != nil {
+					return err
+				}
 			}
 			if branchOnly {
 				if p.Def.Kind == "release" {
@@ -472,17 +476,18 @@ func writeHotfixChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitop
 	if err != nil {
 		return err
 	}
+	own := changelog.Entry{Number: number, Head: p.Branch}
 	drop := func(doc string) string {
-		for _, v := range changelog.Listed(doc, p.Service, number) {
+		for _, v := range changelog.Listed(doc, p.Service, own) {
 			if v != p.Version.String() && slices.Contains(tags, prefix+v) {
-				doc = changelog.Drop(doc, p.Service, v, number)
+				doc = changelog.Drop(doc, p.Service, v, own)
 			}
 		}
 		return doc
 	}
 	kept, added, err := commitChangelog(r, p, drop, func() (string, error) {
 		return changelog.Section(p.Service, p.Version.String(), today(d), p.PreviousTag,
-			[]changelog.Entry{{Number: number, Head: p.Branch}}), nil
+			[]changelog.Entry{own}), nil
 	})
 	if err == nil && !added && !strings.Contains(kept, fmt.Sprintf("(#%d)", number)) {
 		fmt.Fprintf(notes, "note: %s already has a section for %s that does not list #%d; it was left as it is (is an earlier hotfix still untagged?)\n",

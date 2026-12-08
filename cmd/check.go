@@ -20,7 +20,7 @@ func listed(client *ghapi.Client, pr ghapi.PullRequest) func(string) ([]string, 
 		if err != nil {
 			return nil, err
 		}
-		return changelog.Listed(string(data), service, pr.Number), nil
+		return changelog.Listed(string(data), service, changelog.Entry{Number: pr.Number, Head: pr.Head}), nil
 	}
 }
 

@@ -156,6 +156,8 @@ func checkState(ch ghapi.Check) string {
 		return "running"
 	case ch.Conclusion == "success":
 		return "passed"
+	case ch.Conclusion == "":
+		return "no conclusion"
 	}
 	return Sanitize(ch.Conclusion)
 }
