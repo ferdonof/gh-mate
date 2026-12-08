@@ -13,6 +13,7 @@ import (
 	"gh-mate/internal/account"
 	"gh-mate/internal/changelog"
 	"gh-mate/internal/config"
+	"gh-mate/internal/form"
 	"gh-mate/internal/ghapi"
 	"gh-mate/internal/gitops"
 	"gh-mate/internal/model"
@@ -21,9 +22,9 @@ import (
 
 func newStart(d Deps) *cobra.Command {
 	var title string
-	var branchOnly, dry bool
+	var branchOnly, dry, noInteractive bool
 	c := &cobra.Command{
-		Use:   "start [--dry-run] <type> <name in words> | start [--dry-run] release [<service>] <major|minor|patch>",
+		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] release [<service>] <major|minor|patch>",
 		Short: "Start a branch of the Gitflow model and open its draft PR",
 		Long: "Starts a feature, bugfix, chore or hotfix branch, or a release. Write the name in words: " +
 			"gh mate start feature/create login system (or: start feature create login system) makes the branch " +
@@ -35,8 +36,15 @@ func newStart(d Deps) *cobra.Command {
 			"It is safe to repeat: whatever already exists is reused, and only what is missing is created.\n\n" +
 			"The working tree must have no uncommitted changes to tracked files; gh mate never stashes for you. " +
 			"When .gh-mate declares commits.convention, the title of a feature, bugfix, chore or hotfix starts with the prefix of its type (feat, fix, chore, fix). " +
-			"The parameters in .gh-mate are read from the develop branch.",
-		Args: cobra.MinimumNArgs(1),
+			"The parameters in .gh-mate are read from the develop branch.\n\n" +
+			"In a terminal, when the type, the name, the service or the increment is missing, a form asks for it and shows the branch it will make; " +
+			"Esc or Ctrl-C cancels and changes nothing. With --no-interactive, or outside a terminal, nothing is ever asked.",
+		Args: func(c *cobra.Command, args []string) error {
+			if d.Interactive && !noInteractive {
+				return nil // the form asks for what is missing
+			}
+			return cobra.MinimumNArgs(1)(c, args)
+		},
 		RunE: func(c *cobra.Command, args []string) error {
 			b, ok := account.FromContext(c.Context())
 			rest, okRest := restFrom(c.Context())
@@ -57,6 +65,13 @@ func newStart(d Deps) *cobra.Command {
 			cfg, err := config.Parse(data)
 			if err != nil {
 				return err
+			}
+			ask := form.Options{Args: args, Title: title, BranchOnly: branchOnly, Config: cfg, Tags: client.Tags,
+				Clean: Sanitize, In: d.In, Out: c.OutOrStdout()}
+			if d.Interactive && !noInteractive && form.Missing(ask) {
+				if args, err = form.Run(c.Context(), ask); err != nil {
+					return err
+				}
 			}
 			p, err := plan.Build(plan.Input{Kind: args[0], Args: args[1:], Title: title, Config: cfg, Tags: client.Tags})
 			if err != nil {
@@ -139,6 +154,7 @@ func newStart(d Deps) *cobra.Command {
 	}
 	c.Flags().StringVar(&title, "title", "", "PR title (default: the name as you typed it)")
 	c.Flags().BoolVar(&branchOnly, "branch-only", false, "only create the local branch: no commit, push or PR")
+	c.Flags().BoolVar(&noInteractive, "no-interactive", false, "never ask: fail when an argument is missing")
 	addDryRun(c, &dry)
 	return c
 }

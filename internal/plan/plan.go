@@ -57,13 +57,19 @@ type Plan struct {
 	PreviousTag string // release only
 }
 
+// Split reads "feature/crear sistema login", which names the type and the first
+// words at once.
+func Split(kind string, args []string) (string, []string) {
+	if k, first, ok := strings.Cut(kind, "/"); ok && k != "release" {
+		return k, append([]string{first}, args...)
+	}
+	return kind, args
+}
+
 // Build validates the input and returns the plan, or an error that says what
 // to fix. Nothing is returned for input the model does not accept.
 func Build(in Input) (Plan, error) {
-	// "feature/crear sistema login" names the type and the first words at once.
-	if kind, first, ok := strings.Cut(in.Kind, "/"); ok && kind != "release" {
-		in.Kind, in.Args = kind, append([]string{first}, in.Args...)
-	}
+	in.Kind, in.Args = Split(in.Kind, in.Args)
 	if !startable[in.Kind] {
 		return Plan{}, fmt.Errorf("%q cannot be started: use feature, bugfix, chore, release or hotfix", in.Kind)
 	}
@@ -225,6 +231,12 @@ func (p *Plan) release(in Input) error {
 	p.Label = "release-type/" + incr
 	p.Body = fmt.Sprintf("Release %s: %s -> %s (%s).\n\nCreated with gh mate start.", label, current, next, incr)
 	return nil
+}
+
+// CheckTitle says whether Build would accept t as a title.
+func CheckTitle(t string) error {
+	_, err := cleanTitle(t)
+	return err
 }
 
 // cleanTitle accepts a title the user typed: it ends up in the PR, so it is

@@ -186,7 +186,8 @@ To start a release: `gh mate start release <service> <major|minor|patch>`.
 - **Clean tree:** only changes to **tracked** files count; untracked files do not prevent a branch switch.
 - **Release with no previous tag:** it fails and creates nothing, because the first version is an open decision (§10). Create the first tag by hand.
 - **Credentials:** `gh mate` uses the `gh` token for the API, but `git push` uses git's own credentials. If it fails, run `gh auth setup-git` or use an SSH remote; the command can be repeated.
-- **Pending:** the interactive form, the PR template, and detecting that an existing branch was created from another base (today it is resumed as is). If the `release-type/*` label does not exist in the repository, what GitHub does when it is added is not verified.
+- **Interactive form (2026-12-08):** see *Interactive mode*. It only collects the arguments, so validation, `--title`, `--branch-only` and `--dry-run` work as when they are typed.
+- **Pending:** the PR template, and detecting that an existing branch was created from another base (today it is resumed as is). If the `release-type/*` label does not exist in the repository, what GitHub does when it is added is not verified.
 
 ### `gh mate status`
 
@@ -316,6 +317,14 @@ prompts, so it can be scripted.
 | `gh mate start` without arguments | `huh` form with three steps: the type; the name, validated as it is typed, with the resulting branch shown live; and, for a release, the service and the bump with the computed version |
 | `gh mate cleanup` | Multi-select of merged or closed branches, all preselected |
 | `abort` / `cleanup` confirmation | `huh` confirm |
+
+**Implementation status of the `start` form (2026-12-08):**
+- **When:** also when only part is missing (`start feature`, `start release billing`); only the missing steps are asked.
+- **Preview:** the branch follows each key of the name; for a release, the version and branch follow the highlighted option. A name the model refuses is explained and cannot be submitted. If the version cannot be computed (no tag yet), the reason is shown and submitting fails with the usual error.
+- **Cancel:** Esc or Ctrl-C ends with `start cancelled: nothing was changed` and a non-zero exit.
+- **`--branch-only`:** `release` is not offered.
+- **`--no-interactive`:** only `start` has the flag so far.
+- **Library:** `charm.land/huh/v2` (the v2 path of `charmbracelet/huh`). Its accessible mode is not used: it drops field errors, cannot be cancelled and accepts an invalid answer when the input ends. The forms are tested with simulated key input.
 
 ## 6. Errors and idempotency
 

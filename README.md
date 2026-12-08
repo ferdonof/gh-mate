@@ -42,7 +42,7 @@ gh mate finish
 | Command | What it does |
 |---|---|
 | `init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]` | Registers the clone and offers the repository setup |
-| `start <type> <name in words> [--title <title>] [--branch-only] [--dry-run]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
+| `start [<type> <name in words>] [--title <title>] [--branch-only] [--no-interactive] [--dry-run]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
 | `update [--rebase\|--merge]` | Brings the target branch in: rebase while draft, merge once ready |
 | `status` | Shows the branch, its PR, checks, review and position; read only |
@@ -58,6 +58,10 @@ Write the name in words: `gh mate start feature/create login system` makes the b
 draft PR titled "Create login system". Accents are dropped from the branch, and a long branch name is cut at a word.
 `--branch-only` creates just the local branch; run the same command without it to open the PR. Quote a name that has
 characters your shell reads. Run `gh mate <command> --help` for the details.
+
+In a terminal, `gh mate start` asks for what is missing: the type, the name (showing the branch as you type) and, for a
+release, the service and the increment (showing the version). Esc or Ctrl-C cancels and changes nothing. With
+`--no-interactive`, or outside a terminal, a missing argument is an error.
 
 `--dry-run` shows what `start`, `finish`, `abort` or `cleanup` would do. It writes nothing to GitHub or origin and leaves
 your branches and files as they are; it may `git fetch`. It stops where the real run would refuse up front, but it never

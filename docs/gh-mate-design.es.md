@@ -188,7 +188,8 @@ Para iniciar una release: `gh mate start release <servicio> <major|minor|patch>`
 - **Árbol limpio:** solo cuentan los cambios en archivos **versionados**; los archivos sin seguimiento no impiden cambiar de rama.
 - **Release sin tag previo:** falla y no crea nada, porque la primera versión es una decisión abierta (§10). Hay que crear el primer tag a mano.
 - **Credenciales:** `gh mate` usa el token de `gh` para la API, pero `git push` usa las credenciales de `git`. Si falla, ejecuta `gh auth setup-git` o usa un remoto SSH; el comando se puede repetir.
-- **Pendiente:** el formulario interactivo, la plantilla de PR, y detectar que una rama existente se creó desde otra base (hoy se retoma tal cual). Si la label `release-type/*` no existe en el repositorio, el comportamiento de GitHub al añadirla no está verificado.
+- **Formulario interactivo (2026-12-08):** ver *Modo interactivo*. Solo recoge los argumentos, así que la validación, `--title`, `--branch-only` y `--dry-run` funcionan igual que al escribirlos.
+- **Pendiente:** la plantilla de PR, y detectar que una rama existente se creó desde otra base (hoy se retoma tal cual). Si la label `release-type/*` no existe en el repositorio, el comportamiento de GitHub al añadirla no está verificado.
 
 ### `gh mate status`
 
@@ -317,6 +318,14 @@ comando corre sin preguntar nada, así se puede usar en scripts.
 | `gh mate start` sin argumentos | Formulario `huh` en tres pasos: el tipo; el nombre, validado mientras se escribe y mostrando la rama resultante en vivo; y, para una release, el servicio y el incremento con la versión calculada |
 | `gh mate cleanup` | Selección múltiple de las ramas mergeadas o cerradas, todas preseleccionadas |
 | Confirmación de `abort` / `cleanup` | Confirmación `huh` |
+
+**Estado de la implementación del formulario de `start` (2026-12-08):**
+- **Cuándo:** también cuando falta solo una parte (`start feature`, `start release billing`); se preguntan solo los pasos que faltan.
+- **Vista previa:** la rama sigue cada tecla del nombre; en una release, la versión y la rama siguen la opción resaltada. Un nombre que el modelo rechaza se explica y no se puede enviar. Si la versión no se puede calcular (todavía no hay tag), se muestra el motivo y al enviar falla con el error habitual.
+- **Cancelar:** Esc o Ctrl-C termina con `start cancelled: nothing was changed` y salida distinta de cero.
+- **`--branch-only`:** no se ofrece `release`.
+- **`--no-interactive`:** por ahora solo `start` tiene la opción.
+- **Librería:** `charm.land/huh/v2` (la ruta v2 de `charmbracelet/huh`). No se usa su modo accesible: descarta los errores de los campos, no se puede cancelar y acepta una respuesta inválida cuando se acaba la entrada. Los formularios se prueban con entrada de teclas simulada.
 
 ## 6. Errores e idempotencia
 
