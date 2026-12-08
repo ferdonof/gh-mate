@@ -106,13 +106,18 @@ func printChecksAndReview(out io.Writer, client *ghapi.Client, pr ghapi.PullRequ
 			return err
 		}
 		fmt.Fprintf(out, "Checks: %s\n", countChecks(checks))
+		for _, ch := range checks {
+			fmt.Fprintf(out, "  %s: %s\n", Sanitize(ch.Name), checkState(ch))
+		}
 		var required []finish.Required
 		required, rulesErr = requiredChecks(client, pr.Base)
-		if checks, err = attribute(client, pr.HeadSHA, required, checks); err != nil {
-			return err
-		}
-		for _, line := range finish.Unmet(required, gateChecks(checks)) {
-			fmt.Fprintf(out, "  %s\n", line)
+		if rulesErr == nil {
+			var attributed []ghapi.Check
+			if attributed, rulesErr = attribute(client, pr.HeadSHA, required, checks); rulesErr == nil {
+				for _, line := range finish.Unmet(required, gateChecks(attributed)) {
+					fmt.Fprintf(out, "  %s\n", line)
+				}
+			}
 		}
 	}
 	lines, err := reviewLines(client, pr)
@@ -142,6 +147,17 @@ func countChecks(checks []ghapi.Check) string {
 		}
 	}
 	return fmt.Sprintf("%d passed, %d failed, %d running", passed, failed, running)
+}
+
+// checkState is how one check ended, or that it has not.
+func checkState(ch ghapi.Check) string {
+	switch {
+	case !ch.Done:
+		return "running"
+	case ch.Conclusion == "success":
+		return "passed"
+	}
+	return Sanitize(ch.Conclusion)
 }
 
 // reviewLines is the review decision of a PR: who asked for changes, one line

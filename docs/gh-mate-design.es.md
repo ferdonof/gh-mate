@@ -216,7 +216,7 @@ Muestra, para la rama actual:
 **Estado de la implementación de `status` y `ready` (2026-12-06, probado en GitHub real):**
 - **`status`** solo lee. Muestra el tipo, la base y el destino; la PR (draft, lista o mergeada) con su URL; los checks (`N passed, N failed, N running`, contando check runs y estados de commit) y, debajo, cada check requerido del destino de la PR que falta o no pasó (como en `finish`); la decisión de revisión; y los commits por delante y por detrás de `origin/<destino>` (hace un `fetch` del destino; si falla lo dice y sigue). Los commits se muestran también con la PR mergeada, y aunque fallen las consultas de checks, reglas o revisiones (en ese caso termina con error). En una rama fuera del modelo explica la forma `<tipo>/<nombre>`. Si la PR es un `release/*` o `hotfix/*` ya mergeado, avisa mientras el tag no exista y dice qué ejecutar.
 - **`ready`** usa la mutación GraphQL con el mismo token que verificó la cuenta; el id de la PR viaja como variable, nunca dentro del texto de la consulta. Una PR que ya está lista no se toca. `gh mate finish` ya no remite a este comando por error: el aviso de draft ahora dice "márcala como lista".
-- **Pendiente:** `status` no muestra el detalle de cada check, ni lista todas las PRs del usuario (eso es `gh mate dashboard`).
+- **Cada check (2026-12-08, solo con tests):** debajo del recuento, `status` lista cada check run y estado de commit con su resultado (`passed`, la conclusión o `running`). No lista todas las PRs del usuario (eso es `gh mate dashboard`).
 
 ### `gh mate update [--rebase|--merge]`
 

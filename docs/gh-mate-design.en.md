@@ -213,7 +213,7 @@ Shows, for the current branch:
 **Implementation status of `status` and `ready` (2026-12-06, tested on real GitHub):**
 - **`status`** only reads. It shows the type, base and target; the PR (draft, ready or merged) with its URL; the checks (`N passed, N failed, N running`, counting check runs and commit statuses) and, below, each required check of the PR's target that is missing or has not passed (as in `finish`); the review decision; and the commits ahead of and behind `origin/<target>` (it fetches the target; if that fails it says so and goes on). The commits are also shown for a merged PR, and when the checks, rules or review queries fail (it then exits with an error). On a branch outside the model it explains the `<type>/<name>` form. If the PR is an already merged `release/*` or `hotfix/*`, it warns while the tag does not exist and says what to run.
 - **`ready`** uses the GraphQL mutation with the same token that proved the account; the PR id travels as a variable, never inside the query text. A PR that is already ready is left alone. The draft hint of `gh mate finish` now says to mark it ready, not to run a command that did not exist.
-- **Pending:** `status` does not show each check's detail, nor list all of the user's PRs (that is `gh mate dashboard`).
+- **Each check (2026-12-08, tests only):** below the count, `status` lists every check run and commit status with how it ended (`passed`, the conclusion, or `running`). It does not list all of the user's PRs (that is `gh mate dashboard`).
 
 ### `gh mate update [--rebase|--merge]`
 
