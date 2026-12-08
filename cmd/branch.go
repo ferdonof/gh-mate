@@ -42,6 +42,10 @@ func workBranch(dir string) (string, model.Parsed, error) {
 // dropTypedAhead forgets the keys pressed before a question is asked: a double
 // tap on an earlier screen must not answer it.
 func dropTypedAhead(in io.Reader) error {
+	// The dashboard hands its commands the terminal through a byteReader.
+	if b, wrapped := in.(byteReader); wrapped {
+		in = b.r
+	}
 	f, ok := in.(*os.File)
 	if !ok {
 		return nil
