@@ -73,3 +73,28 @@ func TestPreviewNeverCarriesTerminalSequencesFromOutside(t *testing.T) {
 		t.Errorf("the tags were read %d times", calls)
 	}
 }
+
+func TestMissingForAHotfix(t *testing.T) {
+	many := config.Config{Services: []string{"billing", "mail"}}
+	one := config.Config{Services: []string{"billing"}}
+	for _, tc := range []struct {
+		cfg                 config.Config
+		args                string
+		askService, askName bool
+	}{
+		{many, "hotfix", true, true},
+		{many, "hotfix/", true, true},
+		{many, "hotfix Billing", false, true},
+		{many, "hotfix/billing", false, true},
+		{many, "hotfix billing crash", false, false},
+		{many, "hotfix other crash", false, false}, // plan.Build says what is wrong
+		{many, "hotfix crash", false, false},
+		{one, "hotfix", false, true},
+		{one, "hotfix billing", false, false},
+	} {
+		s := newState(Options{Args: strings.Fields(tc.args), Config: tc.cfg})
+		if s.askService != tc.askService || s.askName != tc.askName {
+			t.Errorf("%q, services %v: service %v, name %v", tc.args, tc.cfg.Services, s.askService, s.askName)
+		}
+	}
+}

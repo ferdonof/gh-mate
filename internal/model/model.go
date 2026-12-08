@@ -15,6 +15,10 @@ const (
 	Develop = "develop"
 )
 
+// ServiceLabelPrefix starts the label that names the service of a hotfix in a
+// repository with several.
+const ServiceLabelPrefix = "service/"
+
 // MaxBranchLength is the longest allowed full branch name (<type>/<name>).
 const MaxBranchLength = 63
 

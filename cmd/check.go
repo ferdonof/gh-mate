@@ -19,6 +19,7 @@ func newCheck(d Deps) *cobra.Command {
 		Short: "Validate a pull request against the Gitflow model",
 		Long: "Validates a pull request against the fixed Gitflow model: the branch type, the target branch, the release-type label " +
 			"and, on a release/*, that the version in the name is still the next one after the latest tag. " +
+			"When .gh-mate lists several services, a hotfix/* PR also needs exactly one service/<name> label naming one of them. " +
 			"When .gh-mate declares commits.convention, it also validates the title and the commits of a squashed PR.\n\n" +
 			"The parameters in .gh-mate are read from the PR's TARGET branch, never from its head, so a PR cannot change the rules it is validated with.\n\n" +
 			"Inside GitHub Actions it needs no registered clone: it takes the repository from the runner, the token from GH_TOKEN or GITHUB_TOKEN, and --pr is required.\n\n" +

@@ -58,6 +58,12 @@ func Validate(in Input) ([]Violation, error) {
 	bump, labelOK, lv := checkLabels(p, in.Labels)
 	vs = append(vs, lv...)
 
+	if p.Kind == "hotfix" && len(in.Config.Services) > 1 {
+		if _, ok := HotfixService(in.Labels, in.Config.Services); !ok {
+			vs = append(vs, serviceViolation(in.Labels, in.Config.Services))
+		}
+	}
+
 	// Only a squashed branch: its title becomes the commit on the target. A
 	// release and a sync are merged and keep their history.
 	if in.Config.Convention != "" && p.Def.Merge == "squash" {
@@ -124,6 +130,50 @@ func checkLabels(p model.Parsed, labels []string) (bump string, ok bool, vs []Vi
 		return "patch", true, nil
 	}
 	return "", false, nil
+}
+
+// ServiceLabels returns the labels that name a service. GitHub compares label
+// names ignoring case.
+func ServiceLabels(labels []string) []string {
+	n := len(model.ServiceLabelPrefix)
+	var out []string
+	for _, l := range labels {
+		if len(l) >= n && strings.EqualFold(l[:n], model.ServiceLabelPrefix) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// HotfixService is the service the labels of a hotfix name, as written in
+// .gh-mate. Only exactly one label naming a listed service counts.
+func HotfixService(labels, services []string) (string, bool) {
+	found := ServiceLabels(labels)
+	if len(found) != 1 {
+		return "", false
+	}
+	for _, s := range services {
+		if strings.EqualFold(s, found[0][len(model.ServiceLabelPrefix):]) {
+			return s, true
+		}
+	}
+	return "", false
+}
+
+func serviceViolation(labels, services []string) Violation {
+	var found []string
+	for _, l := range ServiceLabels(labels) {
+		found = append(found, fmt.Sprintf("%q", l)) // labels come from the API: never print them raw
+	}
+	got := "none"
+	if len(found) > 0 {
+		got = strings.Join(found, ", ")
+	}
+	want := make([]string, len(services))
+	for i, s := range services {
+		want[i] = model.ServiceLabelPrefix + s
+	}
+	return Violation{"service-label", fmt.Sprintf("a hotfix/* PR of this repository needs exactly one of %s, found %s", strings.Join(want, ", "), got)}
 }
 
 func listOrNone(found []string) string {

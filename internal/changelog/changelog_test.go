@@ -97,3 +97,27 @@ func TestHasAndExtract(t *testing.T) {
 		t.Error("no service")
 	}
 }
+
+func TestAPullRequestConcernsTheServicesWhoseFolderItTouches(t *testing.T) {
+	paths := map[string]string{"billing": "services/billing", "mail": "services/mail"}
+	for _, tc := range []struct {
+		service string
+		files   []string
+		want    bool
+	}{
+		{"billing", []string{"services/billing/a.go"}, true},
+		{"billing", []string{"services/billing"}, true}, // a submodule
+		{"billing", []string{"services/mail/a.go"}, false},
+		{"billing", []string{"services/mail/a.go", "services/billing/b.go"}, true},
+		{"billing", []string{"services/billing-v2/a.go"}, true}, // no declared folder
+		{"mail", []string{"services/billing-v2/a.go"}, true},
+		{"billing", []string{"README.md"}, true},
+		{"billing", []string{"README.md", "services/mail/a.go"}, false},
+		{"billing", nil, true},
+		{"web", []string{"services/mail/a.go"}, true}, // no folder declared: every PR
+	} {
+		if got := Concerns(paths, tc.service, tc.files); got != tc.want {
+			t.Errorf("Concerns(%s, %q) = %v", tc.service, tc.files, got)
+		}
+	}
+}

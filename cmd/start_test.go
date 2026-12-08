@@ -239,6 +239,7 @@ func TestStartStopsWhenThePRTargetsAnotherBranch(t *testing.T) {
 func TestStartHotfixBranchesFromMainAndLabelsThePR(t *testing.T) {
 	e := newStartEnv(t)
 	e.serve("hotfix/ops-9-crash")
+	e.pages["repos/acme/gh-mate/git/matching-refs/tags/"] = `[]`
 	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(6, "hotfix/ops-9-crash", "main")
 	e.postPages["repos/acme/gh-mate/issues/6/labels"] = `[]`
 	if err := e.run(false, "", "start", "hotfix", "ops", "9", "crash"); err != nil {

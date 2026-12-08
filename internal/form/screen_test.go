@@ -109,3 +109,18 @@ func TestTheVersionOfTheHighlightedIncrementIsShown(t *testing.T) {
 		}
 	}
 }
+
+func TestAHotfixOfAMonorepoAsksForTheServiceAndThenTheName(t *testing.T) {
+	o := Options{
+		Config: config.Config{Services: []string{"billing", "mail"}},
+		Tags:   func(string) ([]string, error) { return nil, nil }, // release is passed over
+	}
+	// hotfix is the fifth type; mail is the second service.
+	shown, args, err := screens(t, o, "\x1b[B", "\x1b[B", "\x1b[B", "\x1b[B", "\r", "\x1b[B", "\r", "x", "\r")
+	if err != nil || !slices.Equal(args, []string{"hotfix", "mail", "x"}) {
+		t.Fatalf("args = %q, err = %v\n%s", args, err, shown)
+	}
+	if !strings.Contains(shown, "Branch: hotfix/x") {
+		t.Errorf("the branch was never shown:\n%s", shown)
+	}
+}

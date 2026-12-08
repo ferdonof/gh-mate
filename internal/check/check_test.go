@@ -41,7 +41,7 @@ func TestValidPRs(t *testing.T) {
 		{Head: "bugfix/proj-7-crash", Base: "develop"},
 		{Head: "chore/update-deps", Base: "develop"},
 		{Head: "automated/sync-billing-1.5.0", Base: "develop"},
-		{Head: "hotfix/proj-9-down", Base: "main", Labels: []string{"release-type/patch"}},
+		{Head: "hotfix/proj-9-down", Base: "main", Labels: []string{"release-type/patch", "service/billing"}},
 		{Head: "release/billing-1.5.0", Base: "main", Labels: []string{"release-type/minor"}},
 		{Head: "release/mailcontroller-3.0.0", Base: "main", Labels: []string{"release-type/major"}},
 	}
@@ -119,7 +119,7 @@ func TestLabels(t *testing.T) {
 		}
 	}
 	// other labels never hurt
-	vs := run(t, Input{Head: "hotfix/proj-1-x", Base: "main", Config: monorepo, Labels: []string{"release-type/patch", "bug"}})
+	vs := run(t, Input{Head: "hotfix/proj-1-x", Base: "main", Config: monorepo, Labels: []string{"release-type/patch", "service/billing", "bug"}})
 	if len(vs) != 0 {
 		t.Errorf("unrelated labels must be ignored: %v", vs)
 	}
@@ -284,5 +284,39 @@ func TestConventionFailsClosedWhenTheCommitsCannotBeRead(t *testing.T) {
 		if _, err := Validate(Input{Head: "feature/x", Base: "develop", Config: conventional, Title: "feat: x", Commits: commits}); err == nil {
 			t.Error("expected an error")
 		}
+	}
+}
+
+func TestAHotfixOfAMonorepoNeedsExactlyOneServiceLabel(t *testing.T) {
+	many := config.Config{Main: "main", Services: []string{"billing", "mailController"}}
+	one := config.Config{Main: "main", Services: []string{"billing"}}
+	for _, tc := range []struct {
+		cfg    config.Config
+		labels []string
+		want   string
+	}{
+		{many, []string{"service/billing"}, ""},
+		{many, []string{"Service/MailController", "bug"}, ""},
+		{many, nil, "service-label"},
+		{many, []string{"service/other"}, "service-label"},
+		{many, []string{"service/billing", "service/mailController"}, "service-label"},
+		{many, []string{"service/billing", "service/other"}, "service-label"},
+		{many, []string{"service/\x1b[2J"}, "service-label"},
+		{one, nil, ""},
+		{one, []string{"service/other"}, ""},
+	} {
+		vs := run(t, Input{Head: "hotfix/x", Base: "main", Config: tc.cfg, Labels: append([]string{"release-type/patch"}, tc.labels...)})
+		if got := rules(vs); got != tc.want {
+			t.Errorf("services %v labels %q: rules = %q", tc.cfg.Services, tc.labels, got)
+		}
+		for _, v := range vs {
+			if strings.Contains(v.Message, "\x1b") {
+				t.Errorf("raw label in %q", v.Message)
+			}
+		}
+	}
+	// Only a hotfix depends on it.
+	if vs := run(t, Input{Head: "feature/x", Base: "develop", Config: many}); len(vs) != 0 {
+		t.Errorf("%v", vs)
 	}
 }

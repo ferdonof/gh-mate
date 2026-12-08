@@ -98,10 +98,18 @@ func TestHotfixRerunFindsItsOwnTagInsteadOfIncrementingAgain(t *testing.T) {
 	}
 }
 
-func TestHotfixWithSeveralServicesIsRefused(t *testing.T) {
+func TestHotfixWithSeveralServicesTagsTheOneOfItsLabel(t *testing.T) {
+	r, err := Decide(Input{PR: releasePR("hotfix/ops-9-crash", "release-type/patch", "service/mailcontroller"), Config: cfg,
+		Tags: lister(Tag{"billing/1.5.0", other}, Tag{"mailController/9.0.0", other})})
+	if err != nil || r.Tag != "mailController/9.0.1" || r.Service != "mailController" || r.SyncBranch != "automated/sync-mailcontroller-9.0.1" {
+		t.Errorf("%+v %v", r, err)
+	}
+}
+
+func TestHotfixWithSeveralServicesAndNoServiceLabelIsRefused(t *testing.T) {
 	_, err := Decide(Input{PR: releasePR("hotfix/ops-9-crash", "release-type/patch"), Config: cfg, Tags: lister(Tag{"billing/1.5.0", other})})
-	if err == nil || !strings.Contains(err.Error(), "several services") {
-		t.Errorf("which service a hotfix belongs to is an open decision: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "service/billing") {
+		t.Errorf("err = %v", err)
 	}
 }
 

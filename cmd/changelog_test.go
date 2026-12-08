@@ -1,0 +1,250 @@
+package cmd
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const monorepoConfig = "[services]\n    list = billing mail\n[service \"billing\"]\n    path = services/billing\n[service \"mail\"]\n    path = services/mail\n"
+
+func prFiles(n int) string {
+	return fmt.Sprintf("repos/acme/gh-mate/pulls/%d/files?per_page=100&page=1", n)
+}
+
+// monorepoRelease is releaseWithHistory with a folder per service: #12 touches
+// billing, #14 only mail, and the third commit is #17, which touches neither.
+func monorepoRelease(t *testing.T) *startEnv {
+	e, shas := releaseWithHistory(t)
+	e.pages[cfgDevelop] = base64File(monorepoConfig)
+	e.pages["repos/acme/gh-mate/commits/"+shas[2]+"/pulls?per_page=100"] =
+		`[{"number":17,"state":"closed","merged_at":"2026-12-01T00:00:00Z","head":{"ref":"chore/readme"},"base":{"ref":"develop"}}]`
+	e.pages[prFiles(12)] = `[{"filename":"services/billing/login.go"}]`
+	e.pages[prFiles(14)] = `[{"filename":"services/mail/go.mod"}]`
+	e.pages[prFiles(17)] = `[{"filename":"README.md"}]`
+	return e
+}
+
+func TestStartReleaseListsThePRsOfTheServiceFolderAndThoseOfNoFolder(t *testing.T) {
+	e := monorepoRelease(t)
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err != nil {
+		t.Fatal(err)
+	}
+	doc := gitIn(t, e.bare, "show", "release/billing-1.1.0:CHANGELOG.md")
+	if !strings.Contains(doc, "(#12)") || !strings.Contains(doc, "(#17)") || strings.Contains(doc, "(#14)") {
+		t.Errorf("CHANGELOG.md:\n%s", doc)
+	}
+}
+
+func TestStartReleaseWritesNoChangelogWhenTheFilesOfAPRCannotBeRead(t *testing.T) {
+	e := monorepoRelease(t)
+	e.pages[prFiles(14)] = "HTTP 500"
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err == nil || !strings.Contains(err.Error(), "#14") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(e.dir, "CHANGELOG.md")); !os.IsNotExist(err) {
+		t.Errorf("a partial changelog was written: %v", err)
+	}
+	for _, p := range e.posts {
+		if strings.HasPrefix(p, pullsPost+" ") {
+			t.Errorf("posts = %v", e.posts)
+		}
+	}
+}
+
+func TestStartFromASubfolderWritesTheChangelogOfTheRoot(t *testing.T) {
+	e, _ := releaseWithHistory(t)
+	root := e.dir
+	e.dir = filepath.Join(root, "services", "billing")
+	if err := os.MkdirAll(e.dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(gitIn(t, e.bare, "show", "release/billing-1.1.0:CHANGELOG.md"), "## billing 1.1.0") {
+		t.Error("the changelog belongs to the repository root")
+	}
+}
+
+const allTags = "repos/acme/gh-mate/git/matching-refs/tags/"
+
+// hotfixEnv serves a start of hotfix/crash (PR #6) for a repository with the
+// given .gh-mate and tags.
+func hotfixEnv(t *testing.T, config, tagPath, tags string) *startEnv {
+	e := newStartEnv(t)
+	e.now = func() time.Time { return time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC) }
+	e.pages[cfgDevelop] = "HTTP 404"
+	if config != "" {
+		e.pages[cfgDevelop] = base64File(config)
+	}
+	e.pages[e.prList("hotfix/crash")] = "[]"
+	e.pages[tagPath] = tags
+	e.postPages[pullsPost] = prJSON(6, "hotfix/crash", "main")
+	e.postPages["repos/acme/gh-mate/issues/6/labels"] = `[]`
+	return e
+}
+
+func (e *startEnv) openHotfix(labels ...string) {
+	var ls []string
+	for _, l := range labels {
+		ls = append(ls, fmt.Sprintf(`{"name":%q}`, l))
+	}
+	e.pages[e.prList("hotfix/crash")] = fmt.Sprintf(`[{"number":6,"state":"open","head":{"ref":"hotfix/crash"},"base":{"ref":"main"},"labels":[%s]}]`, strings.Join(ls, ","))
+}
+
+func TestStartHotfixCommitsTheSectionOfTheNextPatchAfterOpeningThePR(t *testing.T) {
+	e := hotfixEnv(t, "", allTags, tagRefs("2.0.0", oldSHA))
+	if err := e.run(false, "", "start", "hotfix", "crash"); err != nil {
+		t.Fatal(err)
+	}
+	doc := gitIn(t, e.bare, "show", "hotfix/crash:CHANGELOG.md")
+	if want := "# Changelog\n\n## 2.0.1 - 2026-12-06\n\n### Fixes\n- hotfix/crash (#6)"; doc != want {
+		t.Errorf("CHANGELOG.md = %q", doc)
+	}
+	if e.commitsAhead(t, "hotfix/crash", "main") != "2" || gitIn(t, e.dir, "status", "--porcelain") != "" {
+		t.Error("the start commit and the changelog commit, nothing left behind")
+	}
+	tip := gitIn(t, e.dir, "rev-parse", "HEAD")
+
+	e.openHotfix("release-type/patch")
+	gitIn(t, e.dir, "switch", "-q", "develop")
+	if err := e.run(false, "", "start", "hotfix", "crash"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitIn(t, e.dir, "rev-parse", "HEAD"); got != tip {
+		t.Error("running start again must not add another changelog commit")
+	}
+	if e.errOut.Len() != 0 && strings.Contains(e.errOut.String(), "note:") {
+		t.Errorf("a plain rerun has nothing to warn about: %q", e.errOut)
+	}
+}
+
+func TestStartHotfixDoesNotOpenAPRWithoutKnowingTheTags(t *testing.T) {
+	e := hotfixEnv(t, "", allTags, "HTTP 500")
+	before := gitIn(t, e.dir, "for-each-ref")
+	if err := e.run(false, "", "start", "hotfix", "crash"); err == nil {
+		t.Fatal("tags that cannot be read are an error")
+	}
+	if len(e.posts) != 0 || gitIn(t, e.dir, "for-each-ref") != before {
+		t.Errorf("nothing may change: %v", e.posts)
+	}
+}
+
+func TestStartHotfixWithoutATagSaysThereIsNoSection(t *testing.T) {
+	e := hotfixEnv(t, "", allTags, "[]")
+	if err := e.run(false, "", "start", "hotfix", "crash"); err != nil {
+		t.Fatal(err)
+	}
+	if e.commitsAhead(t, "hotfix/crash", "main") != "1" {
+		t.Error("only the start commit")
+	}
+	if !strings.Contains(e.errOut.String(), "no tag yet") {
+		t.Errorf("stderr = %q", e.errOut)
+	}
+}
+
+func TestStartHotfixSaysWhenTheSectionOfTheVersionBelongsToSomethingElse(t *testing.T) {
+	e := hotfixEnv(t, "", allTags, tagRefs("2.0.0", oldSHA))
+	gitIn(t, e.dir, "switch", "-q", "main")
+	if err := os.WriteFile(filepath.Join(e.dir, "CHANGELOG.md"), []byte("# Changelog\n\n## 2.0.1 - 2026-12-01\n\n### Fixes\n- hotfix/other (#61)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, e.dir, "add", "CHANGELOG.md")
+	gitIn(t, e.dir, "commit", "-q", "-m", "untagged hotfix")
+	gitIn(t, e.dir, "push", "-q", "origin", "main")
+	if err := e.run(false, "", "start", "hotfix", "crash"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.errOut.String(), "does not list #6") || e.commitsAhead(t, "hotfix/crash", "main") != "1" {
+		t.Errorf("stderr = %q", e.errOut)
+	}
+}
+
+func TestStartHotfixRerunFinishesAFailedChangelogCommit(t *testing.T) {
+	e := hotfixEnv(t, "", allTags, tagRefs("2.0.0", oldSHA))
+	hook := filepath.Join(e.dir, ".git", "hooks", "pre-commit")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\n! git diff --cached --name-only | grep -q CHANGELOG.md\n"), 0o700); err != nil { // #nosec G306 -- test hook
+		t.Fatal(err)
+	}
+	if err := e.run(false, "", "start", "hotfix", "crash"); err == nil || !strings.Contains(err.Error(), "#6") {
+		t.Fatalf("err = %v", err)
+	}
+	if out := gitIn(t, e.dir, "status", "--porcelain"); out != "" {
+		t.Fatalf("a failed commit must leave nothing behind: %q", out)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	e.openHotfix("release-type/patch")
+	if err := e.run(false, "", "start", "hotfix", "crash"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(gitIn(t, e.bare, "show", "hotfix/crash:CHANGELOG.md"), "(#6)") {
+		t.Error("the rerun must commit and push the changelog")
+	}
+}
+
+func TestStartHotfixNeverWritesThroughASymlink(t *testing.T) {
+	e := hotfixEnv(t, "", allTags, tagRefs("2.0.0", oldSHA))
+	outside := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(outside, []byte("precious"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(e.dir, "CHANGELOG.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.run(false, "", "start", "hotfix", "crash"); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("err = %v", err)
+	}
+	if got, _ := os.ReadFile(outside); string(got) != "precious" {
+		t.Errorf("the file behind the symlink was overwritten: %q", got)
+	}
+}
+
+func TestStartHotfixOfAMonorepoLabelsTheServiceAndWritesItsSection(t *testing.T) {
+	e := hotfixEnv(t, monorepoConfig, tagsBilling, tagRefs("billing/1.0.0", oldSHA))
+	if err := e.run(false, "", "start", "hotfix", "Billing", "crash"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 2 || e.posts[1] != `repos/acme/gh-mate/issues/6/labels {"labels":["release-type/patch","service/billing"]}` {
+		t.Errorf("posts = %v", e.posts)
+	}
+	if doc := gitIn(t, e.bare, "show", "hotfix/crash:CHANGELOG.md"); !strings.Contains(doc, "## billing 1.0.1 - 2026-12-06") {
+		t.Errorf("CHANGELOG.md:\n%s", doc)
+	}
+}
+
+// The branch does not carry the service, so a hotfix of another one with the
+// same name would reuse this PR and give it two services.
+func TestStartHotfixRefusesTheOpenPROfAnotherService(t *testing.T) {
+	for _, args := range [][]string{{"start", "hotfix", "billing", "crash"}, {"start", "--dry-run", "hotfix", "billing", "crash"}} {
+		e := hotfixEnv(t, monorepoConfig, tagsBilling, tagRefs("billing/1.0.0", oldSHA))
+		e.openHotfix("release-type/patch", "service/mail")
+		before := gitIn(t, e.dir, "for-each-ref")
+		if err := e.run(false, "", args...); err == nil || !strings.Contains(err.Error(), "service/mail") {
+			t.Errorf("%v: err = %v", args, err)
+		}
+		if len(e.posts) != 0 || gitIn(t, e.dir, "for-each-ref") != before {
+			t.Errorf("%v: nothing may change: %v", args, e.posts)
+		}
+	}
+}
+
+func TestDryRunStartHotfixSaysTheLabelsAndTheSection(t *testing.T) {
+	e := hotfixEnv(t, monorepoConfig, tagsBilling, tagRefs("billing/1.0.0", oldSHA))
+	out, err := dryRun(t, e, "start", "hotfix", "billing", "crash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, out, "release-type/patch", "service/billing", "Would add billing 1.0.1 to CHANGELOG.md")
+
+	e = hotfixEnv(t, "", allTags, "[]")
+	if out, err = dryRun(t, e, "start", "hotfix", "crash"); err != nil {
+		t.Fatal(err)
+	}
+	wants(t, out, "no tag yet")
+}

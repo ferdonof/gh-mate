@@ -793,3 +793,40 @@ func (c *Client) Protect(branch, check string) error {
 	}
 	return nil
 }
+
+// maxFiles is where GitHub stops listing the files of a PR, without saying so.
+const maxFiles = 3000
+
+// PullFiles returns the paths a PR touches, with both names of a renamed file.
+// A list that cannot be read whole is an error, never a shorter list.
+func (c *Client) PullFiles(number int) ([]string, error) {
+	if number <= 0 {
+		return nil, fmt.Errorf("%d is not a valid pull request number", number)
+	}
+	var out []string
+	for page := 1; page <= maxFiles/perPage; page++ {
+		var list []struct {
+			Filename string `json:"filename"`
+			Previous string `json:"previous_filename"`
+		}
+		if err := c.rest.Get(fmt.Sprintf("repos/%s/pulls/%d/files?per_page=%d&page=%d", c.repo, number, perPage, page), &list); err != nil {
+			return nil, fmt.Errorf("reading the files of #%d: %w", number, err)
+		}
+		if list == nil || len(list) > perPage {
+			return nil, fmt.Errorf("reading the files of #%d: GitHub did not answer with a page of files", number)
+		}
+		for _, f := range list {
+			if f.Filename == "" {
+				return nil, fmt.Errorf("reading the files of #%d: a file has no name", number)
+			}
+			out = append(out, f.Filename)
+			if f.Previous != "" {
+				out = append(out, f.Previous)
+			}
+		}
+		if len(list) < perPage {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("pull request #%d has %d or more files; GitHub does not list them all", number, maxFiles)
+}

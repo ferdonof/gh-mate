@@ -24,6 +24,7 @@ func newTag(d Deps) *cobra.Command {
 			"publishes the GitHub Release for the tag and opens the automated/sync-* PR from the main branch to develop.\n\n" +
 			"The tag goes on the merge commit, never on the PR branch: after a squash the branch commits are not in the history of main. " +
 			"If the version of the branch is no longer the next one, it stops and creates nothing. " +
+			"A hotfix gets the next patch; when .gh-mate lists several services, the one its service/<name> label names. " +
 			"It is safe to repeat: a tag already on that commit is kept, and each later step is created only if it is missing; " +
 			"a tag on any other commit stops it, because gh mate never moves a tag.\n\n" +
 			"Without --pr it uses the merged PR of the current branch.",

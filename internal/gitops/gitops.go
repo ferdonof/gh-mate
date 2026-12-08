@@ -267,6 +267,15 @@ func (r Repo) CommitsSince(tag, branch string, max int) ([]string, error) {
 
 var pathPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
+// Tracked reports whether git already tracks a file of the repository root.
+func (r Repo) Tracked(path string) (bool, error) {
+	if !pathPattern.MatchString(path) {
+		return false, fmt.Errorf("%q is not a file gh mate will look up", path)
+	}
+	out, err := r.run("ls-files", "--", path)
+	return strings.TrimSpace(out) != "", err
+}
+
 // CommitFile stages one file of the repository root and commits it.
 func (r Repo) CommitFile(path, message string) error {
 	if !pathPattern.MatchString(path) {

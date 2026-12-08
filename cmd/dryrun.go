@@ -116,8 +116,19 @@ func describeStart(out io.Writer, r gitops.Repo, p plan.Plan, open ghapi.PullReq
 		} else {
 			fmt.Fprintf(out, "PR #%d is already open; it would be reused\n", open.Number)
 		}
-		if p.Label != "" {
-			fmt.Fprintf(out, "Would add the label %s\n", p.Label)
+		for _, l := range p.Labels() {
+			fmt.Fprintf(out, "Would add the label %s\n", l)
+		}
+		if p.Def.Kind == "hotfix" {
+			if p.PreviousTag == "" {
+				fmt.Fprintf(out, "Would add no section to %s: there is no tag yet\n", changelogFile)
+			} else {
+				what := p.Version.String()
+				if p.Service != "" {
+					what = p.Service + " " + what
+				}
+				fmt.Fprintf(out, "Would add %s to %s, listing the PR, commit and push it, unless it is already there\n", what, changelogFile)
+			}
 		}
 	}
 	fmt.Fprintln(out, dryRunDone)

@@ -145,3 +145,38 @@ func TestParseRefusesTheOldSection(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestParseServiceFolders(t *testing.T) {
+	c, err := Parse([]byte("[service \"Billing\"]\n    path = services/billing\n[services]\n    list = billing mailController x.y\n[service \"x.y\"]\n    path = .apps/x_y-1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Paths) != 2 || c.Paths["billing"] != "services/billing" || c.Paths["x.y"] != ".apps/x_y-1" {
+		t.Errorf("paths = %q", c.Paths)
+	}
+}
+
+// The file comes from a branch: a folder that is not plainly inside the
+// repository, or a section that would be ignored in silence, is refused.
+func TestParseRejectsHostileServiceFolders(t *testing.T) {
+	const list = "[services]\n    list = billing mail\n"
+	for _, path := range []string{"", "/etc", "../x", "a/../b", "a/..", ".", "./a", "a//b", "a/", "-x", "a/-x", "a b", "a*", "a?b",
+		"a\\\\b", "a\\nb", "a\\tb", "servicios/facturación", strings.Repeat("a", 201)} {
+		_, err := Parse([]byte(list + "[service \"billing\"]\n    path = \"" + path + "\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "service.billing.path") {
+			t.Errorf("%q: err = %v", path, err)
+		}
+	}
+	for name, extra := range map[string]string{
+		"a service that is not listed": "[service \"other\"]\n    path = a\n",
+		"a path without a value":       "[service \"billing\"]\n    path\n",
+		"two folders":                  "[service \"billing\"]\n    path = a\n    path = b\n",
+		"two sections for one service": "[service \"billing\"]\n    path = a\n[service \"Billing\"]\n    path = b\n",
+		"an unknown key":               "[service \"billing\"]\n    paths = a\n",
+		"no service name":              "[service]\n    path = a\n",
+	} {
+		if _, err := Parse([]byte(list + extra)); err == nil || !strings.Contains(err.Error(), "service") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

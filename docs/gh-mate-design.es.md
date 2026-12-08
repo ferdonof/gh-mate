@@ -99,6 +99,9 @@ parser de YAML. Es opcional: si no existe, valen los valores por defecto.
 [services]                 # solo en monorepos; sin esta sección, una sola versión para todo el repositorio
     list = billing mailController reportworker
 
+[service "billing"]        # opcional: la carpeta de un servicio de la lista, usada por el changelog
+    path = services/billing
+
 [commits]                  # opcional; sin esta sección, los mensajes son libres
     convention = conventional
 ```
@@ -109,6 +112,11 @@ valida título y commits (reglas `title` y `commits`), `finish` hace el squash c
 aplica la misma regla desde el hook de git, donde además rechaza cualquier commit en `main`, `master`, la rama principal configurada y `develop`, merges incluidos.
 Un valor desconocido es un error. Las releases y las PRs de sincronización se mergean y no se validan; una PR con 100
 commits o más es un error, no un pase.
+
+Una sección `[service "<nombre>"]` solo admite `path`, una vez, para un servicio de la lista (comparado sin distinguir
+mayúsculas). La ruta es relativa, de hasta 200 caracteres, con partes formadas por `A-Z a-z 0-9 . _ -` que no empiezan
+por `-`, sin partes `.` o `..` y sin `/` final. Cualquier otra cosa en esa sección es un error: ignorarla daría al
+servicio todas las PRs.
 
 Los matices que se definan más adelante se agregan aquí como parámetros, no como reglas nuevas.
 
@@ -155,6 +163,7 @@ dice que las reglas son solo orientativas; cualquier otro fallo es un error.
 ### `gh mate start <tipo> <nombre en palabras> [--title <t>] [--branch-only]`
 
 Para iniciar una release: `gh mate start release <servicio> <major|minor|patch>`.
+En un monorepo (varios servicios), un hotfix nombra primero su servicio: `gh mate start hotfix <servicio> <nombre en palabras>`.
 
 1. **Valida la entrada:**
     - que el tipo sea uno de los de la tabla del §4;
@@ -181,6 +190,10 @@ Para iniciar una release: `gh mate start release <servicio> <major|minor|patch>`
 - La PR lleva la label `release-type/<incremento>`.
 - **El nombre de la rama es informativo, no la fuente de la versión.** Al mergear, CI calcula la versión a partir de la label y del último tag, no del nombre. Si otra release entra antes, el nombre queda desactualizado y `gh mate check` falla (ver abajo) en lugar de dejar que se publique una versión distinta de la anunciada.
 - Actualiza el `CHANGELOG.md` en la rama con un commit (ver *Registro de cambios* más abajo).
+
+**Para `hotfix`:**
+- Con cero o un servicio no lleva argumento de servicio. Con varios, la PR recibe la label `service/<nombre>` además de `release-type/patch`; el nombre de la rama no lleva el servicio. Si la PR abierta de esa rama nombra otro servicio, `start` se detiene.
+- Cuando la PR ya existe, commitea y pushea la sección del `CHANGELOG.md` de la siguiente versión patch (ver *Registro de cambios* más abajo).
 
 **Estado de la implementación de `start` (2026-12-06, verificado en `github.com`):**
 - **Hecho:** los pasos 1 a 8 para `feature`, `bugfix`, `chore`, `hotfix` y `release`, idempotentes (retoma una rama local, una rama solo remota, un push que falló, una PR que falló y una rama sin el commit vacío). El título es el nombre que escribe el usuario (`Crear sistema login`) y `release: <servicio> <versión>`. La PR siempre se crea en draft, con la label del tipo.
@@ -257,7 +270,7 @@ sobre otro commit, se detiene con error. Después de esto, el deploy parte del t
 - **Hecho:** los pasos 1 a 6, idempotentes, para `release/*` y `hotfix/*`. El tag va sobre `merge_commit_sha`: con merge commit coincide con la punta de `main` (2 padres); con squash es el commit de squash (1 padre, la rama no es alcanzable). Sin `--pr` busca la PR **mergeada** de la rama actual.
 - **Reglas que lo detienen sin crear nada:** la PR no está mergeada, se mergeó a otra rama que no es la principal, no es `release/*` ni `hotfix/*`, falla alguna regla de `check` (incluida `stale-version`), o el tag ya existe sobre **otro** commit (`gh mate` nunca mueve un tag).
 - **Repetirlo:** un tag que ya está sobre ese commit se conserva; el resto de pasos se crean solo si faltan. Un hotfix que se repite encuentra su propio tag en vez de incrementar otra vez.
-- **Hotfix:** solo con cero o un servicio en `.gh-mate`. Con varios servicios falla, porque a qué servicio pertenece un hotfix sigue siendo una decisión abierta (§10).
+- **Hotfix:** con cero o un servicio en `.gh-mate` no hay nada que elegir. Con varios (2026-12-08), el servicio es el que nombra la label `service/<nombre>` de la PR; sin exactamente una de esas labels que nombre un servicio de la lista, se detiene (regla `service-label`).
 - **PR de sincronización:** `automated/sync-<servicio>-<versión>` se crea en el commit de merge y la PR se abre lista para revisión, hacia `develop`.
 - **Release notes:** salen del `CHANGELOG.md` (ver *Registro de cambios*). `finish` llama a `tag` automáticamente. Repetir `tag` después de mergear la PR de sincronización la informa y no crea nada, siempre que esa PR llevara el commit de la release; una cerrada sin mergear se abre de nuevo.
 
@@ -283,7 +296,7 @@ cero y explica qué regla falla.
 
 - **En CI:** lo ejecuta la GitHub Action de `gh-mate`, configurada como check obligatorio. Toma los parámetros de `.gh-mate` desde la rama destino.
 - **En local:** sin `--pr`, valida la PR de la rama actual, así el developer ve el resultado antes que CI.
-- **Reglas** (cada una con su nombre en la salida): `branch-name` (tipo y nombre válidos); `target` (la PR apunta al destino del tipo, con la rama principal tomada de `.gh-mate`); `label` (`release` lleva exactamente una `release-type/{major,minor,patch}`; `hotfix`, exactamente `release-type/patch`); `release-name` (`release/<servicio>-<versión>` con un servicio de `.gh-mate`); `stale-version` (la versión es la siguiente al último tag `<servicio>/*` según la label).
+- **Reglas** (cada una con su nombre en la salida): `branch-name` (tipo y nombre válidos); `target` (la PR apunta al destino del tipo, con la rama principal tomada de `.gh-mate`); `label` (`release` lleva exactamente una `release-type/{major,minor,patch}`; `hotfix`, exactamente `release-type/patch`); `service-label` (con varios servicios, un `hotfix` lleva exactamente una label `service/<nombre>` que nombre uno de ellos); `release-name` (`release/<servicio>-<versión>` con un servicio de `.gh-mate`); `stale-version` (la versión es la siguiente al último tag `<servicio>/*` según la label).
 - **Supuesto, por confirmar:** sin la sección `[services]`, la rama de release es `release/<versión>` y los tags son `<versión>` sin prefijo. El diseño no lo definía.
 - **Solo PRs abiertas:** sobre una PR ya mergeada o cerrada, `check` termina con un error claro. Antes la reevaluaba contra los tags actuales y fallaba con `stale-version` una vez creado el tag.
 - **Tags:** `git/matching-refs` devuelve **todos** los tags en una sola respuesta e ignora `page` y `per_page` (medido con 130 tags en `github.com`), así que hay una sola petición, con un límite de 10 000 que da error y nunca trunca.
@@ -295,8 +308,9 @@ cero y explica qué regla falla.
 
 Registra qué ramas llegan a producción en cada versión.
 
-- **Quién lo escribe:** `gh mate start release` lo actualiza en la rama `release/*` con un commit, así pasa por la revisión de la PR como cualquier otro cambio.
-- **De dónde sale:** de las PRs mergeadas a `develop` desde el último tag del servicio, consultadas por la API. De cada PR solo se usa el nombre de su rama (`head.ref`).
+- **Un solo archivo:** en la raíz del repositorio, también en un monorepo, sea cual sea la carpeta del clon donde se ejecute el comando.
+- **Quién lo escribe:** `gh mate start release` y `gh mate start hotfix` lo actualizan en su rama con un commit, así pasa por la revisión de la PR como cualquier otro cambio.
+- **De dónde sale:** en una release, de las PRs mergeadas a `develop` desde el último tag del servicio, consultadas por la API; en un hotfix, de su propia PR. De cada PR solo se usa el nombre de su rama (`head.ref`).
 - **Formato:** una sección por versión (`## billing 1.5.0 - 2026-12-06`), con una línea por PR agrupada por tipo: `feature/crear-sistema-login (#123)`.
 - **Release notes:** `gh mate tag` usa la sección de esa versión como notas de la GitHub Release.
 - **Implementado (2026-12-06, verificado en `github.com`):** el contenido de una release es lo que está en la rama de release y **no** en el último tag (`git rev-list <tag>..<rama>`, sin el commit `chore: start` de la propia herramienta). Cada commit se resuelve a su PR por la API (`commits/{sha}/pulls`); se descartan las PRs `automated/*` y las que no se mergearon a `develop`. No se usan fechas, que dejarían fuera las PRs mergeadas mientras la release se estabilizaba. Si un commit no tiene PR (un push directo), se avisa por stderr con el número, no se oculta. Más de 500 commits es un error, nunca una lista parcial.
@@ -304,7 +318,9 @@ Registra qué ramas llegan a producción en cada versión.
 - **Seguridad:** si `CHANGELOG.md` es un enlace simbólico, `start` se niega a escribir (un clon hostil podría apuntarlo a otro archivo). El nombre de una rama no puede inyectar encabezados ni secuencias de escape.
 - **Idempotente:** si la sección de esa versión ya existe, no se reescribe. Un tag local con el mismo nombre que apunte a otro commit que el de `origin` hace fallar el comando con una explicación; `gh mate` nunca mueve un tag.
 - **Release notes:** `gh mate tag` usa el cuerpo de esa sección. Si falta el archivo o la sección, usa `Release <tag>` y avisa; si el archivo no se puede leer, falla y no publica.
-- **Pendiente:** el monorepo (§10): la sección lista todas las PRs de la release, de cualquier servicio. Un hotfix no genera `CHANGELOG`.
+- **Monorepo (2026-12-08, probado con tests, todavía no en `github.com`):** una release de un servicio con `path` lista las PRs que tocan su carpeta, más las que no tocan ninguna carpeta declarada; un servicio sin ella recibe todas las PRs. Los archivos de cada PR se leen de `pulls/{n}/files`, de 100 en 100, contando los dos nombres de un renombrado. Una página que falla es un error, y también lo son 3000 archivos, donde GitHub corta sin avisar: no se escribe nada. Una sección escrita y commiteada a mano se conserva.
+- **Hotfix (2026-12-08, probado con tests, todavía no en `github.com`):** cuando su PR ya existe, la sección de la siguiente versión patch lista esa PR. Los tags se leen antes de escribir nada; si todavía no hay tag no hay sección, y lo dice. Si la versión ya tiene una sección que no lista la PR, se deja como está y `start` lo avisa.
+- **Pendiente:** si otro hotfix o una release del mismo servicio se taggea antes, la sección del hotfix conserva la versión vieja; vuelve a ejecutar `start` para agregar la nueva y borra la vieja a mano. Nada lo comprueba.
 - **Verificado en `github.com` (2026-12-06):** la PR conserva `head.ref` después del merge con squash y de borrar la rama. Por verificar todavía en GHE.
 
 ### Modo interactivo (TUI)
@@ -315,7 +331,7 @@ comando corre sin preguntar nada, así se puede usar en scripts.
 
 | Caso | Interacción |
 |---|---|
-| `gh mate start` sin argumentos | Formulario `huh` en tres pasos: el tipo; el nombre, validado mientras se escribe y mostrando la rama resultante en vivo; y, para una release, el servicio y el incremento con la versión calculada |
+| `gh mate start` sin argumentos | Formulario `huh` en tres pasos: el tipo; el nombre, validado mientras se escribe y mostrando la rama resultante en vivo; y, para una release, el servicio y el incremento con la versión calculada. Un hotfix en un monorepo pregunta el servicio antes del nombre |
 | `gh mate cleanup` | Selección múltiple de las ramas mergeadas o cerradas, todas preseleccionadas |
 | Confirmación de `abort` / `cleanup` | Confirmación `huh` |
 
@@ -388,7 +404,7 @@ de esta lista entra solo si sirve a ese objetivo.
 | Capacidad | Posible uso en `gh mate` |
 |---|---|
 | Dashboard | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort`. Es la parte más cara y ningún requisito (R1–R8) la pide |
-| Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort` y `cleanup`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog de la release no se genera |
+| Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort` y `cleanup`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
 | Salida JSON | Scripts, CI y el `dashboard` |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
@@ -417,9 +433,9 @@ de esta lista entra solo si sirve a ese objetivo.
 - [ ] ¿`chore/` es el único tipo adicional necesario, o hace falta también `docs/`? Hoy `docs/` no está en la tabla del §4.
 - [x] ~~¿Las operaciones sobre la PR van por la API o por el ejecutable `gh`?~~ Resuelto: por la API con `go-gh` (§3).
 - [ ] ¿Cuál es la primera versión de un servicio sin tags?
-- [ ] En un monorepo, ¿el `CHANGELOG.md` es uno por servicio o uno solo? Atribuir una PR a un servicio por las rutas que toca es lo más difícil del registro.
-- [ ] En un monorepo, ¿cómo sabe `gh mate tag` el servicio de un `hotfix/*`, cuyo nombre no lo lleva?
-- [ ] ¿Cómo entra un `hotfix/*` al `CHANGELOG.md`, si no hay rama de release donde commitearlo?
+- [x] ~~En un monorepo, ¿el `CHANGELOG.md` es uno por servicio o uno solo?~~ Resuelto: uno solo en la raíz; las PRs se atribuyen por las carpetas declaradas en `.gh-mate` (§5, *Registro de cambios*).
+- [x] ~~En un monorepo, ¿cómo sabe `gh mate tag` el servicio de un `hotfix/*`, cuyo nombre no lo lleva?~~ Resuelto: por la label `service/<nombre>` de la PR, que pone `start`.
+- [x] ~~¿Cómo entra un `hotfix/*` al `CHANGELOG.md`, si no hay rama de release donde commitearlo?~~ Resuelto: `start hotfix` commitea su sección en la rama del hotfix cuando la PR ya existe.
 - [ ] ¿Los rulesets de GHE permiten a los developers crear tags `<servicio>/*`? Si los restringen, `gh mate tag` falla con permisos.
 - [ ] ¿`gh mate check` en CI debe verificar algo equivalente al registro, por ejemplo que el actor de la Action sea el esperado? Hoy queda exento.
 - [ ] ¿`init` debe poder registrar varios repositorios a la vez (por ejemplo todos los clones de un directorio)? Hoy es uno por clon.

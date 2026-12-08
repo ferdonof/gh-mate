@@ -43,6 +43,7 @@ gh mate finish
 |---|---|
 | `init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]` | Registers the clone and offers the repository setup |
 | `start [<type> <name in words>] [--title <title>] [--branch-only] [--no-interactive] [--dry-run]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
+| `start hotfix [<service>] <name in words>` | Starts a hotfix and writes its changelog section; the service is for monorepos |
 | `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
 | `update [--rebase\|--merge]` | Brings the target branch in: rebase while draft, merge once ready |
 | `status` | Shows the branch, its PR, checks, review and position; read only |
@@ -60,12 +61,42 @@ draft PR titled "Create login system". Accents are dropped from the branch, and 
 characters your shell reads. Run `gh mate <command> --help` for the details.
 
 In a terminal, `gh mate start` asks for what is missing: the type, the name (showing the branch as you type) and, for a
-release, the service and the increment (showing the version). Esc or Ctrl-C cancels and changes nothing. With
-`--no-interactive`, or outside a terminal, a missing argument is an error.
+release, the service and the increment (showing the version). For a hotfix in a monorepo it asks the service before the
+name. Esc or Ctrl-C cancels and changes nothing. With `--no-interactive`, or outside a terminal, a missing argument is
+an error.
 
 `--dry-run` shows what `start`, `finish`, `abort` or `cleanup` would do. It writes nothing to GitHub or origin and leaves
 your branches and files as they are; it may `git fetch`. It stops where the real run would refuse up front, but it never
-asks for confirmation, and what only shows while writing is not simulated (for a release, building the changelog).
+asks for confirmation, and what only shows while writing is not simulated (building the changelog).
+
+### Changelog and monorepos
+
+There is one `CHANGELOG.md`, at the repository root, with a section per version (`## billing 1.5.0 - 2026-12-06`).
+`start release` and `start hotfix` commit it on their branch, so it is reviewed with the PR, and `tag` uses the section
+as the release notes.
+
+A monorepo lists its services in `.gh-mate` and can declare the folder of each one:
+
+```ini
+[services]
+    list = billing mailController
+
+[service "billing"]
+    path = services/billing
+
+[service "mailController"]
+    path = services/mail
+```
+
+- A release of a service lists the PRs that touch its folder, plus those that touch no declared folder. A service with
+  no `path` gets every PR.
+- A folder is a relative path made of letters, digits, `.`, `_` and `-`, separated by `/`, with no `.` or `..` part and
+  no trailing `/`. Each service has at most one.
+- A hotfix lists its own PR under the next patch version. A service with no tag yet gets no section.
+- With several services, `gh mate start hotfix billing fix totals` labels the PR `service/billing`. `check` requires
+  exactly one such label and `tag` reads it.
+- GitHub lists at most 3000 files of a PR. A release of a service with a folder stops at such a PR: write the section on
+  the release branch, commit it and run the command again.
 
 ### Coming from `gh flow`
 

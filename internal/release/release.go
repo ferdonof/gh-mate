@@ -146,14 +146,18 @@ func (r *Result) release(in Input, p model.Parsed) error {
 	return r.validate(in, tags) // includes: the version is still the next one
 }
 
-// hotfix increments the patch of the latest tag of the only service.
+// hotfix increments the patch of the latest tag of its service: the only one,
+// or with several the one its service/* label names.
 func (r *Result) hotfix(in Input) error {
 	switch len(in.Config.Services) {
 	case 0:
 	case 1:
 		r.Service = in.Config.Services[0]
 	default:
-		return errors.New("a hotfix does not say which service it belongs to and .gh-mate lists several services; which one is tagged is still an open decision (design §10)")
+		var ok bool
+		if r.Service, ok = check.HotfixService(in.PR.Labels, in.Config.Services); !ok {
+			return r.validate(in, nil) // reports the service-label rule
+		}
 	}
 	prefix := prefixOf(r.Service)
 	tags, err := in.Tags(prefix)

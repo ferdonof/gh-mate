@@ -142,3 +142,28 @@ func Extract(doc, service, version string) (string, bool) {
 	}
 	return strings.TrimSpace(strings.Join(body, "\n")), true
 }
+
+// Concerns reports whether a PR that touches files belongs in the changelog of
+// the service: it touches its folder, or no declared folder at all. A service
+// with no declared folder gets every PR. paths maps each service to its folder.
+func Concerns(paths map[string]string, service string, files []string) bool {
+	own, declared := paths[service]
+	if !declared {
+		return true
+	}
+	other := false
+	for _, f := range files {
+		if inside(f, own) {
+			return true
+		}
+		for _, folder := range paths {
+			other = other || inside(f, folder)
+		}
+	}
+	return !other
+}
+
+// inside also takes the folder itself, which is how a submodule shows up.
+func inside(file, folder string) bool {
+	return file == folder || strings.HasPrefix(file, folder+"/")
+}

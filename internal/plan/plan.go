@@ -44,17 +44,30 @@ type Input struct {
 
 // Plan is everything start needs to act.
 type Plan struct {
-	Def     model.Def
-	Branch  string
-	Base    string // branch it is created from
-	Target  string // branch its PR goes into
-	Title   string
-	Body    string
-	Label   string
-	Service string          // release only; the name as written in .gh-mate
-	Version version.Version // release only
-	// PreviousTag is the latest tag the release increments, for the changelog.
-	PreviousTag string // release only
+	Def    model.Def
+	Branch string
+	Base   string // branch it is created from
+	Target string // branch its PR goes into
+	Title  string
+	Body   string
+	Label  string
+	// ServiceLabel says which service a hotfix of a monorepo belongs to.
+	ServiceLabel string
+	Service      string          // release and hotfix; the name as written in .gh-mate
+	Version      version.Version // release; a hotfix gets it from NextPatch
+	// PreviousTag is the latest tag the version increments; empty when there is none.
+	PreviousTag string
+}
+
+// Labels are the labels of the PR.
+func (p Plan) Labels() []string {
+	var out []string
+	for _, l := range []string{p.Label, p.ServiceLabel} {
+		if l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // Split reads "feature/crear sistema login", which names the type and the first
@@ -115,7 +128,14 @@ func (p *Plan) conventional() error {
 // PR title, and their kebab-case form is the branch.
 func (p *Plan) work(in Input) error {
 	usage := fmt.Errorf("usage: gh mate start %s <name in words>, such as: gh mate start %s create login", in.Kind, in.Kind)
-	words := strings.Join(strings.Fields(strings.Join(in.Args, " ")), " ")
+	args := in.Args
+	if in.Kind == "hotfix" {
+		var err error
+		if args, err = p.hotfixService(in); err != nil {
+			return err
+		}
+	}
+	words := strings.Join(strings.Fields(strings.Join(args, " ")), " ")
 	if words == "" {
 		return usage
 	}
@@ -177,12 +197,8 @@ func (p *Plan) release(in Input) error {
 	var service, incr string
 	switch {
 	case len(in.Config.Services) > 0 && len(in.Args) == 2:
-		for _, s := range in.Config.Services {
-			if strings.EqualFold(s, in.Args[0]) {
-				service = s
-			}
-		}
-		if service == "" {
+		var ok bool
+		if service, ok = findService(in.Config.Services, in.Args[0]); !ok {
 			return fmt.Errorf("%q is not a service listed in .gh-mate (%s)", in.Args[0], strings.Join(in.Config.Services, ", "))
 		}
 		incr = in.Args[1]
@@ -255,4 +271,64 @@ func cleanTitle(t string) (string, error) {
 		}
 	}
 	return t, nil
+}
+
+// maxLabel is the longest label GitHub takes.
+const maxLabel = 50
+
+// hotfixService reads the service of a hotfix and returns the words of its
+// name. Only a repository with several services is asked which one: the branch
+// does not carry it, so the PR has to.
+func (p *Plan) hotfixService(in Input) ([]string, error) {
+	services := in.Config.Services
+	if len(services) <= 1 {
+		if len(services) == 1 {
+			p.Service = services[0]
+		}
+		return in.Args, nil
+	}
+	usage := fmt.Errorf("usage: gh mate start hotfix <service> <name in words> (services: %s)", strings.Join(services, ", "))
+	if len(in.Args) < 2 || strings.TrimSpace(strings.Join(in.Args[1:], "")) == "" {
+		return nil, usage
+	}
+	var ok bool
+	if p.Service, ok = findService(services, in.Args[0]); !ok {
+		return nil, fmt.Errorf("%q is not a service listed in .gh-mate; %w", in.Args[0], usage)
+	}
+	p.ServiceLabel = model.ServiceLabelPrefix + p.Service
+	if len(p.ServiceLabel) > maxLabel {
+		return nil, fmt.Errorf("the label %s would be longer than the %d characters GitHub takes; shorten the service name in .gh-mate", p.ServiceLabel, maxLabel)
+	}
+	return in.Args[1:], nil
+}
+
+func findService(services []string, name string) (string, bool) {
+	for _, s := range services {
+		if strings.EqualFold(s, name) {
+			return s, true
+		}
+	}
+	return "", false
+}
+
+// NextPatch sets the version a hotfix will get: the patch after the latest tag
+// of its service. Without a tag there is none, and PreviousTag stays empty.
+func (p *Plan) NextPatch(tags func(prefix string) ([]string, error)) error {
+	prefix := ""
+	if p.Service != "" {
+		prefix = p.Service + "/"
+	}
+	names, err := tags(prefix)
+	if err != nil {
+		return fmt.Errorf("reading the tags: %w", err)
+	}
+	current, found := version.Latest(prefix, names)
+	if !found {
+		return nil
+	}
+	if p.Version, err = current.Bump("patch"); err != nil {
+		return err
+	}
+	p.PreviousTag = prefix + current.String()
+	return nil
 }

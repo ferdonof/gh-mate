@@ -76,6 +76,8 @@ func newState(o Options) *state {
 	kind, rest := plan.Split(o.Args[0], o.Args[1:])
 	s.kind = kind
 	switch {
+	case kind == "hotfix" && len(o.Config.Services) > 1:
+		s.hotfix(rest)
 	case slices.Contains(workKinds, kind) || kind == "hotfix":
 		s.askName = strings.TrimSpace(strings.Join(rest, " ")) == ""
 	case kind == "release" && !o.BranchOnly:
@@ -93,12 +95,30 @@ func (s *state) release(rest []string) {
 		s.askBump = len(rest) == 0
 	case len(rest) == 0:
 		s.askService, s.askBump = true, true
-	case len(rest) == 1 && slices.ContainsFunc(services, func(v string) bool { return strings.EqualFold(v, rest[0]) }):
+	case len(rest) == 1 && s.isService(rest[0]):
 		s.service, s.askBump = rest[0], true
 	case len(rest) == 1 && slices.Contains(increments, rest[0]):
 		s.bump, s.askService = rest[0], true
 	}
 }
+
+// hotfix is release for a hotfix of a repository with several services, which
+// takes the service and then the name.
+func (s *state) hotfix(rest []string) {
+	switch {
+	case strings.TrimSpace(strings.Join(rest, " ")) == "":
+		s.askService, s.askName = true, true
+	case len(rest) == 1 && s.isService(rest[0]):
+		s.service, s.askName = rest[0], true
+	}
+}
+
+func (s *state) isService(name string) bool {
+	return slices.ContainsFunc(s.o.Config.Services, func(v string) bool { return strings.EqualFold(v, name) })
+}
+
+// monorepoHotfix says whether the answers are for a hotfix that names a service.
+func (s *state) monorepoHotfix() bool { return s.kind == "hotfix" && len(s.o.Config.Services) > 1 }
 
 // Missing says whether there is something to ask.
 func Missing(o Options) bool {
@@ -108,6 +128,9 @@ func Missing(o Options) bool {
 
 // args is the command line the answers stand for.
 func (s *state) args() []string {
+	if s.monorepoHotfix() {
+		return []string{s.kind, s.service, s.name}
+	}
 	if s.kind != "release" {
 		return []string{s.kind, s.name}
 	}
@@ -207,6 +230,7 @@ func Run(ctx context.Context, o Options) ([]string, error) {
 		}
 		if s.kind != "release" {
 			name.Description(s.preview())
+			service.Description("") // a version shown for a release is not of this one
 			return
 		}
 		// Until its group is reached, a value that is still to be chosen is
@@ -237,8 +261,8 @@ func Run(ctx context.Context, o Options) ([]string, error) {
 	isRelease := func() bool { return s.kind == "release" }
 	groups := []*huh.Group{
 		huh.NewGroup(kind).WithHideFunc(func() bool { return !s.askKind }),
+		huh.NewGroup(service).WithHideFunc(func() bool { return !s.askService || !(isRelease() || s.monorepoHotfix()) }),
 		huh.NewGroup(name).WithHideFunc(func() bool { return !s.askName || isRelease() }),
-		huh.NewGroup(service).WithHideFunc(func() bool { return !s.askService || !isRelease() }),
 		huh.NewGroup(bump).WithHideFunc(func() bool { return !s.askBump || !isRelease() }),
 	}
 

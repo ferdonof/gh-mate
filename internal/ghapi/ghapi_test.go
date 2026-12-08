@@ -727,3 +727,60 @@ func TestARateLimitIsNotARefusal(t *testing.T) {
 		t.Error("a plain 403 is a refusal")
 	}
 }
+
+func filesPage(n, page int) (string, string) {
+	var items []string
+	for i := 0; i < n; i++ {
+		items = append(items, fmt.Sprintf(`{"filename":"f%d-%d"}`, page, i))
+	}
+	return fmt.Sprintf("repos/acme/app/pulls/7/files?per_page=100&page=%d", page), "[" + strings.Join(items, ",") + "]"
+}
+
+func filesClient(t *testing.T, pages map[string]string) (*Client, *fake) {
+	f := &fake{t: t, pages: pages}
+	c, err := New(f, "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, f
+}
+
+func TestPullFilesReadsEveryPageAndBothNamesOfARename(t *testing.T) {
+	first, full := filesPage(100, 1)
+	c, f := filesClient(t, map[string]string{first: full,
+		"repos/acme/app/pulls/7/files?per_page=100&page=2": `[{"filename":"b/new","previous_filename":"a/old"}]`})
+	files, err := c.PullFiles(7)
+	if err != nil || len(files) != 102 || files[100] != "b/new" || files[101] != "a/old" || len(f.calls) != 2 {
+		t.Errorf("%d files, %v, calls %q", len(files), err, f.calls)
+	}
+}
+
+// GitHub stops at 3000 files without saying so: a partial list is an error.
+func TestPullFilesNeverReturnsAPartialList(t *testing.T) {
+	pages := map[string]string{}
+	for p := 1; p <= 30; p++ {
+		path, body := filesPage(100, p)
+		pages[path] = body
+	}
+	c, f := filesClient(t, pages)
+	if files, err := c.PullFiles(7); err == nil || files != nil || len(f.calls) != 30 {
+		t.Errorf("%d files, %v, %d calls", len(files), err, len(f.calls))
+	}
+
+	first, full := filesPage(100, 1)
+	for name, pages := range map[string]map[string]string{
+		"a page that fails": {first: full, "repos/acme/app/pulls/7/files?per_page=100&page=2": "HTTP 500"},
+		"a nameless file":   {first: `[{"status":"added"}]`},
+		"null":              {first: `null`},
+		"not a list":        {first: `{}`},
+	} {
+		c, _ := filesClient(t, pages)
+		if files, err := c.PullFiles(7); err == nil || files != nil {
+			t.Errorf("%s: %q %v", name, files, err)
+		}
+	}
+	c, f = filesClient(t, nil)
+	if _, err := c.PullFiles(0); err == nil || len(f.calls) != 0 {
+		t.Errorf("number 0: %v %q", err, f.calls)
+	}
+}

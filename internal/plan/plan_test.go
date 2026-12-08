@@ -182,3 +182,56 @@ func TestWithAConventionTheTitleCarriesThePrefixOfTheBranchType(t *testing.T) {
 		t.Error("a title of another type must be refused before anything is created")
 	}
 }
+
+func TestAHotfixOfAMonorepoNamesItsService(t *testing.T) {
+	for _, in := range []Input{
+		{Kind: "hotfix", Args: []string{"MailController", "crash", "on send"}, Config: cfg},
+		{Kind: "hotfix/mailcontroller", Args: []string{"crash on send"}, Config: cfg},
+	} {
+		p, err := Build(in)
+		if err != nil || p.Branch != "hotfix/crash-on-send" || p.Title != "Crash on send" || p.Service != "mailController" ||
+			p.Label != "release-type/patch" || p.ServiceLabel != "service/mailController" {
+			t.Errorf("%q %q: %+v %v", in.Kind, in.Args, p, err)
+		}
+	}
+	long := strings.Repeat("s", 43)
+	for _, in := range []Input{
+		{Kind: "hotfix", Args: []string{"crash"}, Config: cfg},
+		{Kind: "hotfix", Args: []string{"billing"}, Config: cfg},
+		{Kind: "hotfix", Args: []string{"billing", "  "}, Config: cfg},
+		{Kind: "hotfix", Args: []string{"other", "crash"}, Config: cfg},
+		// GitHub labels hold 50 characters.
+		{Kind: "hotfix", Args: []string{long, "crash"}, Config: config.Config{Main: "main", Services: []string{long, "b"}}},
+	} {
+		if p, err := Build(in); err == nil {
+			t.Errorf("%q: expected an error, got %+v", in.Args, p)
+		}
+	}
+}
+
+func TestAHotfixWithOneServiceOrNoneTakesNoServiceArgument(t *testing.T) {
+	for service, services := range map[string][]string{"": nil, "billing": {"billing"}} {
+		p, err := Build(Input{Kind: "hotfix", Args: []string{"billing", "crash"}, Config: config.Config{Main: "main", Services: services}})
+		if err != nil || p.Branch != "hotfix/billing-crash" || p.Service != service || p.ServiceLabel != "" {
+			t.Errorf("%v: %+v %v", services, p, err)
+		}
+	}
+}
+
+func TestNextPatchIsTheVersionAfterTheLatestTagOfTheService(t *testing.T) {
+	p := Plan{Service: "billing"}
+	if err := p.NextPatch(tags("billing/1.2.3", "billing/1.2.10", "mailController/9.0.0")); err != nil || p.Version.String() != "1.2.11" || p.PreviousTag != "billing/1.2.10" {
+		t.Errorf("%+v %v", p, err)
+	}
+	p = Plan{}
+	if err := p.NextPatch(tags("2.0.0")); err != nil || p.Version.String() != "2.0.1" || p.PreviousTag != "2.0.0" {
+		t.Errorf("%+v %v", p, err)
+	}
+	p = Plan{Service: "billing"}
+	if err := p.NextPatch(tags()); err != nil || p.PreviousTag != "" {
+		t.Errorf("no tag yet is not an error: %+v %v", p, err)
+	}
+	if err := p.NextPatch(func(string) ([]string, error) { return nil, errors.New("down") }); err == nil {
+		t.Error("tags that cannot be read are an error")
+	}
+}

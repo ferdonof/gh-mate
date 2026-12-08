@@ -12,6 +12,7 @@ import (
 
 	"gh-mate/internal/account"
 	"gh-mate/internal/changelog"
+	"gh-mate/internal/check"
 	"gh-mate/internal/config"
 	"gh-mate/internal/form"
 	"gh-mate/internal/ghapi"
@@ -24,13 +25,17 @@ func newStart(d Deps) *cobra.Command {
 	var title string
 	var branchOnly, dry, noInteractive bool
 	c := &cobra.Command{
-		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] release [<service>] <major|minor|patch>",
+		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] hotfix [<service>] <name in words> | start [--dry-run] release [<service>] <major|minor|patch>",
 		Short: "Start a branch of the Gitflow model and open its draft PR",
 		Long: "Starts a feature, bugfix, chore or hotfix branch, or a release. Write the name in words: " +
 			"gh mate start feature/create login system (or: start feature create login system) makes the branch " +
 			"feature/create-login-system and a PR titled \"Create login system\". Quote the name if it has characters your shell reads. " +
 			"For a release " +
 			"(gh mate start release billing minor, where the argument is the INCREMENT and the version is computed from the latest <service>/X.Y.Z tag).\n\n" +
+			"When .gh-mate lists several services, a hotfix names its service first (gh mate start hotfix billing fix totals) and its PR gets the label service/<name>, which gh mate tag reads.\n\n" +
+			"A release and a hotfix get their section in the CHANGELOG.md at the repository root, committed and pushed on their branch. " +
+			"A release lists the PRs that are in it; with [service \"<name>\"] path = <folder> in .gh-mate, those that touch the folder of the service or no declared folder. " +
+			"A hotfix lists its own PR under the next patch version, once the PR is open; without a tag yet it gets no section.\n\n" +
 			"With --branch-only it only creates the local branch; run the same command without it to open the PR.\n\n" +
 			"Otherwise it creates the branch from its base, adds an empty commit (GitHub rejects a PR with no commits), pushes it and opens a draft PR with the right target and label. " +
 			"It is safe to repeat: whatever already exists is reused, and only what is missing is created.\n\n" +
@@ -108,6 +113,21 @@ func newStart(d Deps) *cobra.Command {
 			default:
 				return err
 			}
+			// The branch does not carry the service: the PR of a hotfix with the
+			// same name could be another service's.
+			if p.ServiceLabel != "" {
+				for _, l := range check.ServiceLabels(existing.Labels) {
+					if !strings.EqualFold(l, p.ServiceLabel) {
+						return fmt.Errorf("the open PR #%d of %s has the label %q, not %s; use another name for this hotfix, or fix the label if it is wrong", existing.Number, p.Branch, l, p.ServiceLabel)
+					}
+				}
+			}
+			// Read before anything is written: tags that cannot be read stop here.
+			if p.Def.Kind == "hotfix" {
+				if err := p.NextPatch(client.Tags); err != nil {
+					return err
+				}
+			}
 
 			if dry {
 				return describeStart(c.OutOrStdout(), gitops.Repo{Dir: d.Dir}, p, existing, false)
@@ -119,7 +139,7 @@ func newStart(d Deps) *cobra.Command {
 			}
 
 			if p.Def.Kind == "release" {
-				if err := writeChangelog(c.ErrOrStderr(), d, client, gitops.Repo{Dir: d.Dir}, p); err != nil {
+				if err := writeChangelog(c.ErrOrStderr(), d, client, gitops.Repo{Dir: d.Dir}, p, cfg.Paths); err != nil {
 					return fmt.Errorf("%w (the branch is pushed; run the same command again to finish)", err)
 				}
 			}
@@ -131,9 +151,15 @@ func newStart(d Deps) *cobra.Command {
 					return fmt.Errorf("%w (the branch is pushed; run the same command again to open only the PR)", err)
 				}
 			}
-			if p.Label != "" {
-				if err := client.AddLabels(pr.Number, p.Label); err != nil {
+			if labels := p.Labels(); len(labels) > 0 {
+				if err := client.AddLabels(pr.Number, labels...); err != nil {
 					return fmt.Errorf("%w (the PR exists; run the same command again to add the label)", err)
+				}
+			}
+			// After the PR exists, so the section can list it.
+			if p.Def.Kind == "hotfix" {
+				if err := writeHotfixChangelog(c.ErrOrStderr(), d, gitops.Repo{Dir: d.Dir}, p, pr.Number); err != nil {
+					return fmt.Errorf("%w (PR #%d is open; run the same command again to finish)", err, pr.Number)
 				}
 			}
 
@@ -242,33 +268,105 @@ func readChangelog(dir string) (path, doc string, err error) {
 	return path, string(data), err
 }
 
+// commitChangelog adds the section of the version of p to the CHANGELOG.md at
+// the root of the repository, commits it and pushes the branch. It is safe to
+// repeat: a section already there is left as it is, added is false and kept is
+// its body.
+func commitChangelog(r gitops.Repo, p plan.Plan, section func() (string, error)) (kept string, added bool, err error) {
+	root, err := r.Root()
+	if err != nil {
+		return "", false, err
+	}
+	r = gitops.Repo{Dir: root}
+	path, doc, err := readChangelog(root)
+	if err != nil {
+		return "", false, err
+	}
+	if body, ok := changelog.Extract(doc, p.Service, p.Version.String()); ok {
+		return body, false, nil
+	}
+	// Rolling back removes a file HEAD does not have, so an untracked one,
+	// which only the user has, is never written to.
+	if _, serr := os.Lstat(path); serr == nil {
+		tracked, err := r.Tracked(changelogFile)
+		if err != nil {
+			return "", false, err
+		}
+		if !tracked {
+			return "", false, fmt.Errorf("%s is not tracked by git: commit it or move it away first", changelogFile)
+		}
+	} else if !os.IsNotExist(serr) {
+		return "", false, serr
+	}
+	text, err := section()
+	if err != nil {
+		return "", false, err
+	}
+	if err := os.WriteFile(path, []byte(changelog.Insert(doc, text)), 0o644); err != nil { // #nosec G306 -- a repository file, readable like the rest of the tree
+		return "", false, err
+	}
+	if err := r.CommitFile(changelogFile, "docs: changelog for "+p.Branch); err != nil {
+		// Leave nothing behind: a staged file would make the rerun refuse a
+		// dirty tree, and a written one would make it believe the job is done.
+		if derr := r.Discard(changelogFile); derr != nil {
+			return "", false, fmt.Errorf("%w (and the changelog could not be discarded: %v; run git restore --staged --worktree -- %s)", err, derr, changelogFile)
+		}
+		return "", false, err
+	}
+	return "", true, r.Push(p.Branch)
+}
+
+func today(d Deps) string { return d.Now().UTC().Format("2006-01-02") }
+
+// writeHotfixChangelog adds the section of the next patch, listing the PR of the
+// hotfix. Without a tag there is no version to write.
+func writeHotfixChangelog(notes io.Writer, d Deps, r gitops.Repo, p plan.Plan, number int) error {
+	if p.PreviousTag == "" {
+		who := p.Service
+		if who == "" {
+			who = "the repository"
+		}
+		fmt.Fprintf(notes, "note: %s has no tag yet, so %s gets no section for this hotfix\n", who, changelogFile)
+		return nil
+	}
+	kept, added, err := commitChangelog(r, p, func() (string, error) {
+		return changelog.Section(p.Service, p.Version.String(), today(d), p.PreviousTag,
+			[]changelog.Entry{{Number: number, Head: p.Branch}}), nil
+	})
+	if err == nil && !added && !strings.Contains(kept, fmt.Sprintf("(#%d)", number)) {
+		fmt.Fprintf(notes, "note: %s already has a section for %s that does not list #%d; it was left as it is (is an earlier hotfix still untagged?)\n",
+			changelogFile, p.Version, number)
+	}
+	return err
+}
+
 // writeChangelog adds the section of the release to CHANGELOG.md, with the PRs
 // that are in the release branch and not in the latest tag. Each commit is
 // resolved to its PR through the API; a commit that has none is counted and
-// reported, never silently dropped. It is safe to repeat.
-func writeChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo, p plan.Plan) error {
-	path, doc, err := readChangelog(d.Dir)
-	if err != nil {
-		return err
-	}
-	version := p.Version.String()
-	if changelog.Has(doc, p.Service, version) {
-		return nil
-	}
+// reported, never silently dropped. paths are the declared service folders.
+func writeChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo, p plan.Plan, paths map[string]string) error {
+	_, _, err := commitChangelog(r, p, func() (string, error) {
+		return releaseSection(notes, d, client, r, p, paths)
+	})
+	return err
+}
+
+func releaseSection(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo, p plan.Plan, paths map[string]string) (string, error) {
 	if err := r.FetchTag(p.PreviousTag); err != nil {
-		return err
+		return "", err
 	}
 	commits, err := r.CommitsSince(p.PreviousTag, p.Branch, maxReleaseCommits)
 	if err != nil {
-		return err
+		return "", err
 	}
+	_, scoped := paths[p.Service] // only then do the files of each PR matter
 	var entries []changelog.Entry
 	seen := map[int]bool{}
 	without := 0
 	for _, sha := range commits {
 		prs, err := client.PullsOfCommit(sha)
 		if err != nil {
-			return err
+			return "", err
 		}
 		found := false
 		for _, pr := range prs {
@@ -276,10 +374,20 @@ func writeChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo
 				continue
 			}
 			found = true
-			if !seen[pr.Number] {
-				seen[pr.Number] = true
-				entries = append(entries, changelog.Entry{Number: pr.Number, Head: pr.Head})
+			if seen[pr.Number] {
+				continue
 			}
+			seen[pr.Number] = true
+			if scoped {
+				files, err := client.PullFiles(pr.Number)
+				if err != nil {
+					return "", fmt.Errorf("%w; nothing was added to %s (a section you write and commit yourself is kept)", err, changelogFile)
+				}
+				if !changelog.Concerns(paths, p.Service, files) {
+					continue
+				}
+			}
+			entries = append(entries, changelog.Entry{Number: pr.Number, Head: pr.Head})
 		}
 		if !found && len(prs) == 0 {
 			without++
@@ -289,17 +397,5 @@ func writeChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo
 		fmt.Fprintf(notes, "note: %d commit(s) in this release have no pull request and are not in the changelog\n", without)
 	}
 
-	section := changelog.Section(p.Service, version, d.Now().UTC().Format("2006-01-02"), p.PreviousTag, entries)
-	if err := os.WriteFile(path, []byte(changelog.Insert(doc, section)), 0o644); err != nil { // #nosec G306 -- a repository file, readable like the rest of the tree
-		return err
-	}
-	if err := r.CommitFile(changelogFile, "docs: changelog for "+p.Branch); err != nil {
-		// Leave nothing behind: a staged file would make the rerun refuse a
-		// dirty tree, and a written one would make it believe the job is done.
-		if derr := r.Discard(changelogFile); derr != nil {
-			return fmt.Errorf("%w (and the changelog could not be discarded: %v; run git restore --staged --worktree -- %s)", err, derr, changelogFile)
-		}
-		return err
-	}
-	return r.Push(p.Branch)
+	return changelog.Section(p.Service, p.Version.String(), today(d), p.PreviousTag, entries), nil
 }
