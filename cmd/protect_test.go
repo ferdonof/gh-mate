@@ -11,15 +11,17 @@ const (
 	protectDevelop = "repos/acme/gh-flow/branches/develop/protection"
 	workflowOnMain = "repos/acme/gh-flow/contents/.github/workflows/gitflow.yml?ref=main"
 	workflowOnDev  = "repos/acme/gh-flow/contents/.github/workflows/gitflow.yml?ref=develop"
+	passedRuns     = "repos/acme/gh-flow/actions/workflows/gitflow.yml/runs?status=success&per_page=1"
 )
 
 // protectEnv has main and develop, neither protected, and the CI check merged
-// into develop only.
+// into develop only, where it has already passed.
 func protectEnv(t *testing.T) *startEnv {
 	e := newStartEnv(t)
 	e.pages[protectMain], e.pages[protectDevelop] = "HTTP 404", "HTTP 404"
 	e.pages[workflowOnMain] = "HTTP 404"
 	e.pages[workflowOnDev] = base64File(fmt.Sprintf(workflow, rev))
+	e.pages[passedRuns] = `{"total_count":1}`
 	e.putPages = map[string]string{protectMain: "", protectDevelop: ""}
 	return e
 }
@@ -116,6 +118,38 @@ func TestInitProtectDoesNotRequireTheCheckOfAnEditedWorkflow(t *testing.T) {
 				t.Errorf("no check may be required: %v", e.puts)
 			}
 		})
+	}
+}
+
+// The workflow can be on a branch and still never report: a private action
+// does not resolve from a public repository. Only a run that passed shows that
+// requiring the check will not lock the branch.
+func TestInitProtectDoesNotRequireACheckThatNeverPassed(t *testing.T) {
+	for name, answer := range map[string]string{"no passing run": `{"total_count":0}`, "unknown workflow": "HTTP 404"} {
+		t.Run(name, func(t *testing.T) {
+			e := protectEnv(t)
+			e.pages[passedRuns] = answer
+			if err := e.run(false, "", "init", "--login", "alice", "--protect"); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(strings.Join(e.puts, "\n"), `"contexts"`) {
+				t.Errorf("no check may be required: %v", e.puts)
+			}
+			if !strings.Contains(e.out.String(), "develop is protected without the check, because it has never passed in this repository") {
+				t.Errorf("must say why: %s", e.out)
+			}
+		})
+	}
+}
+
+func TestInitProtectWritesNoRuleWhenTheRunsCannotBeRead(t *testing.T) {
+	e := protectEnv(t)
+	e.pages[passedRuns] = "HTTP 500"
+	if err := e.run(false, "", "init", "--login", "alice", "--protect"); err == nil {
+		t.Error("expected an error")
+	}
+	if strings.Contains(strings.Join(e.puts, "\n"), protectDevelop) {
+		t.Errorf("puts = %v", e.puts)
 	}
 }
 

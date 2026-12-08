@@ -71,8 +71,10 @@ After registering, `init` offers each step that is missing. In a terminal it ask
 | `--ci` | Adds `.github/workflows/gitflow.yml`, pinned to the commit `gh flow` was built from |
 | `--protect` | Protects the main branch and `develop` on GitHub: pull request required, administrators included |
 
-`--protect` also requires the check, but only on a branch that already carries the workflow exactly as `init` writes it.
-A rule is never changed afterwards: once the workflow reaches `main`, require the check `check` in its rule yourself. Private repositories need a paid GitHub plan; where GitHub refuses, `init` says
+`--protect` also requires the check, but only on a branch that already carries the workflow exactly as `init` writes it,
+and only if that workflow has already passed in the repository. While `gh-flow` is private, a public repository cannot
+use its action, so the check never passes there.
+A rule is never changed afterwards: once the check passes, require `check` in the rule yourself. Private repositories need a paid GitHub plan; where GitHub refuses, `init` says
 the rules are advisory only. Without a protection that requires the check, nothing stops a merge that breaks the model.
 
 An existing hook, workflow or protection rule is never replaced. The files it writes reach the repository through a pull request.

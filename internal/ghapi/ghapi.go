@@ -703,6 +703,25 @@ func (c *Client) Protected(branch string) (bool, error) {
 	return false, fmt.Errorf("reading the protection of %q: %w", branch, err)
 }
 
+// Passed reports whether the workflow file has ever completed successfully in
+// this repository. A workflow GitHub does not know has not.
+func (c *Client) Passed(workflow string) (bool, error) {
+	if !validRef(workflow) {
+		return false, fmt.Errorf("%q is not a workflow gh flow can look up", workflow)
+	}
+	var out struct {
+		Total int `json:"total_count"`
+	}
+	err := c.rest.Get("repos/"+c.repo+"/actions/workflows/"+workflow+"/runs?status=success&per_page=1", &out)
+	if isNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("reading the runs of %q: %w", workflow, err)
+	}
+	return out.Total > 0, nil
+}
+
 // Protect requires a pull request on the branch, for administrators too, and
 // the check when one is given. It REPLACES the whole rule, so it is only for a
 // branch that Protected says has none.

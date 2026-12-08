@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
@@ -271,7 +272,7 @@ func (i installer) addWorkflow(top string, flag bool) (bool, error) {
 		fmt.Fprintf(i.out, "%s already exists and was not touched\n", workflowPath)
 		return false, nil
 	}
-	fmt.Fprintf(i.out, "%s written. While gh-flow is private, allow this repository in its Settings > Actions > General > Access\n", workflowPath)
+	fmt.Fprintf(i.out, "%s written. While gh-flow is private, only private repositories can use its action, once allowed in gh-flow's Settings > Actions > General > Access\n", workflowPath)
 	return true, nil
 }
 
@@ -312,7 +313,7 @@ func (i installer) protect(flag bool, main string) error {
 			fmt.Fprintf(i.out, "%s is already protected; its rule was left as it is\n", branch)
 			continue
 		}
-		check, err := i.requirableCheck(branch)
+		check, missing, err := i.requirableCheck(branch)
 		if err != nil {
 			return err
 		}
@@ -325,7 +326,7 @@ func (i installer) protect(flag bool, main string) error {
 			return err
 		}
 		if check == "" {
-			fmt.Fprintf(i.out, "%s is protected without the check, because the CI workflow is not on it yet; require the check \"check\" in its rule once it is\n", branch)
+			fmt.Fprintf(i.out, "%s is protected without the check, because %s; require the check \"check\" in its rule once it is no longer so\n", branch, missing)
 			continue
 		}
 		fmt.Fprintf(i.out, "%s is protected: pull request and check required\n", branch)
@@ -333,19 +334,28 @@ func (i installer) protect(flag bool, main string) error {
 	return nil
 }
 
-// requirableCheck is the check to require on the branch, "" unless it carries
-// the workflow exactly as gh flow writes it: only that one is known to report
-// on every pull request, and a check that never reports blocks them all.
-func (i installer) requirableCheck(branch string) (string, error) {
+// requirableCheck is the check to require on the branch, or "" and the reason.
+// A required check that never reports blocks every pull request, so two things
+// must hold: the branch carries the workflow exactly as gh flow writes it, and
+// that workflow has already passed here. The file alone does not prove it can
+// run: a private action does not resolve from a public repository.
+func (i installer) requirableCheck(branch string) (check, missing string, err error) {
 	data, found, err := i.api.File(workflowPath, branch)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	rest, ok := strings.CutPrefix(string(data), workflowBefore)
 	if !found || !ok || !revisionPattern.MatchString(strings.TrimSuffix(rest, "\n")) {
-		return "", nil
+		return "", "the CI workflow is not on it yet", nil
 	}
-	return "check", nil
+	passed, err := i.api.Passed(path.Base(workflowPath))
+	if err != nil {
+		return "", "", err
+	}
+	if !passed {
+		return "", "it has never passed in this repository", nil
+	}
+	return "check", "", nil
 }
 
 // createNew writes a file only if nothing has that name.

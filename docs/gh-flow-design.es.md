@@ -147,8 +147,9 @@ se declara en `.gh-flow`) con un lease vacío, así que una existente nunca se m
 el binario; una compilación que no lo conoce con exactitud no escribe nada. El clon no es de confianza: nada se escribe
 a través de un symlink. Los archivos escritos llegan al repositorio mediante una PR.
 `--protect` protege la rama principal y `develop`: PR obligatoria (sin aprobaciones), administradores incluidos, sin force
-push ni borrado. El check solo se exige en una rama que ya tiene el workflow tal como lo escribe `init`, porque un check que
-nunca informa bloquea toda PR. La API reemplaza la regla completa, así que una existente nunca se toca. Si el plan o los permisos lo impiden, `init`
+push ni borrado. El check solo se exige en una rama que ya tiene el workflow tal como lo escribe `init`, y si ese workflow
+ya ha terminado con éxito en el repositorio, porque un check que nunca informa bloquea toda PR y el archivo por sí solo no
+demuestra que pueda ejecutarse. La API reemplaza la regla completa, así que una existente nunca se toca. Si el plan o los permisos lo impiden, `init`
 dice que las reglas son solo orientativas; cualquier otro fallo es un error.
 
 ### `gh flow start <tipo> <nombre en palabras> [--title <t>] [--branch-only]`

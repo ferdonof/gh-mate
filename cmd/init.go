@@ -24,7 +24,7 @@ func newInit(d Deps) *cobra.Command {
 			"The account is never guessed: pass --login, or confirm the active account when prompted.\n\n" +
 			"Then it offers, one by one, what is not set up yet: create develop on origin from the main branch (an existing develop is never moved), " +
 			"install the commit-msg hook, require Conventional Commits, add the CI check and protect the main branch and develop on GitHub " +
-			"(pull request required, administrators included; the check only where the workflow already is; a rule that exists is never replaced). " +
+			"(pull request required, administrators included; the check only where the workflow already is and has passed; a rule that exists is never replaced). " +
 			"Each is done only if you answer yes or pass its flag. " +
 			"An existing hook or workflow is never replaced.",
 		Args:        cobra.NoArgs,
