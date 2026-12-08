@@ -1,4 +1,4 @@
-// Package ghapi reads what gh flow needs from GitHub through the REST API.
+// Package ghapi reads what gh mate needs from GitHub through the REST API.
 // Every GitHub operation goes through the API (never the gh executable), so
 // tests can serve it from a fake. Everything that ends up in a URL is checked
 // first, and a failed request is an error, never an empty answer.
@@ -17,11 +17,11 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 
-	"gh-flow/internal/account"
+	"gh-mate/internal/account"
 )
 
 const (
-	// MaxFileSize is the biggest file read from the repository (.gh-flow is tiny).
+	// MaxFileSize is the biggest file read from the repository (.gh-mate is tiny).
 	MaxFileSize = 64 * 1024
 	// MaxChangelogSize is the limit for CHANGELOG.md, which only grows. The
 	// contents API does not return files over 1 MiB anyway.
@@ -174,7 +174,7 @@ func (c *Client) PullRequest(number int) (PullRequest, error) {
 // PullRequestForBranch finds the single open PR whose head is branch.
 func (c *Client) PullRequestForBranch(branch string) (PullRequest, error) {
 	if !validRef(branch) {
-		return PullRequest{}, fmt.Errorf("%q is not a branch name gh flow can look up", branch)
+		return PullRequest{}, fmt.Errorf("%q is not a branch name gh mate can look up", branch)
 	}
 	q := url.Values{"head": {c.owner + ":" + branch}, "state": {"open"}, "per_page": {fmt.Sprint(perPage)}}
 	var list []prJSON
@@ -204,10 +204,10 @@ func (c *Client) File(path, ref string) (data []byte, found bool, err error) {
 // FileUpTo is File with a larger size limit, for the few files that grow.
 func (c *Client) FileUpTo(path, ref string, max int) (data []byte, found bool, err error) {
 	if !validRef(path) {
-		return nil, false, fmt.Errorf("%q is not a path gh flow can read", path)
+		return nil, false, fmt.Errorf("%q is not a path gh mate can read", path)
 	}
 	if !validRef(ref) {
-		return nil, false, fmt.Errorf("%q is not a ref gh flow can read from", ref)
+		return nil, false, fmt.Errorf("%q is not a ref gh mate can read from", ref)
 	}
 	var resp struct {
 		Type     string `json:"type"`
@@ -249,7 +249,7 @@ type TagRef struct{ Name, SHA string }
 // request.
 func (c *Client) TagRefs(prefix string) ([]TagRef, error) {
 	if !prefixPattern.MatchString(prefix) || strings.Contains(prefix, "..") {
-		return nil, fmt.Errorf("%q is not a tag prefix gh flow can list", prefix)
+		return nil, fmt.Errorf("%q is not a tag prefix gh mate can list", prefix)
 	}
 	var refs []struct {
 		Ref    string `json:"ref"`
@@ -298,7 +298,7 @@ func isNotFound(err error) bool {
 // that was closed without merging does not count; two merged PRs are ambiguous.
 func (c *Client) MergedPullRequestForBranch(branch string) (PullRequest, error) {
 	if !validRef(branch) {
-		return PullRequest{}, fmt.Errorf("%q is not a branch name gh flow can look up", branch)
+		return PullRequest{}, fmt.Errorf("%q is not a branch name gh mate can look up", branch)
 	}
 	q := url.Values{"head": {c.owner + ":" + branch}, "state": {"all"}, "per_page": {fmt.Sprint(perPage)}}
 	var list []prJSON
@@ -322,7 +322,7 @@ func (c *Client) MergedPullRequestForBranch(branch string) (PullRequest, error) 
 
 func (c *Client) createRef(ref, sha string) error {
 	if !validRef(strings.TrimPrefix(strings.TrimPrefix(ref, "refs/tags/"), "refs/heads/")) || !shaPattern.MatchString(sha) {
-		return fmt.Errorf("cannot create %q at %q: not a name and a full hash gh flow can send", ref, sha)
+		return fmt.Errorf("cannot create %q at %q: not a name and a full hash gh mate can send", ref, sha)
 	}
 	body, err := json.Marshal(map[string]string{"ref": ref, "sha": sha})
 	if err != nil {
@@ -344,7 +344,7 @@ func (c *Client) CreateBranch(name, sha string) error { return c.createRef("refs
 // BranchExists asks the API whether the branch exists.
 func (c *Client) BranchExists(name string) (bool, error) {
 	if !validRef(name) {
-		return false, fmt.Errorf("%q is not a branch name gh flow can look up", name)
+		return false, fmt.Errorf("%q is not a branch name gh mate can look up", name)
 	}
 	var out struct{}
 	err := c.rest.Get("repos/"+c.repo+"/git/ref/heads/"+name, &out)
@@ -360,7 +360,7 @@ func (c *Client) BranchExists(name string) (bool, error) {
 // ReleaseExists asks the API whether a GitHub Release exists for the tag.
 func (c *Client) ReleaseExists(tag string) (bool, error) {
 	if !validRef(tag) {
-		return false, fmt.Errorf("%q is not a tag name gh flow can look up", tag)
+		return false, fmt.Errorf("%q is not a tag name gh mate can look up", tag)
 	}
 	var out struct{}
 	err := c.rest.Get("repos/"+c.repo+"/releases/tags/"+tag, &out)
@@ -399,7 +399,7 @@ type NewPullRequest struct {
 // number is an error, never a success.
 func (c *Client) CreatePullRequest(n NewPullRequest) (PullRequest, error) {
 	if strings.TrimSpace(n.Title) == "" || !validRef(n.Head) || !validRef(n.Base) {
-		return PullRequest{}, errors.New("cannot open a pull request with an empty title or a branch name gh flow cannot send")
+		return PullRequest{}, errors.New("cannot open a pull request with an empty title or a branch name gh mate cannot send")
 	}
 	body, err := json.Marshal(map[string]any{"title": n.Title, "body": n.Body, "head": n.Head, "base": n.Base, "draft": !n.Ready})
 	if err != nil {
@@ -425,7 +425,7 @@ func (c *Client) AddLabels(number int, labels ...string) error {
 	}
 	for _, l := range labels {
 		if !labelPattern.MatchString(l) || len(l) > 50 {
-			return fmt.Errorf("%q is not a label gh flow can send", l)
+			return fmt.Errorf("%q is not a label gh mate can send", l)
 		}
 	}
 	body, err := json.Marshal(map[string]any{"labels": labels})
@@ -517,7 +517,7 @@ func (c *Client) Checks(sha string) ([]Check, error) {
 		return nil, fmt.Errorf("reading the statuses of %s: %w", sha[:12], err)
 	}
 	if runs.Total > len(runs.Runs) || sts.Total > len(sts.Statuses) {
-		return nil, fmt.Errorf("commit %s has more than %d checks; gh flow will not guess which ones pass", sha[:12], perPage)
+		return nil, fmt.Errorf("commit %s has more than %d checks; gh mate will not guess which ones pass", sha[:12], perPage)
 	}
 	var out []Check
 	for _, r := range runs.Runs {
@@ -562,7 +562,7 @@ func (c *Client) Reviews(number int) ([]Review, error) {
 		return nil, fmt.Errorf("reading the reviews of #%d: %w", number, err)
 	}
 	if len(list) >= perPage {
-		return nil, fmt.Errorf("pull request #%d has %d or more reviews; gh flow will not guess which ones count", number, perPage)
+		return nil, fmt.Errorf("pull request #%d has %d or more reviews; gh mate will not guess which ones count", number, perPage)
 	}
 	out := make([]Review, len(list))
 	for i, r := range list {
@@ -581,7 +581,7 @@ func (c *Client) Reviews(number int) ([]Review, error) {
 // the GraphQL mutation; the id goes as a variable, never inside the query text.
 func (c *Client) MarkReady(nodeID string) error {
 	if !nodeIDPattern.MatchString(nodeID) {
-		return fmt.Errorf("%q is not a pull request id gh flow can send", nodeID)
+		return fmt.Errorf("%q is not a pull request id gh mate can send", nodeID)
 	}
 	if c.gql == nil {
 		return errors.New("internal error: there is no GraphQL connection")
@@ -629,7 +629,7 @@ func (c *Client) ClosePullRequest(number int) error {
 // full page is an error: a PR that was not read could be the open one.
 func (c *Client) PullRequestsForBranch(branch string) ([]PullRequest, error) {
 	if !validRef(branch) {
-		return nil, fmt.Errorf("%q is not a branch name gh flow can look up", branch)
+		return nil, fmt.Errorf("%q is not a branch name gh mate can look up", branch)
 	}
 	q := url.Values{"head": {c.owner + ":" + branch}, "state": {"all"}, "per_page": {fmt.Sprint(perPage)}}
 	var list []prJSON
@@ -687,7 +687,7 @@ func (c *Client) PullCommits(number int) ([]string, error) {
 		return nil, fmt.Errorf("reading the commits of #%d: %w", number, err)
 	}
 	if len(list) >= perPage {
-		return nil, fmt.Errorf("pull request #%d has %d or more commits; gh flow will not guess about the unread ones", number, perPage)
+		return nil, fmt.Errorf("pull request #%d has %d or more commits; gh mate will not guess about the unread ones", number, perPage)
 	}
 	out := make([]string, len(list))
 	for i, e := range list {
@@ -715,7 +715,7 @@ func forbidden(e *api.HTTPError) bool {
 // answer that is not clearly yes or no is an error, never a "no".
 func (c *Client) Protected(branch string) (bool, error) {
 	if !validRef(branch) {
-		return false, fmt.Errorf("%q is not a branch name gh flow can look up", branch)
+		return false, fmt.Errorf("%q is not a branch name gh mate can look up", branch)
 	}
 	var out struct{}
 	err := c.rest.Get("repos/"+c.repo+"/branches/"+branch+"/protection", &out)
@@ -735,7 +735,7 @@ func (c *Client) Protected(branch string) (bool, error) {
 // this repository. A workflow GitHub does not know has not.
 func (c *Client) Passed(workflow string) (bool, error) {
 	if !validRef(workflow) {
-		return false, fmt.Errorf("%q is not a workflow gh flow can look up", workflow)
+		return false, fmt.Errorf("%q is not a workflow gh mate can look up", workflow)
 	}
 	var out struct {
 		Total int `json:"total_count"`
@@ -755,7 +755,7 @@ func (c *Client) Passed(workflow string) (bool, error) {
 // branch that Protected says has none.
 func (c *Client) Protect(branch, check string) error {
 	if !validRef(branch) {
-		return fmt.Errorf("%q is not a branch name gh flow can protect", branch)
+		return fmt.Errorf("%q is not a branch name gh mate can protect", branch)
 	}
 	var checks any
 	if check != "" {

@@ -1,4 +1,4 @@
-// Package release decides what gh flow tag must create for a merged release or
+// Package release decides what gh mate tag must create for a merged release or
 // hotfix PR: the tag, its version and the sync branch. It is pure; everything
 // it needs comes in through Input, and anything it cannot prove is an error.
 package release
@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"strings"
 
-	"gh-flow/internal/check"
-	"gh-flow/internal/config"
-	"gh-flow/internal/model"
-	"gh-flow/internal/version"
+	"gh-mate/internal/check"
+	"gh-mate/internal/config"
+	"gh-mate/internal/model"
+	"gh-mate/internal/version"
 )
 
 // Tag is an existing tag and the commit it points at ("" when unknown).
@@ -36,7 +36,7 @@ type Input struct {
 // Result says what to create.
 type Result struct {
 	Kind          string // "release" or "hotfix"
-	Service       string // as written in .gh-flow; "" without services
+	Service       string // as written in .gh-mate; "" without services
 	Version       version.Version
 	Tag           string
 	Commit        string // the merge commit the tag goes on
@@ -48,7 +48,7 @@ type Result struct {
 func Decide(in Input) (Result, error) {
 	pr := in.PR
 	if !pr.Merged {
-		return Result{}, errors.New("the pull request is not merged: gh flow tag only tags what is already on the main branch")
+		return Result{}, errors.New("the pull request is not merged: gh mate tag only tags what is already on the main branch")
 	}
 	if pr.MergeSHA == "" {
 		return Result{}, errors.New("the pull request has no merge commit hash, so there is nothing safe to tag")
@@ -138,7 +138,7 @@ func (r *Result) release(in Input, p model.Parsed) error {
 			continue
 		}
 		if t.SHA != r.Commit {
-			return fmt.Errorf("the tag %s already exists on another commit; gh flow never moves a tag", r.Tag)
+			return fmt.Errorf("the tag %s already exists on another commit; gh mate never moves a tag", r.Tag)
 		}
 		r.AlreadyTagged = true
 		return nil
@@ -153,7 +153,7 @@ func (r *Result) hotfix(in Input) error {
 	case 1:
 		r.Service = in.Config.Services[0]
 	default:
-		return errors.New("a hotfix does not say which service it belongs to and .gh-flow lists several services; which one is tagged is still an open decision (design §10)")
+		return errors.New("a hotfix does not say which service it belongs to and .gh-mate lists several services; which one is tagged is still an open decision (design §10)")
 	}
 	prefix := prefixOf(r.Service)
 	tags, err := in.Tags(prefix)

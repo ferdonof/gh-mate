@@ -1,5 +1,5 @@
 // Package commitmsg is the one rule for commit subjects and PR titles. The
-// commit-msg hook and gh flow check both use it, so they cannot disagree.
+// commit-msg hook and gh mate check both use it, so they cannot disagree.
 package commitmsg
 
 import (

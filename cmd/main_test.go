@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"gh-flow/internal/gittest"
+	"gh-mate/internal/gittest"
 )
 
 func TestMain(m *testing.M) {

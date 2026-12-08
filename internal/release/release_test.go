@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"gh-flow/internal/config"
+	"gh-mate/internal/config"
 )
 
 const (

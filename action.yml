@@ -1,5 +1,5 @@
-name: gh flow check
-description: Validate a pull request against the Gitflow model with gh flow check
+name: gh mate check
+description: Validate a pull request against the Gitflow model with gh mate check
 
 inputs:
   pr:
@@ -19,15 +19,15 @@ runs:
 
     # The binary is built from the action's own pinned source, never from the
     # repository being validated.
-    - name: Build gh flow
+    - name: Build gh mate
       shell: bash
       working-directory: ${{ github.action_path }}
-      run: go build -mod=readonly -o "$RUNNER_TEMP/gh-flow" .
+      run: go build -mod=readonly -o "$RUNNER_TEMP/gh-mate" .
 
     # Inputs reach the shell only through the environment.
     - name: Validate the pull request
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
-        GH_FLOW_PR: ${{ inputs.pr }}
-      run: '"$RUNNER_TEMP/gh-flow" check --pr "$GH_FLOW_PR"'
+        GH_MATE_PR: ${{ inputs.pr }}
+      run: '"$RUNNER_TEMP/gh-mate" check --pr "$GH_MATE_PR"'

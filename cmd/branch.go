@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/gitops"
-	"gh-flow/internal/model"
+	"gh-mate/internal/gitops"
+	"gh-mate/internal/model"
 )
 
 // workBranch is the checked-out branch, when it is one of the user's own: update

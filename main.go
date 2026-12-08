@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"gh-flow/cmd"
+	"gh-mate/cmd"
 )
 
 func main() {

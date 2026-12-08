@@ -91,7 +91,7 @@ func (f *fake) Get(path string, resp interface{}) error {
 
 func newClient(t *testing.T, pages map[string]string) (*Client, *fake) {
 	f := &fake{t: t, pages: pages}
-	c, err := New(f, "acme/gh-flow")
+	c, err := New(f, "acme/gh-mate")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestNewRejectsAnInvalidRepository(t *testing.T) {
 
 func TestPullRequest(t *testing.T) {
 	c, _ := newClient(t, map[string]string{
-		"repos/acme/gh-flow/pulls/7": `{"number":7,"state":"open","head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"},"labels":[{"name":"bug"},{"name":"release-type/minor"}]}`,
+		"repos/acme/gh-mate/pulls/7": `{"number":7,"state":"open","head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"},"labels":[{"name":"bug"},{"name":"release-type/minor"}]}`,
 	})
 	pr, err := c.PullRequest(7)
 	if err != nil {
@@ -126,7 +126,7 @@ func TestPullRequest(t *testing.T) {
 }
 
 func TestPullRequestState(t *testing.T) {
-	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/8": `{"number":8,"state":"closed","merged":true,"head":{"ref":"a"},"base":{"ref":"b"}}`})
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-mate/pulls/8": `{"number":8,"state":"closed","merged":true,"head":{"ref":"a"},"base":{"ref":"b"}}`})
 	pr, err := c.PullRequest(8)
 	if err != nil || pr.State != "closed" || !pr.Merged {
 		t.Errorf("got %+v, %v", pr, err)
@@ -134,7 +134,7 @@ func TestPullRequestState(t *testing.T) {
 }
 
 func TestPullRequestForBranch(t *testing.T) {
-	path := "repos/acme/gh-flow/pulls?head=acme%3Afeature%2Fproj-1-x&per_page=100&state=open"
+	path := "repos/acme/gh-mate/pulls?head=acme%3Afeature%2Fproj-1-x&per_page=100&state=open"
 	one := `[{"number":7,"head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"},"labels":[]}]`
 	c, _ := newClient(t, map[string]string{path: one})
 	pr, err := c.PullRequestForBranch("feature/proj-1-x")
@@ -163,44 +163,44 @@ func TestPullRequestForBranchEscapesTheBranch(t *testing.T) {
 }
 
 func TestFile(t *testing.T) {
-	content := "[flow]\n    main = master\n"
+	content := "[mate]\n    main = master\n"
 	enc := base64.StdEncoding.EncodeToString([]byte(content))
 	enc = enc[:10] + "\n" + enc[10:] // the API wraps lines
-	path := "repos/acme/gh-flow/contents/.gh-flow?ref=develop"
+	path := "repos/acme/gh-mate/contents/.gh-mate?ref=develop"
 	c, _ := newClient(t, map[string]string{path: fmt.Sprintf(`{"type":"file","encoding":"base64","size":%d,"content":%q}`, len(content), enc)})
-	data, found, err := c.File(".gh-flow", "develop")
+	data, found, err := c.File(".gh-mate", "develop")
 	if err != nil || !found || string(data) != content {
 		t.Fatalf("got %q %v %v", data, found, err)
 	}
 
 	c, _ = newClient(t, map[string]string{path: "HTTP 404"})
-	if data, found, err := c.File(".gh-flow", "develop"); err != nil || found || data != nil {
+	if data, found, err := c.File(".gh-mate", "develop"); err != nil || found || data != nil {
 		t.Errorf("404 means not found: %q %v %v", data, found, err)
 	}
 
 	c, _ = newClient(t, map[string]string{path: "HTTP 500"})
-	if _, _, err := c.File(".gh-flow", "develop"); err == nil {
+	if _, _, err := c.File(".gh-mate", "develop"); err == nil {
 		t.Error("a server error must be an error, never a missing file")
 	}
 
 	c, _ = newClient(t, map[string]string{path: `[{"name":"a"}]`})
-	if _, _, err := c.File(".gh-flow", "develop"); err == nil {
+	if _, _, err := c.File(".gh-mate", "develop"); err == nil {
 		t.Error("a directory is not a file")
 	}
 
 	c, _ = newClient(t, map[string]string{path: `{"type":"file","encoding":"none","content":""}`})
-	if _, _, err := c.File(".gh-flow", "develop"); err == nil {
+	if _, _, err := c.File(".gh-mate", "develop"); err == nil {
 		t.Error("an unexpected encoding must fail")
 	}
 
 	big := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", MaxFileSize+1)))
 	c, _ = newClient(t, map[string]string{path: fmt.Sprintf(`{"type":"file","encoding":"base64","size":%d,"content":%q}`, MaxFileSize+1, big)})
-	if _, _, err := c.File(".gh-flow", "develop"); err == nil || !strings.Contains(err.Error(), "too large") {
+	if _, _, err := c.File(".gh-mate", "develop"); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Errorf("a huge file must be refused: %v", err)
 	}
 
 	c, _ = newClient(t, map[string]string{path: `{"type":"file","encoding":"base64","size":3,"content":"!!!not base64!!!"}`})
-	if _, _, err := c.File(".gh-flow", "develop"); err == nil {
+	if _, _, err := c.File(".gh-mate", "develop"); err == nil {
 		t.Error("invalid base64 must fail")
 	}
 }
@@ -208,11 +208,11 @@ func TestFile(t *testing.T) {
 func TestFileRefusesHostileRefsAndPaths(t *testing.T) {
 	c, f := newClient(t, map[string]string{})
 	for _, ref := range []string{"", "a b", "x&ref=y", "--x", "a\nb"} {
-		if _, _, err := c.File(".gh-flow", ref); err == nil {
+		if _, _, err := c.File(".gh-mate", ref); err == nil {
 			t.Errorf("ref %q: expected an error", ref)
 		}
 	}
-	for _, p := range []string{"", "../x", "/etc/passwd", "a?b", ".gh-flow#x"} {
+	for _, p := range []string{"", "../x", "/etc/passwd", "a?b", ".gh-mate#x"} {
 		if _, _, err := c.File(p, "develop"); err == nil {
 			t.Errorf("path %q: expected an error", p)
 		}
@@ -232,7 +232,7 @@ func refs(prefix string, from, to int) string {
 
 func TestTags(t *testing.T) {
 	c, _ := newClient(t, map[string]string{
-		"repos/acme/gh-flow/git/matching-refs/tags/billing/": `[{"ref":"refs/tags/billing/1.4.0"},{"ref":"refs/tags/billing/1.5.0"}]`,
+		"repos/acme/gh-mate/git/matching-refs/tags/billing/": `[{"ref":"refs/tags/billing/1.4.0"},{"ref":"refs/tags/billing/1.5.0"}]`,
 	})
 	tags, err := c.Tags("billing/")
 	if err != nil || strings.Join(tags, ",") != "billing/1.4.0,billing/1.5.0" {
@@ -244,7 +244,7 @@ func TestTags(t *testing.T) {
 // response (130 of 130) and ignores page and per_page. Asking for pages would
 // loop on the same answer.
 func TestTagsReadsEverythingInOneRequest(t *testing.T) {
-	c, f := newClient(t, map[string]string{"repos/acme/gh-flow/git/matching-refs/tags/": refs("", 0, 130)})
+	c, f := newClient(t, map[string]string{"repos/acme/gh-mate/git/matching-refs/tags/": refs("", 0, 130)})
 	tags, err := c.Tags("")
 	if err != nil || len(tags) != 130 {
 		t.Fatalf("got %d tags, %v", len(tags), err)
@@ -255,12 +255,12 @@ func TestTagsReadsEverythingInOneRequest(t *testing.T) {
 }
 
 func TestTagsFailClosed(t *testing.T) {
-	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/git/matching-refs/tags/billing/": "HTTP 500"})
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-mate/git/matching-refs/tags/billing/": "HTTP 500"})
 	if _, err := c.Tags("billing/"); err == nil {
 		t.Error("an API error must not look like 'no tags'")
 	}
 
-	c, _ = newClient(t, map[string]string{"repos/acme/gh-flow/git/matching-refs/tags/": refs("", 0, MaxTags+1)})
+	c, _ = newClient(t, map[string]string{"repos/acme/gh-mate/git/matching-refs/tags/": refs("", 0, MaxTags+1)})
 	if _, err := c.Tags(""); err == nil || !strings.Contains(err.Error(), "too many") {
 		t.Errorf("an unbounded list must be refused, not truncated: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestTagsFailClosed(t *testing.T) {
 
 func TestTagsRejectsAResponseWithOtherRefs(t *testing.T) {
 	c, _ := newClient(t, map[string]string{
-		"repos/acme/gh-flow/git/matching-refs/tags/billing/": `[{"ref":"refs/heads/billing/1.4.0"},{"ref":"refs/tags/billing/1.5.0"}]`,
+		"repos/acme/gh-mate/git/matching-refs/tags/billing/": `[{"ref":"refs/heads/billing/1.4.0"},{"ref":"refs/tags/billing/1.5.0"}]`,
 	})
 	tags, err := c.Tags("billing/")
 	if err != nil || len(tags) != 1 || tags[0] != "billing/1.5.0" {
@@ -289,17 +289,17 @@ func TestTagsRejectsAResponseWithOtherRefs(t *testing.T) {
 func TestCreatePullRequestSendsADraftWithTheGivenFields(t *testing.T) {
 	c, f := newClient(t, nil)
 	f.postFn = func(string) (string, error) {
-		return `{"number":9,"state":"open","html_url":"https://github.com/acme/gh-flow/pull/9","head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"},"labels":[]}`, nil
+		return `{"number":9,"state":"open","html_url":"https://github.com/acme/gh-mate/pull/9","head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"},"labels":[]}`, nil
 	}
 	pr, err := c.CreatePullRequest(NewPullRequest{Title: "feat: \"x\"", Body: "b", Head: "feature/proj-1-x", Base: "develop"})
-	if err != nil || pr.Number != 9 || pr.URL != "https://github.com/acme/gh-flow/pull/9" {
+	if err != nil || pr.Number != 9 || pr.URL != "https://github.com/acme/gh-mate/pull/9" {
 		t.Fatalf("%+v %v", pr, err)
 	}
-	if len(f.posts) != 1 || !strings.HasPrefix(f.posts[0], "repos/acme/gh-flow/pulls ") {
+	if len(f.posts) != 1 || !strings.HasPrefix(f.posts[0], "repos/acme/gh-mate/pulls ") {
 		t.Fatalf("posts = %v", f.posts)
 	}
 	var sent map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimPrefix(f.posts[0], "repos/acme/gh-flow/pulls ")), &sent); err != nil {
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(f.posts[0], "repos/acme/gh-mate/pulls ")), &sent); err != nil {
 		t.Fatal(err)
 	}
 	if sent["draft"] != true || sent["head"] != "feature/proj-1-x" || sent["base"] != "develop" || sent["title"] != `feat: "x"` {
@@ -338,7 +338,7 @@ func TestAddLabels(t *testing.T) {
 	if err := c.AddLabels(9, "release-type/minor"); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.posts) != 1 || f.posts[0] != `repos/acme/gh-flow/issues/9/labels {"labels":["release-type/minor"]}` {
+	if len(f.posts) != 1 || f.posts[0] != `repos/acme/gh-mate/issues/9/labels {"labels":["release-type/minor"]}` {
 		t.Errorf("posts = %v", f.posts)
 	}
 	f.posts = nil
@@ -363,7 +363,7 @@ func TestPullRequestCarriesTheMergeCommitOnlyWhenItIsAHash(t *testing.T) {
 		`{"number":8,"state":"closed","merged":true,"merge_commit_sha":"--upload-pack=x","head":{"ref":"a"},"base":{"ref":"b"}}`:           "",
 		`{"number":8,"state":"open","merge_commit_sha":null,"head":{"ref":"a"},"base":{"ref":"b"}}`:                                        "",
 	} {
-		c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/8": body})
+		c, _ := newClient(t, map[string]string{"repos/acme/gh-mate/pulls/8": body})
 		pr, err := c.PullRequest(8)
 		if err != nil || pr.MergeSHA != want {
 			t.Errorf("%s: got %q, %v", body, pr.MergeSHA, err)
@@ -372,7 +372,7 @@ func TestPullRequestCarriesTheMergeCommitOnlyWhenItIsAHash(t *testing.T) {
 }
 
 func TestMergedPullRequestForBranch(t *testing.T) {
-	list := `repos/acme/gh-flow/pulls?head=acme%3Arelease%2Fx-1.0.0&per_page=100&state=all`
+	list := `repos/acme/gh-mate/pulls?head=acme%3Arelease%2Fx-1.0.0&per_page=100&state=all`
 	one := func(n int, merged bool) string {
 		return fmt.Sprintf(`{"number":%d,"state":"closed","merged_at":%s,"head":{"ref":"release/x-1.0.0"},"base":{"ref":"main"}}`, n, map[bool]string{true: `"2026-01-01T00:00:00Z"`, false: "null"}[merged])
 	}
@@ -392,7 +392,7 @@ func TestMergedPullRequestForBranch(t *testing.T) {
 }
 
 func TestTagRefsCarryTheCommit(t *testing.T) {
-	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/git/matching-refs/tags/svc/": `[{"ref":"refs/tags/svc/1.0.0","object":{"sha":"` + sha40 + `","type":"commit"}},{"ref":"refs/tags/svc/1.1.0","object":{"sha":"zz","type":"commit"}}]`})
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-mate/git/matching-refs/tags/svc/": `[{"ref":"refs/tags/svc/1.0.0","object":{"sha":"` + sha40 + `","type":"commit"}},{"ref":"refs/tags/svc/1.1.0","object":{"sha":"zz","type":"commit"}}]`})
 	refs, err := c.TagRefs("svc/")
 	if err != nil || len(refs) != 2 || refs[0].Name != "svc/1.0.0" || refs[0].SHA != sha40 || refs[1].SHA != "" {
 		t.Errorf("%+v %v (a malformed sha must come back empty, never trusted)", refs, err)
@@ -405,7 +405,7 @@ func TestCreateTag(t *testing.T) {
 	if err := c.CreateTag("svc/1.2.0", sha40); err != nil {
 		t.Fatal(err)
 	}
-	want := `repos/acme/gh-flow/git/refs {"ref":"refs/tags/svc/1.2.0","sha":"` + sha40 + `"}`
+	want := `repos/acme/gh-mate/git/refs {"ref":"refs/tags/svc/1.2.0","sha":"` + sha40 + `"}`
 	if len(f.posts) != 1 || f.posts[0] != want {
 		t.Errorf("posts = %v", f.posts)
 	}
@@ -422,9 +422,9 @@ func TestCreateTag(t *testing.T) {
 
 func TestReleaseExistsAndCreate(t *testing.T) {
 	c, f := newClient(t, map[string]string{
-		"repos/acme/gh-flow/releases/tags/svc/1.0.0": `{"id":1}`,
-		"repos/acme/gh-flow/releases/tags/svc/1.1.0": "HTTP 404",
-		"repos/acme/gh-flow/releases/tags/svc/1.2.0": "HTTP 500",
+		"repos/acme/gh-mate/releases/tags/svc/1.0.0": `{"id":1}`,
+		"repos/acme/gh-mate/releases/tags/svc/1.1.0": "HTTP 404",
+		"repos/acme/gh-mate/releases/tags/svc/1.2.0": "HTTP 500",
 	})
 	if ok, err := c.ReleaseExists("svc/1.0.0"); err != nil || !ok {
 		t.Errorf("exists = %v %v", ok, err)
@@ -449,8 +449,8 @@ func TestReleaseExistsAndCreate(t *testing.T) {
 
 func TestBranchExistsAndCreateBranch(t *testing.T) {
 	c, f := newClient(t, map[string]string{
-		"repos/acme/gh-flow/git/ref/heads/automated/sync-a": `{"ref":"refs/heads/automated/sync-a"}`,
-		"repos/acme/gh-flow/git/ref/heads/automated/sync-b": "HTTP 404",
+		"repos/acme/gh-mate/git/ref/heads/automated/sync-a": `{"ref":"refs/heads/automated/sync-a"}`,
+		"repos/acme/gh-mate/git/ref/heads/automated/sync-b": "HTTP 404",
 	})
 	if ok, err := c.BranchExists("automated/sync-a"); err != nil || !ok {
 		t.Errorf("%v %v", ok, err)
@@ -462,7 +462,7 @@ func TestBranchExistsAndCreateBranch(t *testing.T) {
 	if err := c.CreateBranch("automated/sync-b", sha40); err != nil {
 		t.Fatal(err)
 	}
-	if f.posts[0] != `repos/acme/gh-flow/git/refs {"ref":"refs/heads/automated/sync-b","sha":"`+sha40+`"}` {
+	if f.posts[0] != `repos/acme/gh-mate/git/refs {"ref":"refs/heads/automated/sync-b","sha":"`+sha40+`"}` {
 		t.Errorf("posts = %v", f.posts)
 	}
 	if err := c.CreateBranch("a b", sha40); err == nil {
@@ -483,7 +483,7 @@ func TestCreatePullRequestCanBeReadyForReview(t *testing.T) {
 
 func TestPullsOfCommit(t *testing.T) {
 	c, f := newClient(t, map[string]string{
-		"repos/acme/gh-flow/commits/" + sha40 + "/pulls?per_page=100": `[{"number":3,"title":"feat: x","merged_at":"2026-01-01T00:00:00Z","head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"}},{"number":4,"merged_at":null,"head":{"ref":"a"},"base":{"ref":"develop"}}]`,
+		"repos/acme/gh-mate/commits/" + sha40 + "/pulls?per_page=100": `[{"number":3,"title":"feat: x","merged_at":"2026-01-01T00:00:00Z","head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"}},{"number":4,"merged_at":null,"head":{"ref":"a"},"base":{"ref":"develop"}}]`,
 	})
 	prs, err := c.PullsOfCommit(sha40)
 	if err != nil || len(prs) != 2 || !prs[0].Merged || prs[1].Merged || prs[0].Title != "feat: x" || prs[0].Head != "feature/proj-1-x" {
@@ -503,7 +503,7 @@ func TestFileLimitIsRaisedOnlyWhereAskedFor(t *testing.T) {
 	big := strings.Repeat("a", MaxFileSize+10)
 	enc := base64.StdEncoding.EncodeToString([]byte(big))
 	c, _ := newClient(t, map[string]string{
-		"repos/acme/gh-flow/contents/CHANGELOG.md?ref=main": fmt.Sprintf(`{"type":"file","encoding":"base64","content":%q}`, enc),
+		"repos/acme/gh-mate/contents/CHANGELOG.md?ref=main": fmt.Sprintf(`{"type":"file","encoding":"base64","content":%q}`, enc),
 	})
 	if _, _, err := c.File("CHANGELOG.md", "main"); err == nil {
 		t.Error("the default limit must still refuse a big file")
@@ -517,15 +517,15 @@ func TestFileLimitIsRaisedOnlyWhereAskedFor(t *testing.T) {
 const head40 = "cccccccccccccccccccccccccccccccccccccccc"
 
 func TestPullRequestReadsDraftHeadSHAAndHeadRepo(t *testing.T) {
-	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/5": `{"number":5,"state":"open","draft":true,"head":{"ref":"feature/x","sha":"` + head40 + `","repo":{"full_name":"acme/gh-flow"}},"base":{"ref":"develop"}}`})
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-mate/pulls/5": `{"number":5,"state":"open","draft":true,"head":{"ref":"feature/x","sha":"` + head40 + `","repo":{"full_name":"acme/gh-mate"}},"base":{"ref":"develop"}}`})
 	pr, err := c.PullRequest(5)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !pr.Draft || pr.HeadSHA != head40 || pr.HeadRepo != "acme/gh-flow" {
+	if !pr.Draft || pr.HeadSHA != head40 || pr.HeadRepo != "acme/gh-mate" {
 		t.Errorf("pr = %+v", pr)
 	}
-	c, _ = newClient(t, map[string]string{"repos/acme/gh-flow/pulls/5": `{"number":5,"head":{"ref":"x","sha":"--upload-pack=x"},"base":{"ref":"develop"}}`})
+	c, _ = newClient(t, map[string]string{"repos/acme/gh-mate/pulls/5": `{"number":5,"head":{"ref":"x","sha":"--upload-pack=x"},"base":{"ref":"develop"}}`})
 	if pr, _ := c.PullRequest(5); pr.HeadSHA != "" {
 		t.Errorf("a head that is not a full hash must be dropped, got %q", pr.HeadSHA)
 	}
@@ -536,7 +536,7 @@ func TestMergePinsTheHeadAndTheMethod(t *testing.T) {
 	if err := c.Merge(7, "squash", head40); err != nil {
 		t.Fatal(err)
 	}
-	want := `repos/acme/gh-flow/pulls/7/merge {"merge_method":"squash","sha":"` + head40 + `"}`
+	want := `repos/acme/gh-mate/pulls/7/merge {"merge_method":"squash","sha":"` + head40 + `"}`
 	if len(f.puts) != 1 || f.puts[0] != want {
 		t.Errorf("puts = %v, want %s", f.puts, want)
 	}
@@ -560,8 +560,8 @@ func TestMergePinsTheHeadAndTheMethod(t *testing.T) {
 
 func TestChecksJoinCheckRunsAndStatuses(t *testing.T) {
 	c, _ := newClient(t, map[string]string{
-		"repos/acme/gh-flow/commits/" + head40 + "/check-runs?per_page=100": `{"total_count":2,"check_runs":[{"name":"build","status":"completed","conclusion":"success"},{"name":"test","status":"in_progress","conclusion":null}]}`,
-		"repos/acme/gh-flow/commits/" + head40 + "/status?per_page=100":     `{"total_count":3,"statuses":[{"context":"ci/a","state":"success"},{"context":"ci/b","state":"pending"},{"context":"ci/c","state":"error"}]}`,
+		"repos/acme/gh-mate/commits/" + head40 + "/check-runs?per_page=100": `{"total_count":2,"check_runs":[{"name":"build","status":"completed","conclusion":"success"},{"name":"test","status":"in_progress","conclusion":null}]}`,
+		"repos/acme/gh-mate/commits/" + head40 + "/status?per_page=100":     `{"total_count":3,"statuses":[{"context":"ci/a","state":"success"},{"context":"ci/b","state":"pending"},{"context":"ci/c","state":"error"}]}`,
 	})
 	got, err := c.Checks(head40)
 	if err != nil {
@@ -584,8 +584,8 @@ func TestChecksJoinCheckRunsAndStatuses(t *testing.T) {
 
 func TestChecksFailClosedWhenTheListIsTruncatedOrTheHashIsBad(t *testing.T) {
 	c, _ := newClient(t, map[string]string{
-		"repos/acme/gh-flow/commits/" + head40 + "/check-runs?per_page=100": `{"total_count":150,"check_runs":[{"name":"a","status":"completed","conclusion":"success"}]}`,
-		"repos/acme/gh-flow/commits/" + head40 + "/status?per_page=100":     `{"total_count":0,"statuses":[]}`,
+		"repos/acme/gh-mate/commits/" + head40 + "/check-runs?per_page=100": `{"total_count":150,"check_runs":[{"name":"a","status":"completed","conclusion":"success"}]}`,
+		"repos/acme/gh-mate/commits/" + head40 + "/status?per_page=100":     `{"total_count":0,"statuses":[]}`,
 	})
 	if _, err := c.Checks(head40); err == nil {
 		t.Error("a partial list of checks must be an error, never a pass")
@@ -596,7 +596,7 @@ func TestChecksFailClosedWhenTheListIsTruncatedOrTheHashIsBad(t *testing.T) {
 }
 
 func TestReviews(t *testing.T) {
-	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/7/reviews?per_page=100": `[{"user":{"login":"ann"},"state":"APPROVED","commit_id":"1111111111111111111111111111111111111111","author_association":"MEMBER"},{"user":null,"state":"COMMENTED","commit_id":"not-a-hash"}]`})
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-mate/pulls/7/reviews?per_page=100": `[{"user":{"login":"ann"},"state":"APPROVED","commit_id":"1111111111111111111111111111111111111111","author_association":"MEMBER"},{"user":null,"state":"COMMENTED","commit_id":"not-a-hash"}]`})
 	got, err := c.Reviews(7)
 	if err != nil {
 		t.Fatal(err)
@@ -612,18 +612,18 @@ func TestReviews(t *testing.T) {
 		}
 		full += `{"user":{"login":"u"},"state":"COMMENTED"}`
 	}
-	c, _ = newClient(t, map[string]string{"repos/acme/gh-flow/pulls/7/reviews?per_page=100": full + "]"})
+	c, _ = newClient(t, map[string]string{"repos/acme/gh-mate/pulls/7/reviews?per_page=100": full + "]"})
 	if _, err := c.Reviews(7); err == nil {
 		t.Error("a full page may hide reviews: it must be an error")
 	}
 }
 
 func TestPullRequestReadsTheNodeIDOnlyWhenItIsSafe(t *testing.T) {
-	c, _ := newClient(t, map[string]string{"repos/acme/gh-flow/pulls/5": `{"number":5,"node_id":"PR_kwDOABC123=","head":{"ref":"x"},"base":{"ref":"develop"}}`})
+	c, _ := newClient(t, map[string]string{"repos/acme/gh-mate/pulls/5": `{"number":5,"node_id":"PR_kwDOABC123=","head":{"ref":"x"},"base":{"ref":"develop"}}`})
 	if pr, _ := c.PullRequest(5); pr.NodeID != "PR_kwDOABC123=" {
 		t.Errorf("NodeID = %q", pr.NodeID)
 	}
-	c, _ = newClient(t, map[string]string{"repos/acme/gh-flow/pulls/5": `{"number":5,"node_id":"x\"}) { evil","head":{"ref":"x"},"base":{"ref":"develop"}}`})
+	c, _ = newClient(t, map[string]string{"repos/acme/gh-mate/pulls/5": `{"number":5,"node_id":"x\"}) { evil","head":{"ref":"x"},"base":{"ref":"develop"}}`})
 	if pr, _ := c.PullRequest(5); pr.NodeID != "" {
 		t.Errorf("a node id with odd characters must be dropped: %q", pr.NodeID)
 	}
@@ -680,7 +680,7 @@ func TestMarkReadySendsTheNodeIDAsAVariableAndChecksTheResult(t *testing.T) {
 func TestClosePullRequestRequiresTheAPIToConfirm(t *testing.T) {
 	c, f := newClient(t, nil)
 	f.patchAnswer = `{"state":"closed"}`
-	if err := c.ClosePullRequest(7); err != nil || len(f.patches) != 1 || f.patches[0] != `repos/acme/gh-flow/pulls/7 {"state":"closed"}` {
+	if err := c.ClosePullRequest(7); err != nil || len(f.patches) != 1 || f.patches[0] != `repos/acme/gh-mate/pulls/7 {"state":"closed"}` {
 		t.Errorf("err = %v, patches = %v", err, f.patches)
 	}
 	for _, answer := range []string{"", `{}`, `{"state":"open"}`} {
@@ -695,7 +695,7 @@ func TestClosePullRequestRequiresTheAPIToConfirm(t *testing.T) {
 }
 
 func TestPullCommits(t *testing.T) {
-	const path = "repos/acme/gh-flow/pulls/7/commits?per_page=100"
+	const path = "repos/acme/gh-mate/pulls/7/commits?per_page=100"
 	c, _ := newClient(t, map[string]string{path: `[{"commit":{"message":"feat: a\n\nbody"}},{"commit":{"message":"b"}}]`})
 	got, err := c.PullCommits(7)
 	if err != nil || len(got) != 2 || got[0] != "feat: a" || got[1] != "b" {

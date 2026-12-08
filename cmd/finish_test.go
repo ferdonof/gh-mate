@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	mergePath  = "repos/acme/gh-flow/pulls/7/merge"
+	mergePath  = "repos/acme/gh-mate/pulls/7/merge"
 	featBranch = "feature/proj-31-login"
 )
 
@@ -18,7 +18,7 @@ func openPR(head, base, sha string, draft bool, labels ...string) string {
 	for _, l := range labels {
 		ls = append(ls, fmt.Sprintf(`{"name":%q}`, l))
 	}
-	return fmt.Sprintf(`{"number":7,"state":"open","draft":%t,"node_id":"PR_node1","html_url":"https://github.com/acme/gh-flow/pull/7","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/gh-flow"}},"base":{"ref":%q},"labels":[%s]}`,
+	return fmt.Sprintf(`{"number":7,"state":"open","draft":%t,"node_id":"PR_node1","html_url":"https://github.com/acme/gh-mate/pull/7","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/gh-mate"}},"base":{"ref":%q},"labels":[%s]}`,
 		draft, head, sha, base, strings.Join(ls, ","))
 }
 
@@ -78,9 +78,9 @@ func approval(sha string) string {
 const greenRuns = `{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`
 
 func (e *startEnv) serveGate(sha, runs, statuses, reviews string) {
-	e.pages["repos/acme/gh-flow/commits/"+sha+"/check-runs?per_page=100"] = runs
-	e.pages["repos/acme/gh-flow/commits/"+sha+"/status?per_page=100"] = statuses
-	e.pages["repos/acme/gh-flow/pulls/7/reviews?per_page=100"] = reviews
+	e.pages["repos/acme/gh-mate/commits/"+sha+"/check-runs?per_page=100"] = runs
+	e.pages["repos/acme/gh-mate/commits/"+sha+"/status?per_page=100"] = statuses
+	e.pages["repos/acme/gh-mate/pulls/7/reviews?per_page=100"] = reviews
 }
 
 func TestFinishMergesPinnedToTheCheckedHeadDeletesTheBranchesAndLandsOnTheTarget(t *testing.T) {
@@ -183,7 +183,7 @@ func TestFinishRefusesAPRThatBreaksTheModelBeforeMerging(t *testing.T) {
 
 func TestFinishRefusesAHeadFromAnotherRepository(t *testing.T) {
 	e, tip := finishEnv(t)
-	forked := strings.Replace(openPR(featBranch, "develop", tip, false), `"full_name":"acme/gh-flow"`, `"full_name":"mallory/gh-flow"`, 1)
+	forked := strings.Replace(openPR(featBranch, "develop", tip, false), `"full_name":"acme/gh-mate"`, `"full_name":"mallory/gh-mate"`, 1)
 	e.pages[e.prList(featBranch)] = "[" + forked + "]"
 	if err := e.run(false, "", "finish"); err == nil || len(e.puts) != 0 || !e.onOrigin(t, featBranch) {
 		t.Errorf("a fork must not be merged or have a branch deleted: %v", err)
@@ -197,7 +197,7 @@ func TestFinishNeverMergesOrDeletesDevelop(t *testing.T) {
 	e.pages[e.prList("develop")] = "[" + openPR("develop", "main", tip, false) + "]"
 	e.pages[cfgMain] = base64File("[services]\n    list = billing\n")
 	if err := e.run(false, "", "finish"); err == nil || len(e.puts) != 0 || !e.onOrigin(t, "develop") {
-		t.Errorf("develop is not finished by gh flow: %v", err)
+		t.Errorf("develop is not finished by gh mate: %v", err)
 	}
 }
 
@@ -318,8 +318,8 @@ func releaseFinish(t *testing.T) (*startEnv, string) {
 		sha := e.serverMerge(t, branch, "main", "merge")
 		e.pages[prPath] = strings.Replace(mergedPR(branch, "release-type/minor"), mergeSHA, sha, 1)
 		e.pages[changelogAt(sha)] = "HTTP 404"
-		e.pages["repos/acme/gh-flow/releases/tags/billing/1.5.0"] = "HTTP 404"
-		e.pages["repos/acme/gh-flow/git/ref/heads/automated/sync-billing-1.5.0"] = "HTTP 404"
+		e.pages["repos/acme/gh-mate/releases/tags/billing/1.5.0"] = "HTTP 404"
+		e.pages["repos/acme/gh-mate/git/ref/heads/automated/sync-billing-1.5.0"] = "HTTP 404"
 		q := e.prList("automated/sync-billing-1.5.0")
 		e.pages[q] = "[]"
 		e.pages[strings.Replace(q, "state=open", "state=all", 1)] = "[]"
@@ -362,8 +362,8 @@ func TestFinishAHotfixLandsOnDevelop(t *testing.T) {
 		sha := e.serverMerge(t, branch, "main", "squash")
 		e.pages[prPath] = strings.Replace(mergedPR(branch, "release-type/patch"), mergeSHA, sha, 1)
 		e.pages[changelogAt(sha)] = "HTTP 404"
-		e.pages["repos/acme/gh-flow/releases/tags/billing/1.4.1"] = "HTTP 404"
-		e.pages["repos/acme/gh-flow/git/ref/heads/automated/sync-billing-1.4.1"] = "HTTP 404"
+		e.pages["repos/acme/gh-mate/releases/tags/billing/1.4.1"] = "HTTP 404"
+		e.pages["repos/acme/gh-mate/git/ref/heads/automated/sync-billing-1.4.1"] = "HTTP 404"
 		e.pages[e.prList("automated/sync-billing-1.4.1")] = "[]"
 		e.pages[strings.Replace(e.prList("automated/sync-billing-1.4.1"), "state=open", "state=all", 1)] = "[]"
 	}
@@ -385,7 +385,7 @@ func TestFinishSaysTheMergeIsDoneWhenTheTagFailsAndHowToFinish(t *testing.T) {
 	if err == nil {
 		t.Fatal("a failed tag is an error")
 	}
-	for _, w := range []string{"merged", "gh flow tag --pr 7"} {
+	for _, w := range []string{"merged", "gh mate tag --pr 7"} {
 		if !strings.Contains(err.Error(), w) {
 			t.Errorf("error lacks %q: %v", w, err)
 		}
@@ -423,7 +423,7 @@ func TestFinishWithAConventionSquashesUnderThePRTitle(t *testing.T) {
 	pr := strings.Replace(openPR(featBranch, "develop", tip, false), `{`, `{"title":"feat: add login",`, 1)
 	e.pages[e.prList(featBranch)] = "[" + pr + "]"
 	e.pages[cfgDevelop] = base64File("[commits]\n    convention = conventional\n")
-	e.pages["repos/acme/gh-flow/pulls/7/commits?per_page=100"] = `[{"commit":{"message":"feat: a\n\nbody"}}]`
+	e.pages["repos/acme/gh-mate/pulls/7/commits?per_page=100"] = `[{"commit":{"message":"feat: a\n\nbody"}}]`
 	if err := e.run(false, "", "finish"); err != nil {
 		t.Fatal(err, e.out.String())
 	}
@@ -440,12 +440,12 @@ func TestFinishSaysAConflictingPRNeedsTheConflictsSolved(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e, tip := finishEnv(t)
 			e.serveGate(tip, runs, `{"total_count":0,"statuses":[]}`, approval(tip))
-			e.pages["repos/acme/gh-flow/pulls/7"] = strings.Replace(openPR(featBranch, "develop", tip, false), `{`, `{"mergeable":false,`, 1)
+			e.pages["repos/acme/gh-mate/pulls/7"] = strings.Replace(openPR(featBranch, "develop", tip, false), `{`, `{"mergeable":false,`, 1)
 			if err := e.run(false, "", "finish"); err == nil {
 				t.Fatal("must stop")
 			}
 			out := e.out.String()
-			if !strings.Contains(out, `the PR has conflicts with "develop"`) || !strings.Contains(out, "gh flow update") {
+			if !strings.Contains(out, `the PR has conflicts with "develop"`) || !strings.Contains(out, "gh mate update") {
 				t.Errorf("output: %s", out)
 			}
 			if strings.Contains(out, "wait for CI") || strings.Contains(out, "--no-checks") {
@@ -462,7 +462,7 @@ func TestFinishSaysAConflictingPRNeedsTheConflictsSolved(t *testing.T) {
 func TestFinishDoesNotCallAnUnknownStateAConflict(t *testing.T) {
 	e, tip := finishEnv(t)
 	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, approval(tip))
-	e.pages["repos/acme/gh-flow/pulls/7"] = strings.Replace(openPR(featBranch, "develop", tip, false), `{`, `{"mergeable":null,`, 1)
+	e.pages["repos/acme/gh-mate/pulls/7"] = strings.Replace(openPR(featBranch, "develop", tip, false), `{`, `{"mergeable":null,`, 1)
 	if err := e.run(false, "", "finish"); err == nil {
 		t.Fatal("must stop")
 	}

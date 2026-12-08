@@ -6,11 +6,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/account"
-	"gh-flow/internal/config"
-	"gh-flow/internal/ghapi"
-	"gh-flow/internal/gitops"
-	"gh-flow/internal/model"
+	"gh-mate/internal/account"
+	"gh-mate/internal/config"
+	"gh-mate/internal/ghapi"
+	"gh-mate/internal/gitops"
+	"gh-mate/internal/model"
 )
 
 func newAbort(d Deps) *cobra.Command {
@@ -46,7 +46,7 @@ func newAbort(d Deps) *cobra.Command {
 			if errors.Is(err, ghapi.ErrNoPullRequest) {
 				merged, mergedErr := client.MergedPullRequestForBranch(branch)
 				if mergedErr == nil {
-					return fmt.Errorf("PR #%d of %s is already merged, so there is nothing to abort; see gh flow cleanup", merged.Number, branch)
+					return fmt.Errorf("PR #%d of %s is already merged, so there is nothing to abort; see gh mate cleanup", merged.Number, branch)
 				}
 				if !errors.Is(mergedErr, ghapi.ErrNoPullRequest) {
 					return mergedErr
@@ -55,7 +55,7 @@ func newAbort(d Deps) *cobra.Command {
 				return err
 			}
 
-			data, _, err := client.File(".gh-flow", model.Develop)
+			data, _, err := client.File(".gh-mate", model.Develop)
 			if err != nil {
 				return err
 			}
@@ -155,7 +155,7 @@ func newAbort(d Deps) *cobra.Command {
 			}
 			if remote {
 				if err := repo.DeleteRemote(branch, seen); err != nil {
-					return fmt.Errorf("the remote branch %s was kept, because it moved or the push was refused: %w; look at it and run gh flow abort again", branch, err)
+					return fmt.Errorf("the remote branch %s was kept, because it moved or the push was refused: %w; look at it and run gh mate abort again", branch, err)
 				}
 				fmt.Fprintf(out, "Remote branch %s deleted\n", branch)
 			}

@@ -19,14 +19,14 @@ func TestCommitMsg(t *testing.T) {
 		{"direct commit on develop", "", "develop", "feat: x\n", true},
 		{"direct commit on main", convention, "main", "feat: x\n", true},
 		{"a merge is a direct commit too", convention, "develop", "Merge branch 'feature/x'\n", true},
-		// A branch that does not track .gh-flow cannot say that master is the main one.
+		// A branch that does not track .gh-mate cannot say that master is the main one.
 		{"direct commit on an undeclared master", "", "master", "feat: x\n", true},
 		{"unreadable configuration", "[commits\n", "feature/x", "feat: x\n", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newStartEnv(t)
 			gitIn(t, e.dir, "switch", "-q", "-C", tt.branch)
-			if err := os.WriteFile(filepath.Join(e.dir, ".gh-flow"), []byte(tt.config), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(e.dir, ".gh-mate"), []byte(tt.config), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			msg := filepath.Join(t.TempDir(), "COMMIT_EDITMSG")

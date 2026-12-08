@@ -30,7 +30,7 @@ func (e *startEnv) originTip(t *testing.T, branch string) string {
 }
 
 // updateEnv is a feature branch with an open PR, behind develop by one commit.
-// The branch starts with an empty commit, as gh flow start leaves it.
+// The branch starts with an empty commit, as gh mate start leaves it.
 func updateEnv(t *testing.T, draft bool) *startEnv {
 	t.Helper()
 	e := newStartEnv(t)

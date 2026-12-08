@@ -42,7 +42,7 @@ func TestInitWithoutATerminalOrFlagsSetsNothingUp(t *testing.T) {
 	if err := e.run(false, "", "init", "--login", "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if e.remoteHas(t, "develop") || read(t, e, hookFile)+read(t, e, workflowFile)+read(t, e, ".gh-flow") != "" {
+	if e.remoteHas(t, "develop") || read(t, e, hookFile)+read(t, e, workflowFile)+read(t, e, ".gh-mate") != "" {
 		t.Error("nothing may be written without being asked")
 	}
 	for _, flag := range []string{"--develop", "--hook", "--conventional", "--ci"} {
@@ -60,17 +60,17 @@ func TestInitFlagsSetEverythingUp(t *testing.T) {
 	if gitIn(t, e.bare, "rev-parse", "develop") != gitIn(t, e.bare, "rev-parse", "main") {
 		t.Error("develop must be created from main")
 	}
-	if got := read(t, e, hookFile); got != "#!/bin/sh\nexec gh flow commit-msg \"$1\"\n" {
+	if got := read(t, e, hookFile); got != "#!/bin/sh\nexec gh mate commit-msg \"$1\"\n" {
 		t.Errorf("hook = %q", got)
 	}
 	info, err := os.Stat(filepath.Join(e.dir, hookFile))
 	if err != nil || info.Mode()&0o100 == 0 {
 		t.Errorf("the hook must be executable: %v", err)
 	}
-	if !strings.Contains(read(t, e, ".gh-flow"), "convention = conventional") {
-		t.Errorf(".gh-flow = %q", read(t, e, ".gh-flow"))
+	if !strings.Contains(read(t, e, ".gh-mate"), "convention = conventional") {
+		t.Errorf(".gh-mate = %q", read(t, e, ".gh-mate"))
 	}
-	if !strings.Contains(read(t, e, workflowFile), "uses: ferdonof/gh-flow@"+rev+"\n") {
+	if !strings.Contains(read(t, e, workflowFile), "uses: ferdonof/gh-mate@"+rev+"\n") {
 		t.Errorf("workflow = %q", read(t, e, workflowFile))
 	}
 }
@@ -81,7 +81,7 @@ func TestInitAsksForEachStepInATerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	// register yes, develop yes, hook no, convention yes, CI no
-	if !e.remoteHas(t, "develop") || read(t, e, hookFile) != "" || read(t, e, ".gh-flow") == "" || read(t, e, workflowFile) != "" {
+	if !e.remoteHas(t, "develop") || read(t, e, hookFile) != "" || read(t, e, ".gh-mate") == "" || read(t, e, workflowFile) != "" {
 		t.Errorf("each answer must be honoured: %s", e.out)
 	}
 }
@@ -102,7 +102,7 @@ func TestInitNeverMovesAnExistingDevelop(t *testing.T) {
 
 func TestInitNeverOverwrites(t *testing.T) {
 	e := setupEnv(t)
-	for path, content := range map[string]string{hookFile: "mine", workflowFile: "mine too", ".gh-flow": "[services]\n\tlist = billing\n"} {
+	for path, content := range map[string]string{hookFile: "mine", workflowFile: "mine too", ".gh-mate": "[services]\n\tlist = billing\n"} {
 		full := filepath.Join(e.dir, path)
 		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
 			t.Fatal(err)
@@ -117,8 +117,8 @@ func TestInitNeverOverwrites(t *testing.T) {
 	if read(t, e, hookFile) != "mine" || read(t, e, workflowFile) != "mine too" {
 		t.Error("an existing hook or workflow was replaced")
 	}
-	if got := read(t, e, ".gh-flow"); !strings.Contains(got, "list = billing") || !strings.Contains(got, "conventional") {
-		t.Errorf(".gh-flow must keep what it had: %q", got)
+	if got := read(t, e, ".gh-mate"); !strings.Contains(got, "list = billing") || !strings.Contains(got, "conventional") {
+		t.Errorf(".gh-mate must keep what it had: %q", got)
 	}
 }
 
@@ -133,18 +133,18 @@ func TestInitLeavesAConfiguredHooksPathAlone(t *testing.T) {
 	if entries, _ := os.ReadDir(shared); len(entries) != 0 || read(t, e, hookFile) != "" {
 		t.Error("no hook may be written")
 	}
-	if !strings.Contains(e.out.String(), "gh flow commit-msg") {
+	if !strings.Contains(e.out.String(), "gh mate commit-msg") {
 		t.Errorf("must say what to add: %s", e.out)
 	}
 }
 
 func TestInitNeverWritesThroughASymlink(t *testing.T) {
-	for _, link := range []string{".github", ".gh-flow"} {
+	for _, link := range []string{".github", ".gh-mate"} {
 		t.Run(link, func(t *testing.T) {
 			e := setupEnv(t)
 			outside := t.TempDir()
 			target := outside
-			if link == ".gh-flow" {
+			if link == ".gh-mate" {
 				target = filepath.Join(outside, "victim")
 			}
 			if err := os.Symlink(target, filepath.Join(e.dir, link)); err != nil {
@@ -181,8 +181,8 @@ func TestInitDeclaresAMasterMainBranch(t *testing.T) {
 	if err := e.run(false, "", "init", "--login", "alice", "--develop"); err != nil {
 		t.Fatal(err)
 	}
-	if !e.remoteHas(t, "develop") || !strings.Contains(read(t, e, ".gh-flow"), "main = master") {
-		t.Errorf("develop from master, declared in .gh-flow: %q", read(t, e, ".gh-flow"))
+	if !e.remoteHas(t, "develop") || !strings.Contains(read(t, e, ".gh-mate"), "main = master") {
+		t.Errorf("develop from master, declared in .gh-mate: %q", read(t, e, ".gh-mate"))
 	}
 }
 
@@ -195,15 +195,15 @@ func TestInitWritesNothingWhenEveryStepIsDeclined(t *testing.T) {
 	if err := e.run(true, "y\nn\nn\nn\nn\n", "init"); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, e, ".gh-flow") != "" || e.remoteHas(t, "develop") {
-		t.Errorf("nothing was accepted: %q", read(t, e, ".gh-flow"))
+	if read(t, e, ".gh-mate") != "" || e.remoteHas(t, "develop") {
+		t.Errorf("nothing was accepted: %q", read(t, e, ".gh-mate"))
 	}
 	if !strings.Contains(e.out.String(), "main = master") {
-		t.Errorf("must say what .gh-flow needs: %s", e.out)
+		t.Errorf("must say what .gh-mate needs: %s", e.out)
 	}
 }
 
-// The hook reads .gh-flow to know the main branch: without it, master would be
+// The hook reads .gh-mate to know the main branch: without it, master would be
 // left unprotected.
 func TestInitHookDeclaresAMasterMainBranch(t *testing.T) {
 	e := newStartEnv(t)
@@ -212,7 +212,7 @@ func TestInitHookDeclaresAMasterMainBranch(t *testing.T) {
 	if err := e.run(false, "", "init", "--login", "alice", "--hook"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(read(t, e, ".gh-flow"), "main = master") {
-		t.Errorf(".gh-flow = %q", read(t, e, ".gh-flow"))
+	if !strings.Contains(read(t, e, ".gh-mate"), "main = master") {
+		t.Errorf(".gh-mate = %q", read(t, e, ".gh-mate"))
 	}
 }

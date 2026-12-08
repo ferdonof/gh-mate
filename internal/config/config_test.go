@@ -9,7 +9,7 @@ import (
 )
 
 func TestDefaultsWithoutFile(t *testing.T) {
-	c, err := Load(filepath.Join(t.TempDir(), ".gh-flow"))
+	c, err := Load(filepath.Join(t.TempDir(), ".gh-mate"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,7 +19,7 @@ func TestDefaultsWithoutFile(t *testing.T) {
 }
 
 func TestParseDesignExample(t *testing.T) {
-	src := `[flow]
+	src := `[mate]
     main = master            # o master; por defecto, main
 
 [services]                 # solo en monorepos
@@ -59,23 +59,23 @@ func TestParseIgnoresModelRules(t *testing.T) {
 }
 
 func TestParseInvalidSyntax(t *testing.T) {
-	if _, err := Parse([]byte("[flow\n main = x\n")); err == nil {
+	if _, err := Parse([]byte("[mate\n main = x\n")); err == nil {
 		t.Error("expected syntax error")
 	}
 }
 
 func TestParseInvalidMain(t *testing.T) {
 	for _, bad := range []string{"Main", "a b", "-x"} {
-		_, err := Parse([]byte("[flow]\n    main = \"" + bad + "\"\n"))
-		if err == nil || !strings.Contains(err.Error(), "flow.main") {
+		_, err := Parse([]byte("[mate]\n    main = \"" + bad + "\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "mate.main") {
 			t.Errorf("main=%q: err = %v", bad, err)
 		}
 	}
 }
 
 func TestLoadReadsFile(t *testing.T) {
-	p := filepath.Join(t.TempDir(), ".gh-flow")
-	if err := os.WriteFile(p, []byte("[flow]\n    main = master\n"), 0o644); err != nil {
+	p := filepath.Join(t.TempDir(), ".gh-mate")
+	if err := os.WriteFile(p, []byte("[mate]\n    main = master\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c, err := Load(p)
@@ -86,14 +86,14 @@ func TestLoadReadsFile(t *testing.T) {
 
 func TestParseDoesNotLetAValueForgeAnotherKey(t *testing.T) {
 	// A quoted value with an escaped newline must stay one value.
-	c, err := Parse([]byte("[flow]\n    main = \"x\\nservices.list=forged\"\n"))
+	c, err := Parse([]byte("[mate]\n    main = \"x\\nservices.list=forged\"\n"))
 	if err == nil {
 		t.Fatalf("expected the value to be rejected as a branch name, got %+v", c)
 	}
 	if len(c.Services) != 0 {
 		t.Errorf("services were forged: %v", c.Services)
 	}
-	c, err = Parse([]byte("[services]\n    list = \"a\\nflow.main=Bad b\"\n"))
+	c, err = Parse([]byte("[services]\n    list = \"a\\nmate.main=Bad b\"\n"))
 	// Rejecting the file is the safest outcome; accepting it must not forge main.
 	if err == nil && c.Main != "main" {
 		t.Errorf("main was forged: %q", c.Main)
@@ -103,7 +103,7 @@ func TestParseDoesNotLetAValueForgeAnotherKey(t *testing.T) {
 func TestParseDoesNotFollowIncludes(t *testing.T) {
 	dir := t.TempDir()
 	inc := filepath.Join(dir, "inc")
-	if err := os.WriteFile(inc, []byte("[flow]\n    main = included\n"), 0o644); err != nil {
+	if err := os.WriteFile(inc, []byte("[mate]\n    main = included\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c, err := Parse([]byte("[include]\n    path = " + inc + "\n"))

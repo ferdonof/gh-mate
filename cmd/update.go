@@ -6,11 +6,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/account"
-	"gh-flow/internal/config"
-	"gh-flow/internal/ghapi"
-	"gh-flow/internal/gitops"
-	"gh-flow/internal/model"
+	"gh-mate/internal/account"
+	"gh-mate/internal/config"
+	"gh-mate/internal/ghapi"
+	"gh-mate/internal/gitops"
+	"gh-mate/internal/model"
 )
 
 func newUpdate(d Deps) *cobra.Command {
@@ -49,7 +49,7 @@ func newUpdate(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, _, err := client.File(".gh-flow", pr.Base)
+			data, _, err := client.File(".gh-mate", pr.Base)
 			if err != nil {
 				return err
 			}
@@ -59,7 +59,7 @@ func newUpdate(d Deps) *cobra.Command {
 			}
 			target := model.ResolveBranch(parsed.Def.Target, cfg.Main)
 			if pr.Base != target {
-				return fmt.Errorf("PR #%d goes into %q, but a %s branch goes into %s; see gh flow check", pr.Number, pr.Base, parsed.Kind, target)
+				return fmt.Errorf("PR #%d goes into %q, but a %s branch goes into %s; see gh mate check", pr.Number, pr.Base, parsed.Kind, target)
 			}
 
 			if err := repo.Fetch(target); err != nil {
@@ -99,7 +99,7 @@ func newUpdate(d Deps) *cobra.Command {
 			// A release is cut from develop: rebasing it would rewrite develop's commits.
 			release := parsed.Kind == "release"
 			if release && rebase {
-				return errors.New("a release branch is never rebased; run gh flow update without --rebase to merge")
+				return errors.New("a release branch is never rebased; run gh mate update without --rebase to merge")
 			}
 			if rebase || (!merge && !release && pr.Draft) {
 				merges, err := repo.HasMerges(branch, target)
@@ -107,7 +107,7 @@ func newUpdate(d Deps) *cobra.Command {
 					return err
 				}
 				if merges {
-					return fmt.Errorf("%s has merge commits, which a rebase would drop; run: gh flow update --merge", branch)
+					return fmt.Errorf("%s has merge commits, which a rebase would drop; run: gh mate update --merge", branch)
 				}
 				push := fmt.Sprintf("git push --force-with-lease=%s:%s origin %s", branch, seen, branch)
 				if err := repo.Rebase(target); err != nil {

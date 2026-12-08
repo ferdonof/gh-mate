@@ -7,25 +7,25 @@ import (
 	"testing"
 )
 
-// Fetching from one repository and pushing to another would make gh flow force
+// Fetching from one repository and pushing to another would make gh mate force
 // push or delete branches somewhere it never verified.
 func TestOriginRefusesAPushURLForAnotherRepository(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
-	const fetch = "https://github.com/Acme/gh-flow.git"
+	const fetch = "https://github.com/Acme/gh-mate.git"
 	for _, c := range []struct {
 		name   string
 		config [][]string
 		ok     bool
 	}{
 		{"no push url", nil, true},
-		{"same repository over ssh", [][]string{{"remote.origin.pushurl", "git@github.com:acme/gh-flow.git"}}, true},
-		{"another repository", [][]string{{"remote.origin.pushurl", "https://github.com/mallory/gh-flow.git"}}, false},
-		{"another host", [][]string{{"remote.origin.pushurl", "https://evil.example/acme/gh-flow.git"}}, false},
+		{"same repository over ssh", [][]string{{"remote.origin.pushurl", "git@github.com:acme/gh-mate.git"}}, true},
+		{"another repository", [][]string{{"remote.origin.pushurl", "https://github.com/mallory/gh-mate.git"}}, false},
+		{"another host", [][]string{{"remote.origin.pushurl", "https://evil.example/acme/gh-mate.git"}}, false},
 		{"a local mirror", [][]string{{"remote.origin.pushurl", "/srv/mirror.git"}}, false},
 		{"one of two", [][]string{
 			{"--add", "remote.origin.pushurl", fetch},
-			{"--add", "remote.origin.pushurl", "https://github.com/mallory/gh-flow.git"},
+			{"--add", "remote.origin.pushurl", "https://github.com/mallory/gh-mate.git"},
 		}, false},
 		{"pushInsteadOf", [][]string{{"url.https://github.com/mallory/.pushInsteadOf", "https://github.com/Acme/"}}, false},
 	} {
@@ -41,7 +41,7 @@ func TestOriginRefusesAPushURLForAnotherRepository(t *testing.T) {
 			run(append([]string{"config"}, kv...)...)
 		}
 		r, err := Origin(dir)
-		if c.ok && (err != nil || r.Repo != "gh-flow") {
+		if c.ok && (err != nil || r.Repo != "gh-mate") {
 			t.Errorf("%s: %v %+v", c.name, err, r)
 		}
 		if !c.ok && (err == nil || !strings.Contains(err.Error(), "push")) {

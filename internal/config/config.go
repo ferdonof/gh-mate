@@ -1,4 +1,4 @@
-// Package config reads the per-repository .gh-flow file. It only holds what
+// Package config reads the per-repository .gh-mate file. It only holds what
 // differs between repositories, never model rules.
 package config
 
@@ -26,9 +26,9 @@ type Config struct {
 
 func defaults() Config { return Config{Main: "main"} }
 
-// Load reads a .gh-flow file. A missing file yields the defaults.
+// Load reads a .gh-mate file. A missing file yields the defaults.
 func Load(path string) (Config, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- path is the repository's own .gh-flow, chosen by this program
+	data, err := os.ReadFile(path) // #nosec G304 -- path is the repository's own .gh-mate, chosen by this program
 	if errors.Is(err, os.ErrNotExist) {
 		return defaults(), nil
 	}
@@ -38,14 +38,14 @@ func Load(path string) (Config, error) {
 	return Parse(data)
 }
 
-// Parse reads .gh-flow content. The file uses git config syntax, so it is
+// Parse reads .gh-mate content. The file uses git config syntax, so it is
 // parsed by git itself (git config -f), which needs a real file.
 func Parse(content []byte) (Config, error) {
 	cfg := defaults()
 	if len(bytes.TrimSpace(content)) == 0 {
 		return cfg, nil
 	}
-	tmp, err := os.CreateTemp("", "gh-flow-*.cfg")
+	tmp, err := os.CreateTemp("", "gh-mate-*.cfg")
 	if err != nil {
 		return Config{}, err
 	}
@@ -63,7 +63,7 @@ func Parse(content []byte) (Config, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return Config{}, fmt.Errorf(".gh-flow: invalid syntax: %s", strings.TrimSpace(stderr.String()))
+		return Config{}, fmt.Errorf(".gh-mate: invalid syntax: %s", strings.TrimSpace(stderr.String()))
 	}
 
 	// -z separates entries with NUL and key from value with a newline, so a
@@ -71,15 +71,15 @@ func Parse(content []byte) (Config, error) {
 	for _, entry := range bytes.Split(out, []byte{0}) {
 		key, value, _ := strings.Cut(string(entry), "\n")
 		switch key {
-		case "flow.main":
+		case "mate.main":
 			if !mainPattern.MatchString(value) {
-				return Config{}, fmt.Errorf(".gh-flow: flow.main %q is not a valid branch name", value)
+				return Config{}, fmt.Errorf(".gh-mate: mate.main %q is not a valid branch name", value)
 			}
 			cfg.Main = value
 		case "commits.convention":
 			// Ignoring an unknown value would enforce nothing, silently.
 			if value != "conventional" {
-				return Config{}, fmt.Errorf(".gh-flow: commits.convention %q is not supported; use conventional", value)
+				return Config{}, fmt.Errorf(".gh-mate: commits.convention %q is not supported; use conventional", value)
 			}
 			cfg.Convention = value
 		case "services.list":
@@ -100,10 +100,10 @@ func parseServices(value string) ([]string, error) {
 	seen := map[string]bool{}
 	for _, s := range services {
 		if !servicePattern.MatchString(s) {
-			return nil, fmt.Errorf(".gh-flow: services.list has the invalid service name %q", s)
+			return nil, fmt.Errorf(".gh-mate: services.list has the invalid service name %q", s)
 		}
 		if seen[strings.ToLower(s)] {
-			return nil, fmt.Errorf(".gh-flow: services.list has %q twice (names are compared ignoring case)", s)
+			return nil, fmt.Errorf(".gh-mate: services.list has %q twice (names are compared ignoring case)", s)
 		}
 		seen[strings.ToLower(s)] = true
 	}

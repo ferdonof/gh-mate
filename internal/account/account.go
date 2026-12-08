@@ -1,5 +1,5 @@
 // Package account ties a clone to the GitHub account the user chose for it.
-// A user can be logged in to several accounts, so gh flow refuses to run until
+// A user can be logged in to several accounts, so gh mate refuses to run until
 // the clone is registered, and checks on every run that the active account is
 // the registered one.
 package account
@@ -77,7 +77,7 @@ func ParseRemote(raw string) (Remote, error) {
 }
 
 // Origin returns the repository the clone in dir points to. Every URL origin
-// pushes to must be that same repository: gh flow verifies one repository, and
+// pushes to must be that same repository: gh mate verifies one repository, and
 // must not push, force push or delete a branch in another.
 func Origin(dir string) (Remote, error) {
 	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output() // #nosec G204 -- dir is the clone path chosen by this program, argument list, no shell
@@ -95,7 +95,7 @@ func Origin(dir string) (Remote, error) {
 	for _, raw := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		push, err := ParseRemote(raw)
 		if err != nil || push.Host != fetch.Host || !strings.EqualFold(push.Owner, fetch.Owner) || !strings.EqualFold(push.Repo, fetch.Repo) {
-			return Remote{}, fmt.Errorf("origin pushes to a place other than %s/%s/%s; gh flow only pushes to the repository it verifies (see: git remote -v)", fetch.Host, fetch.Owner, fetch.Repo)
+			return Remote{}, fmt.Errorf("origin pushes to a place other than %s/%s/%s; gh mate only pushes to the repository it verifies (see: git remote -v)", fetch.Host, fetch.Owner, fetch.Repo)
 		}
 	}
 	return fetch, nil
@@ -124,12 +124,12 @@ func (b Binding) Validate() error {
 }
 
 // ErrNotRegistered means the clone has no binding yet.
-var ErrNotRegistered = errors.New("this clone is not registered for gh flow; run: gh flow init")
+var ErrNotRegistered = errors.New("this clone is not registered for gh mate; run: gh mate init")
 
 // Load reads the binding from the clone's local git config.
 func Load(dir string) (Binding, bool, error) {
 	var stdout bytes.Buffer
-	cmd := exec.Command("git", "-C", dir, "config", "--local", "--get-regexp", `^gh-flow\.`) // #nosec G204 -- dir is the clone path chosen by this program, argument list, no shell
+	cmd := exec.Command("git", "-C", dir, "config", "--local", "--get-regexp", `^gh-mate\.`) // #nosec G204 -- dir is the clone path chosen by this program, argument list, no shell
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
@@ -142,19 +142,19 @@ func Load(dir string) (Binding, bool, error) {
 	for _, line := range strings.Split(stdout.String(), "\n") {
 		key, value, _ := strings.Cut(line, " ")
 		switch key {
-		case "gh-flow.host":
+		case "gh-mate.host":
 			b.Host = value
-		case "gh-flow.login":
+		case "gh-mate.login":
 			b.Login = value
-		case "gh-flow.repo":
+		case "gh-mate.repo":
 			b.Repo = value
 		}
 	}
 	if b.Host == "" || b.Login == "" || b.Repo == "" {
-		return Binding{}, false, errors.New("incomplete gh flow registration in .git/config; run: gh flow init")
+		return Binding{}, false, errors.New("incomplete gh mate registration in .git/config; run: gh mate init")
 	}
 	if err := b.Validate(); err != nil {
-		return Binding{}, false, fmt.Errorf("%w; run: gh flow init", err)
+		return Binding{}, false, fmt.Errorf("%w; run: gh mate init", err)
 	}
 	return b, true, nil
 }
@@ -167,9 +167,9 @@ func Save(dir string, b Binding) error {
 	for k, v := range map[string]string{"host": b.Host, "login": b.Login, "repo": b.Repo} {
 		// "--" ends the options, so a value can never be read as one. The
 		// values are validated above, and exec uses no shell.
-		cmd := exec.Command("git", "-C", dir, "config", "--local", "--", "gh-flow."+k, v) // #nosec G204 -- validated values, argument list, no shell
+		cmd := exec.Command("git", "-C", dir, "config", "--local", "--", "gh-mate."+k, v) // #nosec G204 -- validated values, argument list, no shell
 		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("saving gh-flow.%s: %v: %s", k, err, strings.TrimSpace(string(out)))
+			return fmt.Errorf("saving gh-mate.%s: %v: %s", k, err, strings.TrimSpace(string(out)))
 		}
 	}
 	return nil
@@ -179,7 +179,7 @@ func Save(dir string, b Binding) error {
 // registered ones. GitHub logins are case-insensitive.
 func Check(b Binding, r Remote, active string) error {
 	if !strings.EqualFold(b.Host, r.Host) || !strings.EqualFold(b.Repo, r.FullName()) {
-		return fmt.Errorf("origin is %s/%s but this clone is registered for %s/%s; run: gh flow init",
+		return fmt.Errorf("origin is %s/%s but this clone is registered for %s/%s; run: gh mate init",
 			r.Host, r.FullName(), b.Host, b.Repo)
 	}
 	if !strings.EqualFold(b.Login, active) {

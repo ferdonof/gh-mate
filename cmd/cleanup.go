@@ -6,10 +6,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/account"
-	"gh-flow/internal/ghapi"
-	"gh-flow/internal/gitops"
-	"gh-flow/internal/model"
+	"gh-mate/internal/account"
+	"gh-mate/internal/ghapi"
+	"gh-mate/internal/gitops"
+	"gh-mate/internal/model"
 )
 
 type finished struct{ branch, tip, why string }

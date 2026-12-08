@@ -7,11 +7,11 @@ import (
 )
 
 const (
-	protectMain    = "repos/acme/gh-flow/branches/main/protection"
-	protectDevelop = "repos/acme/gh-flow/branches/develop/protection"
-	workflowOnMain = "repos/acme/gh-flow/contents/.github/workflows/gitflow.yml?ref=main"
-	workflowOnDev  = "repos/acme/gh-flow/contents/.github/workflows/gitflow.yml?ref=develop"
-	passedRuns     = "repos/acme/gh-flow/actions/workflows/gitflow.yml/runs?status=success&per_page=1"
+	protectMain    = "repos/acme/gh-mate/branches/main/protection"
+	protectDevelop = "repos/acme/gh-mate/branches/develop/protection"
+	workflowOnMain = "repos/acme/gh-mate/contents/.github/workflows/gitflow.yml?ref=main"
+	workflowOnDev  = "repos/acme/gh-mate/contents/.github/workflows/gitflow.yml?ref=develop"
+	passedRuns     = "repos/acme/gh-mate/actions/workflows/gitflow.yml/runs?status=success&per_page=1"
 )
 
 // protectEnv has main and develop, neither protected, and the CI check merged
@@ -99,7 +99,7 @@ func TestInitDoesNotProtectUnlessAccepted(t *testing.T) {
 	}
 }
 
-// Only the workflow gh flow writes is known to report the check on every pull
+// Only the workflow gh mate writes is known to report the check on every pull
 // request: an edited one may rename the job or filter the branches.
 func TestInitProtectDoesNotRequireTheCheckOfAnEditedWorkflow(t *testing.T) {
 	written := fmt.Sprintf(workflow, rev)
@@ -172,11 +172,11 @@ func TestInitProtectFailureStillDeclaresMaster(t *testing.T) {
 	gitIn(t, e.bare, "branch", "-m", "main", "master")
 	gitIn(t, e.bare, "symbolic-ref", "HEAD", "refs/heads/master")
 	gitIn(t, e.dir, "fetch", "-q", "--prune", "origin")
-	e.pages["repos/acme/gh-flow/branches/master/protection"] = "HTTP 500"
+	e.pages["repos/acme/gh-mate/branches/master/protection"] = "HTTP 500"
 	if err := e.run(false, "", "init", "--login", "alice", "--develop", "--protect"); err == nil {
 		t.Error("expected an error")
 	}
-	if !strings.Contains(read(t, e, ".gh-flow"), "main = master") {
-		t.Errorf(".gh-flow = %q", read(t, e, ".gh-flow"))
+	if !strings.Contains(read(t, e, ".gh-mate"), "main = master") {
+		t.Errorf(".gh-mate = %q", read(t, e, ".gh-mate"))
 	}
 }

@@ -11,7 +11,7 @@ func pastPR(branch, sha string, merged bool) string {
 	if merged {
 		at = `"2026-12-01T00:00:00Z"`
 	}
-	return fmt.Sprintf(`{"number":7,"state":"closed","merged_at":%s,"head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/gh-flow"}},"base":{"ref":"develop"}}`, at, branch, sha)
+	return fmt.Sprintf(`{"number":7,"state":"closed","merged_at":%s,"head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/gh-mate"}},"base":{"ref":"develop"}}`, at, branch, sha)
 }
 
 // cleanupEnv holds one local branch of every kind cleanup has to tell apart.

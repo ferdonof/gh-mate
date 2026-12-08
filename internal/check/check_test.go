@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"gh-flow/internal/config"
+	"gh-mate/internal/config"
 )
 
 var monorepo = config.Config{Main: "main", Services: []string{"billing", "mailController"}}
@@ -193,7 +193,7 @@ func TestTagsAreRequestedWithTheServicePrefix(t *testing.T) {
 		Tags: func(prefix string) ([]string, error) { got = prefix; return []string{"mailController/2.0.0"}, nil }}
 	run(t, in)
 	if got != "mailController/" {
-		t.Errorf("prefix = %q: the service must keep the name from .gh-flow", got)
+		t.Errorf("prefix = %q: the service must keep the name from .gh-mate", got)
 	}
 }
 
@@ -237,7 +237,7 @@ func TestMessagesNeverCarryRawControlCharacters(t *testing.T) {
 func TestDevelopIsNeverTheHeadOfAPR(t *testing.T) {
 	for _, base := range []string{"main", "feature/other"} {
 		vs := run(t, Input{Head: "develop", Base: base, Config: monorepo, Labels: []string{"release-type/patch"}})
-		if rules(vs) != "target" || !strings.Contains(vs[0].Message, "gh flow start release") {
+		if rules(vs) != "target" || !strings.Contains(vs[0].Message, "gh mate start release") {
 			t.Errorf("develop -> %s: got %v", base, vs)
 		}
 	}

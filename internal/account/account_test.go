@@ -14,11 +14,11 @@ import (
 
 func TestParseRemote(t *testing.T) {
 	ok := []struct{ raw, host, owner, repo string }{
-		{"https://github.com/acme/gh-flow.git", "github.com", "acme", "gh-flow"},
-		{"https://GitHub.com/acme/gh-flow", "github.com", "acme", "gh-flow"},
+		{"https://github.com/acme/gh-mate.git", "github.com", "acme", "gh-mate"},
+		{"https://GitHub.com/acme/gh-mate", "github.com", "acme", "gh-mate"},
 		{"https://ghe.example.com/team/repo", "ghe.example.com", "team", "repo"},
 		{"https://user@github.com/a/b.git", "github.com", "a", "b"},
-		{"git@github.com:acme/gh-flow.git", "github.com", "acme", "gh-flow"},
+		{"git@github.com:acme/gh-mate.git", "github.com", "acme", "gh-mate"},
 		{"ssh://git@ghe.example.com/team/repo.git", "ghe.example.com", "team", "repo"},
 		{"ssh://git@ghe.example.com:2222/team/repo.git", "ghe.example.com", "team", "repo"},
 	}
@@ -58,8 +58,8 @@ func newRepo(t *testing.T, origin string) string {
 }
 
 func TestOrigin(t *testing.T) {
-	r, err := Origin(newRepo(t, "git@github.com:acme/gh-flow.git"))
-	if err != nil || r.Host != "github.com" || r.FullName() != "acme/gh-flow" {
+	r, err := Origin(newRepo(t, "git@github.com:acme/gh-mate.git"))
+	if err != nil || r.Host != "github.com" || r.FullName() != "acme/gh-mate" {
 		t.Errorf("got %+v, %v", r, err)
 	}
 	if _, err := Origin(newRepo(t, "")); err == nil || !strings.Contains(err.Error(), "origin") {
@@ -68,11 +68,11 @@ func TestOrigin(t *testing.T) {
 }
 
 func TestBindingStore(t *testing.T) {
-	dir := newRepo(t, "https://github.com/acme/gh-flow.git")
+	dir := newRepo(t, "https://github.com/acme/gh-mate.git")
 	if _, ok, err := Load(dir); ok || err != nil {
 		t.Fatalf("unregistered: ok=%v err=%v", ok, err)
 	}
-	want := Binding{Host: "github.com", Login: "alice", Repo: "acme/gh-flow"}
+	want := Binding{Host: "github.com", Login: "alice", Repo: "acme/gh-mate"}
 	if err := Save(dir, want); err != nil {
 		t.Fatal(err)
 	}
@@ -90,8 +90,8 @@ func TestBindingStore(t *testing.T) {
 }
 
 func TestLoadIncompleteIsAnError(t *testing.T) {
-	dir := newRepo(t, "https://github.com/acme/gh-flow.git")
-	if out, err := exec.Command("git", "-C", dir, "config", "--local", "gh-flow.host", "github.com").CombinedOutput(); err != nil {
+	dir := newRepo(t, "https://github.com/acme/gh-mate.git")
+	if out, err := exec.Command("git", "-C", dir, "config", "--local", "gh-mate.host", "github.com").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
 	if _, _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "incomplete") {
@@ -100,8 +100,8 @@ func TestLoadIncompleteIsAnError(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
-	b := Binding{Host: "github.com", Login: "Alice", Repo: "acme/gh-flow"}
-	r := Remote{Host: "github.com", Owner: "acme", Repo: "gh-flow"}
+	b := Binding{Host: "github.com", Login: "Alice", Repo: "acme/gh-mate"}
+	r := Remote{Host: "github.com", Owner: "acme", Repo: "gh-mate"}
 	if err := Check(b, r, "alice"); err != nil {
 		t.Errorf("same account (case-insensitive) must pass: %v", err)
 	}
@@ -112,8 +112,8 @@ func TestCheck(t *testing.T) {
 		want   []string
 	}{
 		{"other account", r, "bob", []string{"alice", "bob", "gh auth switch --hostname github.com --user Alice"}},
-		{"other host", Remote{Host: "ghe.example.com", Owner: "acme", Repo: "gh-flow"}, "alice", []string{"ghe.example.com", "github.com", "gh flow init"}},
-		{"other repo", Remote{Host: "github.com", Owner: "acme", Repo: "other"}, "alice", []string{"acme/other", "acme/gh-flow", "gh flow init"}},
+		{"other host", Remote{Host: "ghe.example.com", Owner: "acme", Repo: "gh-mate"}, "alice", []string{"ghe.example.com", "github.com", "gh mate init"}},
+		{"other repo", Remote{Host: "github.com", Owner: "acme", Repo: "other"}, "alice", []string{"acme/other", "acme/gh-mate", "gh mate init"}},
 	}
 	for _, c := range cases {
 		err := Check(b, c.remote, c.active)
@@ -237,7 +237,7 @@ func TestSaveRejectsValuesThatGitWouldTakeAsOptionsOrThatBreakTheTerminal(t *tes
 		{Host: "", Login: "alice", Repo: "acme/x"},
 	}
 	for _, b := range bad {
-		dir := newRepo(t, "https://github.com/acme/gh-flow.git")
+		dir := newRepo(t, "https://github.com/acme/gh-mate.git")
 		if err := Save(dir, b); err == nil {
 			t.Errorf("%+v: expected an error", b)
 		}
@@ -248,9 +248,9 @@ func TestSaveRejectsValuesThatGitWouldTakeAsOptionsOrThatBreakTheTerminal(t *tes
 }
 
 func TestLoadRejectsATamperedRegistration(t *testing.T) {
-	dir := newRepo(t, "https://github.com/acme/gh-flow.git")
-	for k, v := range map[string]string{"host": "github.com", "login": "al\x1b[31mice", "repo": "acme/gh-flow"} {
-		if out, err := exec.Command("git", "-C", dir, "config", "--local", "--", "gh-flow."+k, v).CombinedOutput(); err != nil {
+	dir := newRepo(t, "https://github.com/acme/gh-mate.git")
+	for k, v := range map[string]string{"host": "github.com", "login": "al\x1b[31mice", "repo": "acme/gh-mate"} {
+		if out, err := exec.Command("git", "-C", dir, "config", "--local", "--", "gh-mate."+k, v).CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", err, out)
 		}
 	}

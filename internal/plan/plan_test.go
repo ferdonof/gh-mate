@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"gh-flow/internal/check"
-	"gh-flow/internal/config"
-	"gh-flow/internal/model"
+	"gh-mate/internal/check"
+	"gh-mate/internal/config"
+	"gh-mate/internal/model"
 )
 
 func tags(list ...string) func(string) ([]string, error) {
@@ -125,7 +125,7 @@ func TestReleaseWithoutServices(t *testing.T) {
 		t.Errorf("%+v %v", p, err)
 	}
 	if _, err := Build(Input{Kind: "release", Args: []string{"x", "patch"}, Config: c, Tags: tags("1.2.3")}); err == nil {
-		t.Error("a service was given but .gh-flow lists none")
+		t.Error("a service was given but .gh-mate lists none")
 	}
 }
 
@@ -145,7 +145,7 @@ func TestReleaseRefusesWhatItCannotComputeSafely(t *testing.T) {
 	}
 }
 
-// The branch gh flow start creates must pass gh flow check, or the tool would
+// The branch gh mate start creates must pass gh mate check, or the tool would
 // create PRs that its own gate rejects.
 func TestAReleaseCreatedByStartPassesCheck(t *testing.T) {
 	list := []string{"billing/1.4.0", "billing/1.9.2"}

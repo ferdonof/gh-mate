@@ -1,4 +1,4 @@
-// Package model holds the fixed Gitflow model of gh flow: the branch types,
+// Package model holds the fixed Gitflow model of gh mate: the branch types,
 // where each one branches from and merges into, and the naming rules.
 // Nothing here is configurable per repository.
 package model

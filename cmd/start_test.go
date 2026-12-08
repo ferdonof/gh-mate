@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"gh-flow/internal/account"
+	"gh-mate/internal/account"
 )
 
 // startEnv is an env whose clone has a REAL bare repository as origin, so the
-// git side of `gh flow start` runs for real. The origin the registration check
+// git side of `gh mate start` runs for real. The origin the registration check
 // sees is the GitHub one, injected.
 type startEnv struct {
 	*env
@@ -60,10 +60,10 @@ func newStartEnv(t *testing.T) *startEnv {
 	e := &env{dir: clone, active: "alice", out: nil, errOut: nil,
 		pages: map[string]string{}, postPages: map[string]string{},
 		origin: func(string) (account.Remote, error) {
-			return account.Remote{Host: "github.com", Owner: "acme", Repo: "gh-flow"}, nil
+			return account.Remote{Host: "github.com", Owner: "acme", Repo: "gh-mate"}, nil
 		}}
 	e.out, e.errOut = &bytes.Buffer{}, &bytes.Buffer{}
-	if err := account.Save(clone, account.Binding{Host: "github.com", Login: "alice", Repo: "acme/gh-flow"}); err != nil {
+	if err := account.Save(clone, account.Binding{Host: "github.com", Login: "alice", Repo: "acme/gh-mate"}); err != nil {
 		t.Fatal(err)
 	}
 	return &startEnv{env: e, bare: bare}
@@ -71,14 +71,14 @@ func newStartEnv(t *testing.T) *startEnv {
 
 func (e *startEnv) prList(branch string) string {
 	q := url.Values{"head": {"acme:" + branch}, "state": {"open"}, "per_page": {"100"}}
-	return "repos/acme/gh-flow/pulls?" + q.Encode()
+	return "repos/acme/gh-mate/pulls?" + q.Encode()
 }
 
 func prJSON(number int, head, base string) string {
-	return fmt.Sprintf(`{"number":%d,"state":"open","html_url":"https://github.com/acme/gh-flow/pull/%d","head":{"ref":%q},"base":{"ref":%q},"labels":[]}`, number, number, head, base)
+	return fmt.Sprintf(`{"number":%d,"state":"open","html_url":"https://github.com/acme/gh-mate/pull/%d","head":{"ref":%q},"base":{"ref":%q},"labels":[]}`, number, number, head, base)
 }
 
-// serve answers the reads of a start of branch with no PR yet and no .gh-flow.
+// serve answers the reads of a start of branch with no PR yet and no .gh-mate.
 func (e *startEnv) serve(branch string) {
 	e.pages[cfgDevelop] = "HTTP 404"
 	e.pages[e.prList(branch)] = "[]"
@@ -97,7 +97,7 @@ func (e *startEnv) commitsAhead(t *testing.T, branch, base string) string {
 func TestStartFeatureCreatesBranchCommitPushAndDraftPR(t *testing.T) {
 	e := newStartEnv(t)
 	e.serve("feature/proj-31-login")
-	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(9, "feature/proj-31-login", "develop")
+	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(9, "feature/proj-31-login", "develop")
 
 	if err := e.run(false, "", "start", "feature/proj", "31", "login"); err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func TestStartFeatureCreatesBranchCommitPushAndDraftPR(t *testing.T) {
 		t.Errorf("posts = %v", e.posts)
 	}
 	out := e.out.String()
-	if !strings.Contains(out, "feature/proj-31-login") || !strings.Contains(out, "https://github.com/acme/gh-flow/pull/9") {
+	if !strings.Contains(out, "feature/proj-31-login") || !strings.Contains(out, "https://github.com/acme/gh-mate/pull/9") {
 		t.Errorf("output = %q", out)
 	}
 }
@@ -124,7 +124,7 @@ func TestStartFeatureCreatesBranchCommitPushAndDraftPR(t *testing.T) {
 func TestStartIsIdempotent(t *testing.T) {
 	e := newStartEnv(t)
 	e.serve("feature/proj-31-login")
-	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(9, "feature/proj-31-login", "develop")
+	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(9, "feature/proj-31-login", "develop")
 	if err := e.run(false, "", "start", "feature/proj", "31", "login"); err != nil {
 		t.Fatal(err)
 	}
@@ -153,14 +153,14 @@ func TestStartIsIdempotent(t *testing.T) {
 func TestStartResumesWhenCreatingThePRFailed(t *testing.T) {
 	e := newStartEnv(t)
 	e.serve("chore/bump-deps")
-	e.postPages["repos/acme/gh-flow/pulls"] = "HTTP 500"
+	e.postPages["repos/acme/gh-mate/pulls"] = "HTTP 500"
 	if err := e.run(false, "", "start", "chore", "bump-deps"); err == nil {
 		t.Fatal("a failed PR creation must be an error")
 	}
 	if !e.remoteHas(t, "chore/bump-deps") {
 		t.Fatal("the branch stays pushed when the PR fails (design §6)")
 	}
-	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(4, "chore/bump-deps", "develop")
+	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(4, "chore/bump-deps", "develop")
 	e.posts = nil
 	if err := e.run(false, "", "start", "chore", "bump-deps"); err != nil {
 		t.Fatal(err)
@@ -175,7 +175,7 @@ func TestStartAddsTheEmptyCommitWhenTheBranchHasNone(t *testing.T) {
 	e.serve("chore/x")
 	gitIn(t, e.dir, "switch", "-q", "-c", "chore/x", "origin/develop") // a start that died before its commit
 	gitIn(t, e.dir, "switch", "-q", "develop")
-	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(5, "chore/x", "develop")
+	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(5, "chore/x", "develop")
 	if err := e.run(false, "", "start", "chore", "x"); err != nil {
 		t.Fatal(err)
 	}
@@ -239,8 +239,8 @@ func TestStartStopsWhenThePRTargetsAnotherBranch(t *testing.T) {
 func TestStartHotfixBranchesFromMainAndLabelsThePR(t *testing.T) {
 	e := newStartEnv(t)
 	e.serve("hotfix/ops-9-crash")
-	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(6, "hotfix/ops-9-crash", "main")
-	e.postPages["repos/acme/gh-flow/issues/6/labels"] = `[]`
+	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(6, "hotfix/ops-9-crash", "main")
+	e.postPages["repos/acme/gh-mate/issues/6/labels"] = `[]`
 	if err := e.run(false, "", "start", "hotfix", "ops", "9", "crash"); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestStartHotfixBranchesFromMainAndLabelsThePR(t *testing.T) {
 		t.Error("a hotfix is cut from main")
 	}
 	if len(e.posts) != 2 || !strings.Contains(e.posts[0], `"base":"main"`) ||
-		e.posts[1] != `repos/acme/gh-flow/issues/6/labels {"labels":["release-type/patch"]}` {
+		e.posts[1] != `repos/acme/gh-mate/issues/6/labels {"labels":["release-type/patch"]}` {
 		t.Errorf("posts = %v", e.posts)
 	}
 }
@@ -270,7 +270,7 @@ func TestStartReleaseComputesTheVersionFromTheTags(t *testing.T) {
 func TestStartReleaseWithoutATagStopsBeforeCreatingAnything(t *testing.T) {
 	e := newStartEnv(t)
 	e.pages[cfgDevelop] = base64File("[services]\n    list = billing\n")
-	e.pages["repos/acme/gh-flow/git/matching-refs/tags/billing/"] = `[]`
+	e.pages["repos/acme/gh-mate/git/matching-refs/tags/billing/"] = `[]`
 	before := gitIn(t, e.dir, "for-each-ref")
 	if err := e.run(false, "", "start", "release", "billing", "minor"); err == nil || !strings.Contains(err.Error(), "no tag yet") {
 		t.Errorf("err = %v", err)
@@ -284,7 +284,7 @@ func TestStartFailsClosedWhenTheConfigCannotBeRead(t *testing.T) {
 	e := newStartEnv(t)
 	e.pages[cfgDevelop] = "HTTP 500"
 	if err := e.run(false, "", "start", "chore", "x"); err == nil {
-		t.Error("a failing API read must not look like 'no .gh-flow'")
+		t.Error("a failing API read must not look like 'no .gh-mate'")
 	}
 	if e.remoteHas(t, "chore/x") {
 		t.Error("nothing may be pushed")
@@ -293,8 +293,8 @@ func TestStartFailsClosedWhenTheConfigCannotBeRead(t *testing.T) {
 
 func TestStartRefusesToRunUnregistered(t *testing.T) {
 	e := newStartEnv(t)
-	gitIn(t, e.dir, "config", "--local", "--unset-all", "gh-flow.login")
-	if err := e.run(false, "", "start", "chore", "x"); err == nil || !strings.Contains(err.Error(), "gh flow init") {
+	gitIn(t, e.dir, "config", "--local", "--unset-all", "gh-mate.login")
+	if err := e.run(false, "", "start", "chore", "x"); err == nil || !strings.Contains(err.Error(), "gh mate init") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -348,8 +348,8 @@ func releaseWithHistory(t *testing.T) (*startEnv, []string) {
 	gitIn(t, e.dir, "push", "-q", "origin", "develop")
 
 	e.pages[cfgDevelop] = base64File("[services]\n    list = billing\n")
-	e.pages["repos/acme/gh-flow/git/matching-refs/tags/billing/"] = `[{"ref":"refs/tags/billing/1.0.0","object":{"sha":"` + base + `","type":"commit"}}]`
-	pulls := func(sha string) string { return "repos/acme/gh-flow/commits/" + sha + "/pulls?per_page=100" }
+	e.pages["repos/acme/gh-mate/git/matching-refs/tags/billing/"] = `[{"ref":"refs/tags/billing/1.0.0","object":{"sha":"` + base + `","type":"commit"}}]`
+	pulls := func(sha string) string { return "repos/acme/gh-mate/commits/" + sha + "/pulls?per_page=100" }
 	merged := func(n int, title, head, base string) string {
 		return fmt.Sprintf(`{"number":%d,"title":%q,"state":"closed","merged_at":"2026-12-01T00:00:00Z","head":{"ref":%q},"base":{"ref":%q}}`, n, title, head, base)
 	}
@@ -357,8 +357,8 @@ func releaseWithHistory(t *testing.T) (*startEnv, []string) {
 	e.pages[pulls(shas[1])] = "[" + merged(14, "chore: bump deps", "chore/bump-deps", "develop") + "," + merged(15, "chore: sync", "automated/sync-x-1.0.0", "develop") + "," + merged(16, "fix: urgent", "hotfix/ops-1-urgent", "main") + "]"
 	e.pages[pulls(shas[2])] = "[]"
 	e.pages[e.prList("release/billing-1.1.0")] = "[]"
-	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(8, "release/billing-1.1.0", "main")
-	e.postPages["repos/acme/gh-flow/issues/8/labels"] = `[]`
+	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(8, "release/billing-1.1.0", "main")
+	e.postPages["repos/acme/gh-mate/issues/8/labels"] = `[]`
 	return e, shas
 }
 
@@ -447,7 +447,7 @@ func TestStartBranchOnlyStaysLocalAndALaterStartOpensThePR(t *testing.T) {
 	e := newStartEnv(t)
 	const branch = "feature/crear-sistema-login"
 	e.serve(branch)
-	e.postPages["repos/acme/gh-flow/pulls"] = prJSON(9, branch, "develop")
+	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(9, branch, "develop")
 
 	if err := e.run(false, "", "start", "feature/crear", "sistema", "login", "--branch-only"); err != nil {
 		t.Fatal(err)

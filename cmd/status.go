@@ -7,13 +7,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/account"
-	"gh-flow/internal/config"
-	"gh-flow/internal/finish"
-	"gh-flow/internal/ghapi"
-	"gh-flow/internal/gitops"
-	"gh-flow/internal/model"
-	"gh-flow/internal/release"
+	"gh-mate/internal/account"
+	"gh-mate/internal/config"
+	"gh-mate/internal/finish"
+	"gh-mate/internal/ghapi"
+	"gh-mate/internal/gitops"
+	"gh-mate/internal/model"
+	"gh-mate/internal/release"
 )
 
 func newStatus(d Deps) *cobra.Command {
@@ -160,7 +160,7 @@ func position(warn, out io.Writer, dir, branch, target string) {
 
 // tagStatus warns while a merged release or hotfix has no tag on its merge commit.
 func tagStatus(out io.Writer, client *ghapi.Client, pr ghapi.PullRequest) {
-	data, _, err := client.File(".gh-flow", pr.Base)
+	data, _, err := client.File(".gh-mate", pr.Base)
 	var cfg config.Config
 	if err == nil {
 		cfg, err = config.Parse(data)
@@ -189,6 +189,6 @@ func tagStatus(out io.Writer, client *ghapi.Client, pr ghapi.PullRequest) {
 	case res.AlreadyTagged:
 		fmt.Fprintf(out, "Tag %s is on the merge commit\n", res.Tag)
 	default:
-		fmt.Fprintf(out, "Warning: the tag %s does not exist yet; run: gh flow tag --pr %d\n", res.Tag, pr.Number)
+		fmt.Fprintf(out, "Warning: the tag %s does not exist yet; run: gh mate tag --pr %d\n", res.Tag, pr.Number)
 	}
 }

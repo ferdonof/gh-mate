@@ -9,10 +9,10 @@ import (
 	"regexp"
 	"strings"
 
-	"gh-flow/internal/commitmsg"
-	"gh-flow/internal/config"
-	"gh-flow/internal/model"
-	"gh-flow/internal/version"
+	"gh-mate/internal/commitmsg"
+	"gh-mate/internal/config"
+	"gh-mate/internal/model"
+	"gh-mate/internal/version"
 )
 
 // Input is everything the rules need to know about a PR.
@@ -46,7 +46,7 @@ func Validate(in Input) ([]Violation, error) {
 		return []Violation{{"branch-name", err.Error()}}, nil
 	}
 	if p.Kind == model.Develop {
-		return []Violation{{"target", model.Develop + " is never the head of a pull request: it reaches " + in.Config.Main + " through a release, started with gh flow start release"}}, nil
+		return []Violation{{"target", model.Develop + " is never the head of a pull request: it reaches " + in.Config.Main + " through a release, started with gh mate start release"}}, nil
 	}
 	var vs []Violation
 
@@ -142,7 +142,7 @@ func listOrNone(found []string) string {
 func checkRelease(p model.Parsed, in Input, bump string, labelOK bool) ([]Violation, error) {
 	service, announced, ok := SplitRelease(p.Name, in.Config.Services)
 	if !ok {
-		shape := "release/<service>-<MAJOR.MINOR.PATCH> with a service listed in .gh-flow"
+		shape := "release/<service>-<MAJOR.MINOR.PATCH> with a service listed in .gh-mate"
 		if len(in.Config.Services) == 0 {
 			shape = "release/<MAJOR.MINOR.PATCH>"
 		}
@@ -172,7 +172,7 @@ func checkRelease(p model.Parsed, in Input, bump string, labelOK bool) ([]Violat
 		if name == "" {
 			name = "the repository"
 		}
-		return []Violation{{"stale-version", fmt.Sprintf("%s announces %s, but the next version of %s after %s with %s%s is %s; recreate the branch with gh flow start",
+		return []Violation{{"stale-version", fmt.Sprintf("%s announces %s, but the next version of %s after %s with %s%s is %s; recreate the branch with gh mate start",
 			in.Head, announced, name, current, labelPrefix, bump, next)}}, nil
 	}
 	return nil, nil
@@ -180,7 +180,7 @@ func checkRelease(p model.Parsed, in Input, bump string, labelOK bool) ([]Violat
 
 // SplitRelease reads the name of a release branch. With services configured it
 // is <service>-<version> (the service in lowercase, as the model requires); the
-// returned service keeps the name written in .gh-flow. Without services it is
+// returned service keeps the name written in .gh-mate. Without services it is
 // just <version>.
 func SplitRelease(name string, services []string) (service string, v version.Version, ok bool) {
 	if len(services) == 0 {

@@ -1,4 +1,4 @@
-// Package plan decides what gh flow start will create: the branch, where it
+// Package plan decides what gh mate start will create: the branch, where it
 // comes from and goes to, the PR title and body, the label and, for a release,
 // the next version. It is pure: nothing here touches git or the network, so
 // every hostile input is stopped before it can reach either.
@@ -14,10 +14,10 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"gh-flow/internal/commitmsg"
-	"gh-flow/internal/config"
-	"gh-flow/internal/model"
-	"gh-flow/internal/version"
+	"gh-mate/internal/commitmsg"
+	"gh-mate/internal/config"
+	"gh-mate/internal/model"
+	"gh-mate/internal/version"
 )
 
 // MaxTitleLength bounds a title, typed as the name or given with --title.
@@ -51,7 +51,7 @@ type Plan struct {
 	Title   string
 	Body    string
 	Label   string
-	Service string          // release only; the name as written in .gh-flow
+	Service string          // release only; the name as written in .gh-mate
 	Version version.Version // release only
 	// PreviousTag is the latest tag the release increments, for the changelog.
 	PreviousTag string // release only
@@ -108,7 +108,7 @@ func (p *Plan) conventional() error {
 // work plans feature, bugfix, chore and hotfix: the words the user typed are the
 // PR title, and their kebab-case form is the branch.
 func (p *Plan) work(in Input) error {
-	usage := fmt.Errorf("usage: gh flow start %s <name in words>, such as: gh flow start %s create login", in.Kind, in.Kind)
+	usage := fmt.Errorf("usage: gh mate start %s <name in words>, such as: gh mate start %s create login", in.Kind, in.Kind)
 	words := strings.Join(strings.Fields(strings.Join(in.Args, " ")), " ")
 	if words == "" {
 		return usage
@@ -134,7 +134,7 @@ func (p *Plan) work(in Input) error {
 		title = string(unicode.ToUpper(first)) + title[size:]
 	}
 	p.Branch, p.Title = branch, title
-	p.Body = "Created with gh flow start."
+	p.Body = "Created with gh mate start."
 	if in.Kind == "hotfix" {
 		p.Label = "release-type/patch"
 	}
@@ -177,15 +177,15 @@ func (p *Plan) release(in Input) error {
 			}
 		}
 		if service == "" {
-			return fmt.Errorf("%q is not a service listed in .gh-flow (%s)", in.Args[0], strings.Join(in.Config.Services, ", "))
+			return fmt.Errorf("%q is not a service listed in .gh-mate (%s)", in.Args[0], strings.Join(in.Config.Services, ", "))
 		}
 		incr = in.Args[1]
 	case len(in.Config.Services) == 0 && len(in.Args) == 1:
 		incr = in.Args[0]
 	case len(in.Config.Services) > 0:
-		return fmt.Errorf("usage: gh flow start release <service> <major|minor|patch> (services: %s)", strings.Join(in.Config.Services, ", "))
+		return fmt.Errorf("usage: gh mate start release <service> <major|minor|patch> (services: %s)", strings.Join(in.Config.Services, ", "))
 	default:
-		return errors.New("usage: gh flow start release <major|minor|patch> (.gh-flow lists no services)")
+		return errors.New("usage: gh mate start release <major|minor|patch> (.gh-mate lists no services)")
 	}
 	if !increments[incr] {
 		return fmt.Errorf("the increment must be major, minor or patch, not %q", incr)
@@ -223,7 +223,7 @@ func (p *Plan) release(in Input) error {
 	p.Branch, p.Title, p.Service, p.Version = branch, title, service, next
 	p.PreviousTag = prefix + current.String()
 	p.Label = "release-type/" + incr
-	p.Body = fmt.Sprintf("Release %s: %s -> %s (%s).\n\nCreated with gh flow start.", label, current, next, incr)
+	p.Body = fmt.Sprintf("Release %s: %s -> %s (%s).\n\nCreated with gh mate start.", label, current, next, incr)
 	return nil
 }
 

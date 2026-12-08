@@ -6,8 +6,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/account"
-	"gh-flow/internal/ghapi"
+	"gh-mate/internal/account"
+	"gh-mate/internal/ghapi"
 )
 
 func newReady(d Deps) *cobra.Command {
@@ -15,7 +15,7 @@ func newReady(d Deps) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "ready [--pr <number>]",
 		Short: "Take a draft pull request out of draft",
-		Long: "Marks the draft PR ready for review. The REST API cannot do it, so gh flow uses the GraphQL mutation markPullRequestReadyForReview.\n\n" +
+		Long: "Marks the draft PR ready for review. The REST API cannot do it, so gh mate uses the GraphQL mutation markPullRequestReadyForReview.\n\n" +
 			"A PR that is already ready is left as it is. Without --pr it uses the open PR of the current branch.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -41,7 +41,7 @@ func newReady(d Deps) *cobra.Command {
 				}
 				pr, err = client.PullRequestForBranch(branch)
 				if errors.Is(err, ghapi.ErrNoPullRequest) {
-					return fmt.Errorf("%w: %q; open one with gh flow start, or pass --pr <number>", err, branch)
+					return fmt.Errorf("%w: %q; open one with gh mate start, or pass --pr <number>", err, branch)
 				}
 			}
 			if err != nil {

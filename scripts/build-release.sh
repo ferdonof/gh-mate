@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the binaries of a release, named the way `gh extension install` picks
-# them: gh-flow_<tag>_<os>-<arch>[.exe].
+# them: gh-mate_<tag>_<os>-<arch>[.exe].
 #
 # Usage: scripts/build-release.sh vX.Y.Z <empty-or-new-directory>
 set -euo pipefail
@@ -30,7 +30,7 @@ for platform in $platforms; do
   [ "$os" = windows ] && ext=".exe"
   echo "building $os/$arch"
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -mod=readonly -trimpath -ldflags '-s -w' \
-    -o "$out/gh-flow_${tag}_${os}-${arch}${ext}" .
+    -o "$out/gh-mate_${tag}_${os}-${arch}${ext}" .
 done
 
-(cd "$out" && sha256sum gh-flow_* >checksums.txt)
+(cd "$out" && sha256sum gh-mate_* >checksums.txt)

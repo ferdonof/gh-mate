@@ -12,19 +12,19 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"gh-flow/internal/config"
-	"gh-flow/internal/ghapi"
-	"gh-flow/internal/gitops"
-	"gh-flow/internal/model"
+	"gh-mate/internal/config"
+	"gh-mate/internal/ghapi"
+	"gh-mate/internal/gitops"
+	"gh-mate/internal/model"
 )
 
 const (
-	configFile   = ".gh-flow"
+	configFile   = ".gh-mate"
 	workflowPath = ".github/workflows/gitflow.yml"
-	commitHook   = "#!/bin/sh\nexec gh flow commit-msg \"$1\"\n"
+	commitHook   = "#!/bin/sh\nexec gh mate commit-msg \"$1\"\n"
 )
 
-// workflow runs gh flow check on every pull request. The action is pinned to a
+// workflow runs gh mate check on every pull request. The action is pinned to a
 // full commit, so a new rule reaches the repository only through a reviewed PR.
 const workflow = `name: gitflow
 on:
@@ -39,7 +39,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: ferdonof/gh-flow@%s
+      - uses: ferdonof/gh-mate@%s
 `
 
 // workflowBefore is everything the written workflow holds before the commit.
@@ -131,12 +131,12 @@ func (i installer) run(s setup) error {
 	// would find the branch.
 	if main != "" && main != cfg.Main {
 		if created || hooked || wrote || s.protect {
-			if err := i.setConfig(top, "flow.main", main); err != nil {
+			if err := i.setConfig(top, "mate.main", main); err != nil {
 				return err
 			}
 			wrote = true
 		} else {
-			fmt.Fprintf(i.out, "The main branch is %s: declare it in %s under [flow] as main = %s\n", main, configFile, main)
+			fmt.Fprintf(i.out, "The main branch is %s: declare it in %s under [mate] as main = %s\n", main, configFile, main)
 		}
 	}
 	if wrote {
@@ -198,7 +198,7 @@ func (i installer) installHook(flag bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	byHand := "add this line to your commit-msg hook yourself: gh flow commit-msg \"$1\""
+	byHand := "add this line to your commit-msg hook yourself: gh mate commit-msg \"$1\""
 	if configured {
 		fmt.Fprintln(i.out, "core.hooksPath is set, so no hook was written; "+byHand)
 		return true, nil
@@ -223,14 +223,14 @@ func (i installer) installHook(flag bool) (bool, error) {
 	return true, nil
 }
 
-// setConfig sets one key of .gh-flow, keeping the rest. The clone is not
+// setConfig sets one key of .gh-mate, keeping the rest. The clone is not
 // trusted: a symlink would send the write outside it.
 func (i installer) setConfig(top, key, value string) error {
 	path := filepath.Join(top, configFile)
 	info, err := os.Lstat(path)
 	switch {
 	case err == nil && !info.Mode().IsRegular():
-		return fmt.Errorf("%s is not a regular file (a symlink?); gh flow will not write through it", configFile)
+		return fmt.Errorf("%s is not a regular file (a symlink?); gh mate will not write through it", configFile)
 	case err != nil && !errors.Is(err, os.ErrNotExist):
 		return err
 	}
@@ -243,7 +243,7 @@ func (i installer) addWorkflow(top string, flag bool) (bool, error) {
 		revision = i.d.Revision()
 	}
 	if !revisionPattern.MatchString(revision) {
-		msg := "this build of gh flow does not know its own commit, so it cannot pin the action; add the workflow by hand (see the README)"
+		msg := "this build of gh mate does not know its own commit, so it cannot pin the action; add the workflow by hand (see the README)"
 		if flag {
 			return false, errors.New(msg)
 		}
@@ -272,7 +272,7 @@ func (i installer) addWorkflow(top string, flag bool) (bool, error) {
 		fmt.Fprintf(i.out, "%s already exists and was not touched\n", workflowPath)
 		return false, nil
 	}
-	fmt.Fprintf(i.out, "%s written. While gh-flow is private, only private repositories can use its action, once allowed in gh-flow's Settings > Actions > General > Access\n", workflowPath)
+	fmt.Fprintf(i.out, "%s written. While gh-mate is private, only private repositories can use its action, once allowed in gh-mate's Settings > Actions > General > Access\n", workflowPath)
 	return true, nil
 }
 
@@ -340,7 +340,7 @@ type gap struct{ reason, until string }
 
 // requirableCheck is the check to require on the branch, or "" and the gap.
 // A required check that never reports blocks every pull request, so two things
-// must hold: the branch carries the workflow exactly as gh flow writes it, and
+// must hold: the branch carries the workflow exactly as gh mate writes it, and
 // that workflow has already passed here. The file alone does not prove it can
 // run: a private action does not resolve from a public repository.
 func (i installer) requirableCheck(branch string) (check string, missing gap, err error) {

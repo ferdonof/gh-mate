@@ -7,12 +7,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/account"
-	"gh-flow/internal/changelog"
-	"gh-flow/internal/config"
-	"gh-flow/internal/ghapi"
-	"gh-flow/internal/model"
-	"gh-flow/internal/release"
+	"gh-mate/internal/account"
+	"gh-mate/internal/changelog"
+	"gh-mate/internal/config"
+	"gh-mate/internal/ghapi"
+	"gh-mate/internal/model"
+	"gh-mate/internal/release"
 )
 
 func newTag(d Deps) *cobra.Command {
@@ -25,7 +25,7 @@ func newTag(d Deps) *cobra.Command {
 			"The tag goes on the merge commit, never on the PR branch: after a squash the branch commits are not in the history of main. " +
 			"If the version of the branch is no longer the next one, it stops and creates nothing. " +
 			"It is safe to repeat: a tag already on that commit is kept, and each later step is created only if it is missing; " +
-			"a tag on any other commit stops it, because gh flow never moves a tag.\n\n" +
+			"a tag on any other commit stops it, because gh mate never moves a tag.\n\n" +
 			"Without --pr it uses the merged PR of the current branch.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -64,11 +64,11 @@ func newTag(d Deps) *cobra.Command {
 }
 
 // tagMerged tags a PR that is merged into the main branch, publishes its
-// GitHub Release and opens the sync PR. Both gh flow tag and gh flow finish use
-// it, so a finish that stops after the merge is finished by gh flow tag.
+// GitHub Release and opens the sync PR. Both gh mate tag and gh mate finish use
+// it, so a finish that stops after the merge is finished by gh mate tag.
 func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest) error {
 	// The parameters come from the branch the PR was merged into.
-	data, _, err := client.File(".gh-flow", pr.Base)
+	data, _, err := client.File(".gh-mate", pr.Base)
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest
 	}
 
 	again := func(err error) error {
-		return fmt.Errorf("%w (what was created stays; run gh flow tag again to finish)", err)
+		return fmt.Errorf("%w (what was created stays; run gh mate tag again to finish)", err)
 	}
 
 	if res.AlreadyTagged {
@@ -202,7 +202,7 @@ func ensureSyncPR(client *ghapi.Client, r release.Result, main string) (ghapi.Pu
 	}
 	return client.CreatePullRequest(ghapi.NewPullRequest{
 		Title: fmt.Sprintf("chore: sync %s into %s after %s", main, model.Develop, r.Tag),
-		Body:  fmt.Sprintf("Brings the release commit of %s back into %s.\n\nCreated with gh flow tag.", r.Tag, model.Develop),
+		Body:  fmt.Sprintf("Brings the release commit of %s back into %s.\n\nCreated with gh mate tag.", r.Tag, model.Develop),
 		Head:  r.SyncBranch,
 		Base:  model.Develop,
 		Ready: true,

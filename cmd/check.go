@@ -6,10 +6,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/account"
-	"gh-flow/internal/check"
-	"gh-flow/internal/config"
-	"gh-flow/internal/ghapi"
+	"gh-mate/internal/account"
+	"gh-mate/internal/check"
+	"gh-mate/internal/config"
+	"gh-mate/internal/ghapi"
 )
 
 func newCheck(d Deps) *cobra.Command {
@@ -19,8 +19,8 @@ func newCheck(d Deps) *cobra.Command {
 		Short: "Validate a pull request against the Gitflow model",
 		Long: "Validates a pull request against the fixed Gitflow model: the branch type, the target branch, the release-type label " +
 			"and, on a release/*, that the version in the name is still the next one after the latest tag. " +
-			"When .gh-flow declares commits.convention, it also validates the title and the commits of a squashed PR.\n\n" +
-			"The parameters in .gh-flow are read from the PR's TARGET branch, never from its head, so a PR cannot change the rules it is validated with.\n\n" +
+			"When .gh-mate declares commits.convention, it also validates the title and the commits of a squashed PR.\n\n" +
+			"The parameters in .gh-mate are read from the PR's TARGET branch, never from its head, so a PR cannot change the rules it is validated with.\n\n" +
 			"Inside GitHub Actions it needs no registered clone: it takes the repository from the runner, the token from GH_TOKEN or GITHUB_TOKEN, and --pr is required.\n\n" +
 			"Without --pr it validates the open PR of the current branch. It exits with an error and explains every rule that fails.",
 		Args:        cobra.NoArgs,
@@ -50,7 +50,7 @@ func newCheck(d Deps) *cobra.Command {
 				}
 				pr, err = client.PullRequestForBranch(branch)
 				if errors.Is(err, ghapi.ErrNoPullRequest) {
-					return fmt.Errorf("%w: %q; open one with gh flow start, or pass --pr <number>", err, branch)
+					return fmt.Errorf("%w: %q; open one with gh mate start, or pass --pr <number>", err, branch)
 				}
 			}
 			if err != nil {
@@ -62,7 +62,7 @@ func newCheck(d Deps) *cobra.Command {
 			}
 
 			// The rules come from the target branch, never from the PR's own branch.
-			data, _, err := client.File(".gh-flow", pr.Base)
+			data, _, err := client.File(".gh-mate", pr.Base)
 			if err != nil {
 				return err
 			}

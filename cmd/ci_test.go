@@ -9,9 +9,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const ciPR = "repos/acme/gh-flow/pulls/7"
+const ciPR = "repos/acme/gh-mate/pulls/7"
 
-// ciRun runs gh flow the way a GitHub Actions job does: no clone, no gh login,
+// ciRun runs gh mate the way a GitHub Actions job does: no clone, no gh login,
 // only the runner's environment. It reports the connections that were opened.
 func ciRun(t *testing.T, e *env, vars map[string]string, args ...string) (connected []string, err error) {
 	t.Helper()
@@ -41,7 +41,7 @@ func runnerEnv() map[string]string {
 	return map[string]string{
 		"GITHUB_ACTIONS":    "true",
 		"GITHUB_SERVER_URL": "https://github.com",
-		"GITHUB_REPOSITORY": "acme/gh-flow",
+		"GITHUB_REPOSITORY": "acme/gh-mate",
 		"GH_TOKEN":          "job-token",
 	}
 }
@@ -66,7 +66,7 @@ func TestCheckInCINeedsNoRegisteredCloneAndUsesTheJobToken(t *testing.T) {
 	if !strings.Contains(e.out.String(), "follows the Gitflow model") {
 		t.Errorf("out = %q", e.out)
 	}
-	if !strings.Contains(e.errOut.String(), "acme/gh-flow") || strings.Contains(e.errOut.String()+e.out.String(), "job-token") {
+	if !strings.Contains(e.errOut.String(), "acme/gh-mate") || strings.Contains(e.errOut.String()+e.out.String(), "job-token") {
 		t.Errorf("the banner names the repository and never the token: %q", e.errOut)
 	}
 }
@@ -95,7 +95,7 @@ func TestCheckInCIFailsClosedOnAnIncompleteOrOddEnvironment(t *testing.T) {
 	cases := map[string][2]string{
 		"no token":           {"GH_TOKEN", ""},
 		"no repository":      {"GITHUB_REPOSITORY", ""},
-		"bad repository":     {"GITHUB_REPOSITORY", "acme/gh-flow/../x"},
+		"bad repository":     {"GITHUB_REPOSITORY", "acme/gh-mate/../x"},
 		"no server":          {"GITHUB_SERVER_URL", ""},
 		"plain http":         {"GITHUB_SERVER_URL", "http://github.com"},
 		"user in the server": {"GITHUB_SERVER_URL", "https://github.com@evil.test"},

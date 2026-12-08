@@ -8,7 +8,7 @@ import (
 
 func (e *startEnv) allPRs(branch string) string {
 	q := url.Values{"head": {"acme:" + branch}, "state": {"all"}, "per_page": {"100"}}
-	return "repos/acme/gh-flow/pulls?" + q.Encode()
+	return "repos/acme/gh-mate/pulls?" + q.Encode()
 }
 
 func TestStatusShowsTypeRouteChecksReviewAndPosition(t *testing.T) {
@@ -76,7 +76,7 @@ func TestStatusWarnsWhileAMergedReleaseHasNoTag(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := e.out.String()
-	if !strings.Contains(out, "merged") || !strings.Contains(out, "billing/1.5.0 does not exist") || !strings.Contains(out, "gh flow tag --pr 7") {
+	if !strings.Contains(out, "merged") || !strings.Contains(out, "billing/1.5.0 does not exist") || !strings.Contains(out, "gh mate tag --pr 7") {
 		t.Errorf("the missing tag must be called out:\n%s", out)
 	}
 

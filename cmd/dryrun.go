@@ -7,9 +7,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/ghapi"
-	"gh-flow/internal/gitops"
-	"gh-flow/internal/plan"
+	"gh-mate/internal/ghapi"
+	"gh-mate/internal/gitops"
+	"gh-mate/internal/plan"
 )
 
 const (
@@ -17,7 +17,7 @@ const (
 	dryRunDone = "Dry run: nothing was changed"
 )
 
-var errDryRun = errors.New("dry run: gh flow tried to write to GitHub and was stopped; this is a bug, please report it")
+var errDryRun = errors.New("dry run: gh mate tried to write to GitHub and was stopped; this is a bug, please report it")
 
 func addDryRun(c *cobra.Command, dry *bool) {
 	c.Flags().BoolVar(dry, dryRunFlag, false, "show what would be done and change nothing (it may git fetch)")
@@ -40,7 +40,7 @@ func (readOnlyREST) Post(string, io.Reader, interface{}) error  { return errDryR
 func (readOnlyREST) Put(string, io.Reader, interface{}) error   { return errDryRun }
 func (readOnlyREST) Patch(string, io.Reader, interface{}) error { return errDryRun }
 
-// readOnlyGraphQL refuses everything: gh flow only uses GraphQL to write.
+// readOnlyGraphQL refuses everything: gh mate only uses GraphQL to write.
 type readOnlyGraphQL struct{}
 
 func (readOnlyGraphQL) Do(string, map[string]interface{}, interface{}) error { return errDryRun }

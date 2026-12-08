@@ -1,4 +1,4 @@
-module gh-flow
+module gh-mate
 
 go 1.27.4
 

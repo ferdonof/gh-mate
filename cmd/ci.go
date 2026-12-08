@@ -5,12 +5,12 @@ import (
 	"net/url"
 	"strings"
 
-	"gh-flow/internal/account"
+	"gh-mate/internal/account"
 )
 
 // ciCheck marks the one command that, inside GitHub Actions, runs without a
 // registered clone: it only reads.
-const ciCheck = "gh-flow/ci-check"
+const ciCheck = "gh-mate/ci-check"
 
 func inActions(d Deps) bool { return d.Getenv("GITHUB_ACTIONS") == "true" }
 

@@ -1,4 +1,4 @@
-// Package gitops runs the few git commands gh flow needs. Every branch name is
+// Package gitops runs the few git commands gh mate needs. Every branch name is
 // checked against a strict pattern before it reaches git, git is started
 // without a shell, and "--" is used wherever git accepts it.
 package gitops
@@ -20,7 +20,7 @@ var branchPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]*$`)
 func validBranch(b string) error {
 	if !branchPattern.MatchString(b) || strings.Contains(b, "..") || strings.Contains(b, "//") ||
 		strings.HasSuffix(b, "/") || strings.HasSuffix(b, ".") || strings.HasSuffix(b, ".lock") {
-		return fmt.Errorf("%q is not a branch name gh flow will pass to git", b)
+		return fmt.Errorf("%q is not a branch name gh mate will pass to git", b)
 	}
 	return nil
 }
@@ -60,7 +60,7 @@ func (r Repo) Root() (string, error) {
 }
 
 // HooksDir is where the clone's own hooks live. configured reports that
-// core.hooksPath points somewhere else, which gh flow does not write to.
+// core.hooksPath points somewhere else, which gh mate does not write to.
 func (r Repo) HooksDir() (dir string, configured bool, err error) {
 	_, err = r.run("config", "--get", "core.hooksPath")
 	var ee *exec.ExitError
@@ -97,8 +97,8 @@ func (r Repo) CreateRemote(branch, from string) error {
 
 // SetFileConfig sets a key in a git config file of the repository root.
 func (r Repo) SetFileConfig(file, key, value string) error {
-	if file != ".gh-flow" {
-		return fmt.Errorf("%q is not a file gh flow configures", file)
+	if file != ".gh-mate" {
+		return fmt.Errorf("%q is not a file gh mate configures", file)
 	}
 	if err := validBranch(value); err != nil {
 		return err
@@ -115,7 +115,7 @@ func (r Repo) Clean() error {
 		return err
 	}
 	if strings.TrimSpace(out) != "" {
-		return errors.New("the working tree has uncommitted changes; commit or stash them first (gh flow never stashes for you)")
+		return errors.New("the working tree has uncommitted changes; commit or stash them first (gh mate never stashes for you)")
 	}
 	return nil
 }
@@ -241,7 +241,7 @@ func (r Repo) FetchTag(tag string) error {
 var hexPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // CommitsSince lists the commits of the branch that the tag cannot reach, the
-// ones gh flow's own "chore: start" commit aside. More than max is an error,
+// ones gh mate's own "chore: start" commit aside. More than max is an error,
 // never a truncated list.
 func (r Repo) CommitsSince(tag, branch string, max int) ([]string, error) {
 	if err := validBranches(tag, branch); err != nil {
@@ -260,7 +260,7 @@ func (r Repo) CommitsSince(tag, branch string, max int) ([]string, error) {
 		commits = append(commits, l)
 	}
 	if len(commits) > max {
-		return nil, fmt.Errorf("more than %d commits between %s and %s; gh flow will not guess a partial changelog", max, tag, branch)
+		return nil, fmt.Errorf("more than %d commits between %s and %s; gh mate will not guess a partial changelog", max, tag, branch)
 	}
 	return commits, nil
 }
@@ -270,7 +270,7 @@ var pathPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 // CommitFile stages one file of the repository root and commits it.
 func (r Repo) CommitFile(path, message string) error {
 	if !pathPattern.MatchString(path) {
-		return fmt.Errorf("%q is not a file gh flow will commit", path)
+		return fmt.Errorf("%q is not a file gh mate will commit", path)
 	}
 	if _, err := r.run("add", "--", path); err != nil {
 		return err
@@ -284,7 +284,7 @@ func (r Repo) CommitFile(path, message string) error {
 // in HEAD is removed.
 func (r Repo) Discard(path string) error {
 	if !pathPattern.MatchString(path) {
-		return fmt.Errorf("%q is not a file gh flow will discard", path)
+		return fmt.Errorf("%q is not a file gh mate will discard", path)
 	}
 	if _, err := r.run("cat-file", "-e", "HEAD:"+path); err != nil {
 		if _, err := r.run("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", path); err != nil {

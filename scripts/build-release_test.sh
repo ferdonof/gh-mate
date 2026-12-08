@@ -20,7 +20,7 @@ if ./scripts/build-release.sh v1.2.3 "$tmp/used" >/dev/null 2>&1; then fail "wro
 # gh picks an extension's binary by the <os>-<arch> suffix of the asset name.
 if PLATFORMS="linux/amd64 windows/arm64" ./scripts/build-release.sh v1.2.3 "$tmp/out" >/dev/null; then
   got="$(ls "$tmp/out" | LC_ALL=C sort | tr '\n' ' ')"
-  want="checksums.txt gh-flow_v1.2.3_linux-amd64 gh-flow_v1.2.3_windows-arm64.exe "
+  want="checksums.txt gh-mate_v1.2.3_linux-amd64 gh-mate_v1.2.3_windows-arm64.exe "
   [ "$got" = "$want" ] || fail "assets are '$got', want '$want'"
   (cd "$tmp/out" && sha256sum --quiet -c checksums.txt) || fail "checksums do not match"
 else
@@ -33,7 +33,7 @@ if PLATFORMS="plan9/nope" ./scripts/build-release.sh v1.2.3 "$tmp/broken" >/dev/
 repo="$PWD"
 mkdir "$tmp/cdp"
 (cd "$tmp/cdp" && CDPATH=. PLATFORMS=linux/amd64 "$repo/scripts/build-release.sh" v1.2.3 rel >/dev/null 2>&1)
-[ -f "$tmp/cdp/rel/gh-flow_v1.2.3_linux-amd64" ] || fail "CDPATH redirected the output"
+[ -f "$tmp/cdp/rel/gh-mate_v1.2.3_linux-amd64" ] || fail "CDPATH redirected the output"
 
 # A directory that cannot be listed cannot be known to be empty.
 mkdir "$tmp/hidden" && : >"$tmp/hidden/old" && chmod 300 "$tmp/hidden"

@@ -1,4 +1,4 @@
-// Package cmd wires the gh flow subcommands.
+// Package cmd wires the gh mate subcommands.
 package cmd
 
 import (
@@ -14,8 +14,8 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"gh-flow/internal/account"
-	"gh-flow/internal/ghapi"
+	"gh-mate/internal/account"
+	"gh-mate/internal/ghapi"
 )
 
 // Deps are the outside-world dependencies of the commands, injected so tests
@@ -30,7 +30,7 @@ type Deps struct {
 
 	Getenv       func(key string) string                // the environment; empty when nil
 	ConnectToken func(host, token string) (Conn, error) // a client for a token given by CI
-	Revision     func() string                          // the commit gh flow was built from; "" when unknown
+	Revision     func() string                          // the commit gh mate was built from; "" when unknown
 }
 
 // Conn is a verified connection: the login and the very client that proved it.
@@ -90,9 +90,9 @@ func DefaultDeps() Deps {
 func isTerminal(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
 
 // skipAccount marks the commands that run without a registered account.
-const skipAccount = "gh-flow/skip-account"
+const skipAccount = "gh-mate/skip-account"
 
-// NewRoot builds the root command, `gh flow`.
+// NewRoot builds the root command, `gh mate`.
 func NewRoot(d Deps) *cobra.Command {
 	if d.Dir == "" {
 		d.Dir = "."
@@ -110,9 +110,9 @@ func NewRoot(d Deps) *cobra.Command {
 		d.Now = time.Now
 	}
 	root := &cobra.Command{
-		Use:           "flow",
+		Use:           "mate",
 		Short:         "Guide developers through the Gitflow branch lifecycle",
-		Long:          "gh flow guides developers through the Gitflow branch lifecycle and validates the same model in CI.\n\nEvery command except init refuses to run until the clone is registered with gh flow init, and checks on each run that the active gh account is the registered one. The exception is check inside GitHub Actions, which uses the job's token.",
+		Long:          "gh mate guides developers through the Gitflow branch lifecycle and validates the same model in CI.\n\nEvery command except init refuses to run until the clone is registered with gh mate init, and checks on each run that the active gh account is the registered one. The exception is check inside GitHub Actions, which uses the job's token.",
 		Args:          cobra.NoArgs,
 		RunE:          func(c *cobra.Command, _ []string) error { return c.Help() },
 		SilenceUsage:  true,
@@ -140,7 +140,7 @@ func NewRoot(d Deps) *cobra.Command {
 			if ci {
 				who = "with the GitHub Actions token"
 			}
-			c.PrintErrf("gh flow: %s · %s · %s\n", b.Host, b.Repo, who)
+			c.PrintErrf("gh mate: %s · %s · %s\n", b.Host, b.Repo, who)
 			return nil
 		},
 	}
@@ -219,7 +219,7 @@ func Sanitize(s string) string {
 
 // SanitizeError is Sanitize for an error message, which may span lines: git
 // explains itself that way. Every line after the first is indented, so text
-// from outside cannot pass for a line of gh flow's own output. A lone carriage
+// from outside cannot pass for a line of gh mate's own output. A lone carriage
 // return stays unprintable, because it would overwrite the line.
 func SanitizeError(s string) string {
 	s = strings.NewReplacer("\r\n", "\n", "\t", "    ").Replace(s)

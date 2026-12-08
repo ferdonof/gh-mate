@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	closePath = "repos/acme/gh-flow/pulls/7"
+	closePath = "repos/acme/gh-mate/pulls/7"
 )
 
 func abortEnv(t *testing.T) (*startEnv, string) {

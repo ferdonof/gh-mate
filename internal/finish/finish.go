@@ -1,5 +1,5 @@
 // Package finish holds the rules that decide whether a PR may be merged by
-// gh flow finish. It is pure: the caller reads the PR, its checks and its
+// gh mate finish. It is pure: the caller reads the PR, its checks and its
 // reviews from the API and passes them in.
 package finish
 
@@ -45,7 +45,7 @@ func Gate(in Input) []string {
 		missing = append(missing, "the PR is a draft; mark it ready for review first")
 	}
 	if in.Conflicts != "" {
-		missing = append(missing, fmt.Sprintf("the PR has conflicts with %q; run gh flow update on its branch, solve them and push", in.Conflicts))
+		missing = append(missing, fmt.Sprintf("the PR has conflicts with %q; run gh mate update on its branch, solve them and push", in.Conflicts))
 	}
 	// CI that has not registered its checks yet looks the same as no CI. With
 	// conflicts GitHub does not run it, so there is nothing to wait for.

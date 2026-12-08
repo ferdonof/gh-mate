@@ -7,13 +7,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/account"
-	"gh-flow/internal/check"
-	"gh-flow/internal/config"
-	"gh-flow/internal/finish"
-	"gh-flow/internal/ghapi"
-	"gh-flow/internal/gitops"
-	"gh-flow/internal/model"
+	"gh-mate/internal/account"
+	"gh-mate/internal/check"
+	"gh-mate/internal/config"
+	"gh-mate/internal/finish"
+	"gh-mate/internal/ghapi"
+	"gh-mate/internal/gitops"
+	"gh-mate/internal/model"
 )
 
 func newFinish(d Deps) *cobra.Command {
@@ -26,7 +26,7 @@ func newFinish(d Deps) *cobra.Command {
 			"has no conflicts, no requested change and has an approving review of its head commit by an owner, member or collaborator. If anything is missing it stops and lists it; nothing is written.\n\n" +
 			"Then it merges the PR with the method of its type (squash, or a merge commit for a release), pinned to the head that was checked, " +
 			"so a branch that moved after the checks is refused. The server's rules still apply. It deletes the remote branch, unless somebody pushed to it after the merge, " +
-			"and for a release or hotfix it runs gh flow tag. Last, if the clone is on the branch and clean, it switches to the target " +
+			"and for a release or hotfix it runs gh mate tag. Last, if the clone is on the branch and clean, it switches to the target " +
 			"(develop after a hotfix), fast-forwards it and deletes the local branch, unless that branch has commits that were not merged.\n\n" +
 			"Once the merge is done nothing is undone. If a later step fails, the error says which command finishes the job.\n\n" +
 			"--unreviewed allows a merge with no approving review, for repositories that do not require one. It never overrides a requested change.\n\n" +
@@ -54,14 +54,14 @@ func newFinish(d Deps) *cobra.Command {
 				}
 				pr, err = client.PullRequestForBranch(branch)
 				if errors.Is(err, ghapi.ErrNoPullRequest) {
-					return fmt.Errorf("%w: %q; if it was merged already, run gh flow tag", err, branch)
+					return fmt.Errorf("%w: %q; if it was merged already, run gh mate tag", err, branch)
 				}
 			}
 			if err != nil {
 				return err
 			}
 			if pr.State != "open" {
-				return fmt.Errorf("PR #%d is not open (it is %s); if it was merged, run: gh flow tag --pr %d", pr.Number, map[bool]string{true: "merged", false: "closed"}[pr.Merged], pr.Number)
+				return fmt.Errorf("PR #%d is not open (it is %s); if it was merged, run: gh mate tag --pr %d", pr.Number, map[bool]string{true: "merged", false: "closed"}[pr.Merged], pr.Number)
 			}
 
 			parsed, err := model.Parse(pr.Head)
@@ -69,18 +69,18 @@ func newFinish(d Deps) *cobra.Command {
 				return fmt.Errorf("PR #%d: %w", pr.Number, err)
 			}
 			if parsed.Kind == model.Develop || parsed.Def.Merge == "" {
-				return fmt.Errorf("gh flow finish does not merge %s PRs", parsed.Kind)
+				return fmt.Errorf("gh mate finish does not merge %s PRs", parsed.Kind)
 			}
 			// A fork's branch is not ours to delete, and its head is not code
 			// this repository's checks ran on.
 			if pr.HeadRepo != b.Repo {
-				return fmt.Errorf("PR #%d comes from another repository; gh flow finish only merges branches of %s", pr.Number, b.Repo)
+				return fmt.Errorf("PR #%d comes from another repository; gh mate finish only merges branches of %s", pr.Number, b.Repo)
 			}
 			if pr.HeadSHA == "" {
 				return fmt.Errorf("PR #%d has no readable head commit; nothing was merged", pr.Number)
 			}
 
-			data, _, err := client.File(".gh-flow", pr.Base)
+			data, _, err := client.File(".gh-mate", pr.Base)
 			if err != nil {
 				return err
 			}
@@ -165,7 +165,7 @@ func newFinish(d Deps) *cobra.Command {
 					err = tagMerged(out, errOut, client, merged)
 				}
 				if err != nil {
-					return fmt.Errorf("PR #%d is merged, but tagging failed: %w; run: gh flow tag --pr %d", pr.Number, err, pr.Number)
+					return fmt.Errorf("PR #%d is merged, but tagging failed: %w; run: gh mate tag --pr %d", pr.Number, err, pr.Number)
 				}
 			}
 

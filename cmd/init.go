@@ -8,9 +8,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/account"
-	"gh-flow/internal/ghapi"
-	"gh-flow/internal/gitops"
+	"gh-mate/internal/account"
+	"gh-mate/internal/ghapi"
+	"gh-mate/internal/gitops"
 )
 
 func newInit(d Deps) *cobra.Command {
@@ -73,7 +73,7 @@ func newInit(d Deps) *cobra.Command {
 	c.Flags().StringVar(&login, "login", "", "GitHub account this clone must use (must be the active gh account)")
 	c.Flags().BoolVar(&s.develop, "develop", false, "create develop on origin if it does not have it")
 	c.Flags().BoolVar(&s.hook, "hook", false, "install the commit-msg hook in this clone")
-	c.Flags().BoolVar(&s.conventional, "conventional", false, "require Conventional Commits (writes .gh-flow)")
+	c.Flags().BoolVar(&s.conventional, "conventional", false, "require Conventional Commits (writes .gh-mate)")
 	c.Flags().BoolVar(&s.ci, "ci", false, "add the CI check workflow")
 	c.Flags().BoolVar(&s.protect, "protect", false, "protect the main branch and develop on GitHub")
 	return c

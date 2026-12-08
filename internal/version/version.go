@@ -1,4 +1,4 @@
-// Package version handles the semantic versions gh flow publishes as tags.
+// Package version handles the semantic versions gh mate publishes as tags.
 // Only plain MAJOR.MINOR.PATCH is accepted: no prefix, no pre-release, no build metadata.
 package version
 

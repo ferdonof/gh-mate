@@ -16,7 +16,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/spf13/cobra"
 
-	"gh-flow/internal/account"
+	"gh-mate/internal/account"
 )
 
 type env struct {
@@ -134,7 +134,7 @@ func newEnv(t *testing.T, origin string) *env {
 	return &env{dir: dir, active: "alice", out: &bytes.Buffer{}, errOut: &bytes.Buffer{}}
 }
 
-// run executes gh flow with the fake account and a probe command that stands
+// run executes gh mate with the fake account and a probe command that stands
 // for any real command.
 func (e *env) run(interactive bool, stdin string, args ...string) error {
 	root := NewRoot(Deps{
@@ -187,7 +187,7 @@ func (e *env) run(interactive bool, stdin string, args ...string) error {
 }
 
 func TestRootHelp(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	if err := e.run(false, "", "--help"); err != nil {
 		t.Fatal(err)
 	}
@@ -197,16 +197,16 @@ func TestRootHelp(t *testing.T) {
 }
 
 func TestUnknownCommandFails(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	if err := e.run(false, "", "nope"); err == nil {
 		t.Error("expected an error for an unknown command")
 	}
 }
 
 func TestCommandsRefuseToRunUnregistered(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	err := e.run(false, "", "probe")
-	if err == nil || !strings.Contains(err.Error(), "gh flow init") {
+	if err == nil || !strings.Contains(err.Error(), "gh mate init") {
 		t.Fatalf("err = %v", err)
 	}
 	if e.ran {
@@ -215,7 +215,7 @@ func TestCommandsRefuseToRunUnregistered(t *testing.T) {
 }
 
 func TestHelpAndInitDoNotNeedRegistration(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	if err := e.run(false, "", "help"); err != nil {
 		t.Errorf("help: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestInitWithLoginRegistersAndCommandsRun(t *testing.T) {
 }
 
 func TestInitRejectsLoginThatIsNotTheActiveAccount(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	err := e.run(false, "", "init", "--login", "bob")
 	if err == nil || !strings.Contains(err.Error(), "gh auth switch --hostname github.com --user bob") {
 		t.Fatalf("err = %v", err)
@@ -258,7 +258,7 @@ func TestInitRejectsLoginThatIsNotTheActiveAccount(t *testing.T) {
 }
 
 func TestInitNonInteractiveRequiresLogin(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	err := e.run(false, "", "init")
 	if err == nil || !strings.Contains(err.Error(), "--login") {
 		t.Fatalf("err = %v", err)
@@ -269,7 +269,7 @@ func TestInitNonInteractiveRequiresLogin(t *testing.T) {
 }
 
 func TestInitInteractiveAsksForConfirmation(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	if err := e.run(true, "n\n", "init"); err == nil {
 		t.Error("answering n must abort")
 	}
@@ -279,7 +279,7 @@ func TestInitInteractiveAsksForConfirmation(t *testing.T) {
 	if err := e.run(true, "y\n", "init"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(e.out.String(), "alice") || !strings.Contains(e.out.String(), "acme/gh-flow") {
+	if !strings.Contains(e.out.String(), "alice") || !strings.Contains(e.out.String(), "acme/gh-mate") {
 		t.Errorf("the prompt must name the account and the repository:\n%s", e.out)
 	}
 	if b, ok, _ := account.Load(e.dir); !ok || b.Login != "alice" {
@@ -288,7 +288,7 @@ func TestInitInteractiveAsksForConfirmation(t *testing.T) {
 }
 
 func TestInitFailsWhenNotLoggedIn(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.active = ""
 	if err := e.run(false, "", "init", "--login", "alice"); err == nil {
 		t.Error("expected an error")
@@ -296,7 +296,7 @@ func TestInitFailsWhenNotLoggedIn(t *testing.T) {
 }
 
 func TestSwitchingAccountBlocksCommands(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	if err := e.run(false, "", "init", "--login", "alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestSwitchingAccountBlocksCommands(t *testing.T) {
 }
 
 func TestChangedOriginBlocksCommands(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	if err := e.run(false, "", "init", "--login", "alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestChangedOriginBlocksCommands(t *testing.T) {
 }
 
 func TestInitCanReplaceTheRegisteredAccount(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	if err := e.run(false, "", "init", "--login", "alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestIsTerminalIsFalseForDevNull(t *testing.T) {
 	}
 }
 
-// ---- gh flow check
+// ---- gh mate check
 
 func (e *env) register(t *testing.T) {
 	t.Helper()
@@ -365,9 +365,9 @@ func (e *env) checkout(t *testing.T, branch string) {
 	}
 }
 
-const prPath = "repos/acme/gh-flow/pulls/7"
-const cfgDevelop = "repos/acme/gh-flow/contents/.gh-flow?ref=develop"
-const cfgMain = "repos/acme/gh-flow/contents/.gh-flow?ref=main"
+const prPath = "repos/acme/gh-mate/pulls/7"
+const cfgDevelop = "repos/acme/gh-mate/contents/.gh-mate?ref=develop"
+const cfgMain = "repos/acme/gh-mate/contents/.gh-mate?ref=main"
 
 func pr(head, base string, labels ...string) string {
 	var ls []string
@@ -378,7 +378,7 @@ func pr(head, base string, labels ...string) string {
 }
 
 func TestCheckPassesAValidPR(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.register(t)
 	e.pages = map[string]string{prPath: pr("feature/proj-31-login", "develop"), cfgDevelop: "HTTP 404"}
 	if err := e.run(false, "", "check", "--pr", "7"); err != nil {
@@ -390,7 +390,7 @@ func TestCheckPassesAValidPR(t *testing.T) {
 }
 
 func TestCheckFailsAndExplainsEveryBrokenRule(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.register(t)
 	e.pages = map[string]string{prPath: pr("release/billing-1.5.0", "develop"), cfgDevelop: "[services]\n"}
 	e.pages[cfgDevelop] = "HTTP 404"
@@ -409,12 +409,12 @@ func TestCheckFailsAndExplainsEveryBrokenRule(t *testing.T) {
 }
 
 func TestCheckReadsTheConfigFromTheTargetBranchNeverFromTheHead(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.register(t)
 	e.pages = map[string]string{
 		prPath:  pr("release/billing-1.5.0", "main", "release-type/minor"),
 		cfgMain: base64File("[services]\n    list = billing\n"),
-		"repos/acme/gh-flow/git/matching-refs/tags/billing/": `[{"ref":"refs/tags/billing/1.4.0"}]`,
+		"repos/acme/gh-mate/git/matching-refs/tags/billing/": `[{"ref":"refs/tags/billing/1.4.0"}]`,
 	}
 	if err := e.run(false, "", "check", "--pr", "7"); err != nil {
 		t.Fatalf("err = %v\n%s", err, e.out)
@@ -431,12 +431,12 @@ func base64File(content string) string {
 }
 
 func TestCheckCatchesAStaleRelease(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.register(t)
 	e.pages = map[string]string{
 		prPath:  pr("release/billing-1.5.0", "main", "release-type/minor"),
 		cfgMain: base64File("[services]\n    list = billing\n"),
-		"repos/acme/gh-flow/git/matching-refs/tags/billing/": `[{"ref":"refs/tags/billing/1.5.0"}]`,
+		"repos/acme/gh-mate/git/matching-refs/tags/billing/": `[{"ref":"refs/tags/billing/1.5.0"}]`,
 	}
 	if err := e.run(false, "", "check", "--pr", "7"); err == nil || !strings.Contains(e.out.String(), "[stale-version]") {
 		t.Fatalf("err = %v\n%s", err, e.out)
@@ -444,12 +444,12 @@ func TestCheckCatchesAStaleRelease(t *testing.T) {
 }
 
 func TestCheckFailsClosedWhenTheAPIFails(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.register(t)
 	e.pages = map[string]string{
 		prPath:  pr("release/billing-1.5.0", "main", "release-type/minor"),
 		cfgMain: base64File("[services]\n    list = billing\n"),
-		"repos/acme/gh-flow/git/matching-refs/tags/billing/": "HTTP 500",
+		"repos/acme/gh-mate/git/matching-refs/tags/billing/": "HTTP 500",
 	}
 	err := e.run(false, "", "check", "--pr", "7")
 	if err == nil || strings.Contains(e.out.String(), "follows the Gitflow model") {
@@ -462,11 +462,11 @@ func TestCheckFailsClosedWhenTheAPIFails(t *testing.T) {
 }
 
 func TestCheckUsesTheCurrentBranchWithoutPR(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.register(t)
 	e.checkout(t, "feature/proj-31-login")
 	e.pages = map[string]string{
-		"repos/acme/gh-flow/pulls?head=acme%3Afeature%2Fproj-31-login&per_page=100&state=open": "[" + pr("feature/proj-31-login", "develop") + "]",
+		"repos/acme/gh-mate/pulls?head=acme%3Afeature%2Fproj-31-login&per_page=100&state=open": "[" + pr("feature/proj-31-login", "develop") + "]",
 		cfgDevelop: "HTTP 404",
 	}
 	if err := e.run(false, "", "check"); err != nil {
@@ -475,10 +475,10 @@ func TestCheckUsesTheCurrentBranchWithoutPR(t *testing.T) {
 }
 
 func TestCheckWithoutPRTellsWhenThereIsNone(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.register(t)
 	e.checkout(t, "feature/proj-31-login")
-	e.pages = map[string]string{"repos/acme/gh-flow/pulls?head=acme%3Afeature%2Fproj-31-login&per_page=100&state=open": "[]"}
+	e.pages = map[string]string{"repos/acme/gh-mate/pulls?head=acme%3Afeature%2Fproj-31-login&per_page=100&state=open": "[]"}
 	err := e.run(false, "", "check")
 	if err == nil || !strings.Contains(err.Error(), "--pr") {
 		t.Errorf("err = %v", err)
@@ -486,7 +486,7 @@ func TestCheckWithoutPRTellsWhenThereIsNone(t *testing.T) {
 }
 
 func TestCheckOnlyValidatesOpenPRs(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.register(t)
 	for _, state := range []string{`"state":"closed","merged":true`, `"state":"closed","merged":false`} {
 		e.pages = map[string]string{prPath: fmt.Sprintf(`{"number":7,%s,"head":{"ref":"feature/proj-1-x"},"base":{"ref":"develop"},"labels":[]}`, state)}
@@ -502,7 +502,7 @@ func TestCheckOnlyValidatesOpenPRs(t *testing.T) {
 }
 
 func TestCheckRejectsABadPRNumber(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.register(t)
 	for _, n := range []string{"0", "-4", "abc"} {
 		if err := e.run(false, "", "check", "--pr", n); err == nil {
@@ -515,9 +515,9 @@ func TestCheckRejectsABadPRNumber(t *testing.T) {
 }
 
 func TestCheckNeedsARegisteredClone(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	err := e.run(false, "", "check", "--pr", "7")
-	if err == nil || !strings.Contains(err.Error(), "gh flow init") {
+	if err == nil || !strings.Contains(err.Error(), "gh mate init") {
 		t.Errorf("err = %v", err)
 	}
 	if len(e.calls) != 0 {
@@ -526,9 +526,9 @@ func TestCheckNeedsARegisteredClone(t *testing.T) {
 }
 
 func TestCheckPrintsNoRawControlCharactersFromTheAPI(t *testing.T) {
-	e := newEnv(t, "https://github.com/acme/gh-flow.git")
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
 	e.register(t)
-	e.pages = map[string]string{prPath: pr("feature/proj-1-x", "dev\x1b[31m"), "repos/acme/gh-flow/contents/.gh-flow?ref=dev%1B%5B31m": "HTTP 404"}
+	e.pages = map[string]string{prPath: pr("feature/proj-1-x", "dev\x1b[31m"), "repos/acme/gh-mate/contents/.gh-mate?ref=dev%1B%5B31m": "HTTP 404"}
 	_ = e.run(false, "", "check", "--pr", "7")
 	if strings.ContainsAny(e.out.String()+e.errOut.String(), "\x1b") {
 		t.Errorf("raw escape in the output: %q %q", e.out, e.errOut)
@@ -560,7 +560,7 @@ func (e *env) input(stdin string) io.Reader {
 }
 
 // git explains itself over several lines. They are kept, indented so that
-// nothing inside an error can pass for a line of gh flow's own output.
+// nothing inside an error can pass for a line of gh mate's own output.
 func TestSanitizeErrorKeepsTheLinesIndented(t *testing.T) {
 	for in, want := range map[string]string{
 		"one line":                  "one line",
