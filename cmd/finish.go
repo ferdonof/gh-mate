@@ -105,6 +105,9 @@ func newFinish(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if checks, err = attribute(client, pr.HeadSHA, required, checks); err != nil {
+				return err
+			}
 			reviews, err := client.Reviews(pr.Number)
 			if err != nil {
 				return err
@@ -190,6 +193,15 @@ func gateChecks(checks []ghapi.Check) []finish.Check {
 		out = append(out, finish.Check{Name: ch.Name, Done: ch.Done, Conclusion: ch.Conclusion, App: ch.App, Status: ch.Status})
 	}
 	return out
+}
+
+// attribute names the App behind the statuses the requirements need it for.
+func attribute(client *ghapi.Client, sha string, required []finish.Required, checks []ghapi.Check) ([]ghapi.Check, error) {
+	var wanted []ghapi.Required
+	for _, r := range required {
+		wanted = append(wanted, ghapi.Required{Context: r.Name, App: r.App})
+	}
+	return client.AttributeStatuses(sha, wanted, checks)
 }
 
 func requiredChecks(client *ghapi.Client, branch string) ([]finish.Required, error) {

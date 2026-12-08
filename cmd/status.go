@@ -108,6 +108,9 @@ func printChecksAndReview(out io.Writer, client *ghapi.Client, pr ghapi.PullRequ
 		fmt.Fprintf(out, "Checks: %s\n", countChecks(checks))
 		var required []finish.Required
 		required, rulesErr = requiredChecks(client, pr.Base)
+		if checks, err = attribute(client, pr.HeadSHA, required, checks); err != nil {
+			return err
+		}
 		for _, line := range finish.Unmet(required, gateChecks(checks)) {
 			fmt.Fprintf(out, "  %s\n", line)
 		}

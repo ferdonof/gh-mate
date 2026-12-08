@@ -508,7 +508,7 @@ type Check struct {
 	Done       bool
 	Conclusion string
 	App        int64 // the GitHub App of a check run; 0 when it is not known
-	Status     bool  // a commit status, which GitHub does not attribute to an App
+	Status     bool  // a commit status; its App is only known once attributed
 }
 
 // Required is a status check that the rules of a branch ask for.

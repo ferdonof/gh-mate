@@ -97,8 +97,8 @@ func (r Required) metBy(c Check) bool {
 
 // Unmet says which required checks are missing or did not pass, one line for
 // each. Every report of a required check must have passed. When an App is
-// required, only a check run of that App counts: GitHub does not say which App
-// set a commit status, so it is never taken as proof.
+// required, only a report attributed to that App counts: a check run says its
+// App, and a commit status only when its poster could be identified.
 func Unmet(required []Required, checks []Check) []string {
 	var out []string
 	for _, r := range required {
@@ -118,7 +118,7 @@ func Unmet(required []Required, checks []Check) []string {
 		}
 		switch {
 		case !found && r.App != 0 && status:
-			out = append(out, fmt.Sprintf("required check %q must come from app %d, and only a commit status reports it, which GitHub does not attribute to an app", r.Name, r.App))
+			out = append(out, fmt.Sprintf("required check %q must come from app %d, and the commit status that reports it was not posted by that app", r.Name, r.App))
 		case !found && r.App != 0:
 			out = append(out, fmt.Sprintf("required check %q (from app %d) is missing on the head commit", r.Name, r.App))
 		case !found:

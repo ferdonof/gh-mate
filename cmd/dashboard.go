@@ -185,6 +185,9 @@ func prRow(client *ghapi.Client, pr ghapi.PullRequest, rules map[string]required
 			read.checks, read.err = requiredChecks(client, pr.Base)
 			rules[pr.Base] = read
 		}
+		if read.err == nil {
+			checks, read.err = attribute(client, pr.HeadSHA, read.checks, checks)
+		}
 		if read.err != nil {
 			row.Checks += ", required unknown"
 			failed(read.err)

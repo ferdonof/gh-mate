@@ -188,7 +188,7 @@ func TestARequiredCheckBoundToAnAppNeedsThatApp(t *testing.T) {
 	}{
 		"its app":       {Check{Name: "build", App: 5, Done: true, Conclusion: "success"}, ""},
 		"another app":   {Check{Name: "build", App: 6, Done: true, Conclusion: "success"}, "from app 5) is missing"},
-		"commit status": {Check{Name: "build", Status: true, Done: true, Conclusion: "success"}, "only a commit status"},
+		"commit status": {Check{Name: "build", Status: true, Done: true, Conclusion: "success"}, "was not posted by that app"},
 	} {
 		got := strings.Join(Unmet(need, []Check{c.check}), "\n")
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
