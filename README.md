@@ -1,8 +1,8 @@
-# gh-flow
+# gh-mate
 
-`gh flow` is a GitHub CLI extension that guides developers through the Gitflow branch lifecycle.
+`gh mate` is a GitHub CLI extension that guides developers through the Gitflow branch lifecycle.
 
-**Status:** first implementation. The local commands below work. The GitHub Action that runs `gh flow check` in CI and
+**Status:** first implementation. The local commands below work. The GitHub Action that runs `gh mate check` in CI and
 branch protection were tried on github.com. GitHub Enterprise is not verified.
 
 ## Install
@@ -10,18 +10,18 @@ branch protection were tried on github.com. GitHub Enterprise is not verified.
 It needs `git` and an authenticated `gh`. Install the binary of the latest release:
 
 ```sh
-gh extension install ferdonof/gh-flow
-gh extension upgrade flow
+gh extension install ferdonof/gh-mate
+gh extension upgrade mate
 ```
 
 To build from a clone instead, you also need the Go version declared in `go.mod`:
 
 ```sh
-go build -o gh-flow .
+go build -o gh-mate .
 gh extension install .
 ```
 
-`gh flow` pushes with your `git` credentials; `gh auth setup-git` makes `git` use the `gh` session.
+`gh mate` pushes with your `git` credentials; `gh auth setup-git` makes `git` use the `gh` session.
 
 ## Usage
 
@@ -32,11 +32,11 @@ It also refuses a clone whose `origin` pushes somewhere else than it fetches fro
 host, owner and repository, so an SSH host alias or `ssh.github.com` as push URL of an HTTPS clone is refused too.
 
 ```sh
-gh flow init --login <account>
-gh flow start feature/create login system
-gh flow status
-gh flow ready
-gh flow finish
+gh mate init --login <account>
+gh mate start feature/create login system
+gh mate status
+gh mate ready
+gh mate finish
 ```
 
 | Command | What it does |
@@ -54,14 +54,23 @@ gh flow finish
 | `tag [--pr <n>]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
 | `commit-msg <file>` | For git's `commit-msg` hook: refuses direct commits on main, master or develop, and applies the commit convention |
 
-Write the name in words: `gh flow start feature/create login system` makes the branch `feature/create-login-system` and a
+Write the name in words: `gh mate start feature/create login system` makes the branch `feature/create-login-system` and a
 draft PR titled "Create login system". Accents are dropped from the branch, and a long branch name is cut at a word.
 `--branch-only` creates just the local branch; run the same command without it to open the PR. Quote a name that has
-characters your shell reads. Run `gh flow <command> --help` for the details.
+characters your shell reads. Run `gh mate <command> --help` for the details.
 
 `--dry-run` shows what `start`, `finish`, `abort` or `cleanup` would do. It writes nothing to GitHub or origin and leaves
 your branches and files as they are; it may `git fetch`. It stops where the real run would refuse up front, but it never
 asks for confirmation, and what only shows while writing is not simulated (for a release, building the changelog).
+
+### Coming from `gh flow`
+
+The extension was called `gh flow`. Nothing of the old name is read, and a leftover configuration is refused rather than
+ignored:
+
+- Rename `.gh-flow` to `.gh-mate`, and its `[flow]` section to `[mate]`, in a pull request merged on GitHub: until the
+  target branch has the new file, `check` and `finish` refuse it. If the check is required, lift the requirement for it.
+- In each clone, run `gh mate init` again, and delete the old `commit-msg` hook before installing the new one.
 
 ### Repository setup
 
@@ -71,12 +80,12 @@ After registering, `init` offers each step that is missing. In a terminal it ask
 |---|---|
 | `--develop` | Creates `develop` on origin from `main` or `master`. An existing `develop` is never moved |
 | `--hook` | Installs the `commit-msg` hook in the clone. Skipped when `core.hooksPath` is set |
-| `--conventional` | Requires Conventional Commits, in `.gh-flow` |
-| `--ci` | Adds `.github/workflows/gitflow.yml`, pinned to the commit `gh flow` was built from |
+| `--conventional` | Requires Conventional Commits, in `.gh-mate` |
+| `--ci` | Adds `.github/workflows/gitflow.yml`, pinned to the commit `gh mate` was built from |
 | `--protect` | Protects the main branch and `develop` on GitHub: pull request required, administrators included |
 
 `--protect` also requires the check, but only on a branch that already carries the workflow exactly as `init` writes it,
-and only if that workflow has already passed in the repository. While `gh-flow` is private, a public repository cannot
+and only if that workflow has already passed in the repository. While `gh-mate` is private, a public repository cannot
 use its action, so the check never passes there.
 A rule is never changed afterwards: once the check passes, require `check` in the rule yourself. Private repositories need a paid GitHub plan; where GitHub refuses, `init` says
 the rules are advisory only. Without a protection that requires the check, nothing stops a merge that breaks the model.
@@ -85,7 +94,7 @@ An existing hook, workflow or protection rule is never replaced. The files it wr
 
 ### Conventional Commits (optional)
 
-Declare it in `.gh-flow`:
+Declare it in `.gh-mate`:
 
 ```ini
 [commits]
@@ -96,15 +105,15 @@ Declare it in `.gh-flow`:
 - The PR title of a feature, bugfix, chore or hotfix starts with the prefix of its type (`feat`, `fix`, `chore`,
   `fix`). `start` writes it, and `finish` uses the title as the squash message.
 - `check` validates the title and the commits of those PRs. Releases and sync PRs are merged, and are not checked.
-- Locally, `gh flow init --hook` installs this `commit-msg` hook:
+- Locally, `gh mate init --hook` installs this `commit-msg` hook:
 
   ```sh
   #!/bin/sh
-  exec gh flow commit-msg "$1"
+  exec gh mate commit-msg "$1"
   ```
 
 `finish` merges nothing, and lists what is missing, when the PR is a draft or breaks the branch model, a check failed
-or is still running, it has conflicts with its target (solve them with `gh flow update`), somebody requested changes, or:
+or is still running, it has conflicts with its target (solve them with `gh mate update`), somebody requested changes, or:
 
 - the head commit has no check at all, which is also how it looks before CI starts. Pass `--no-checks` if the
   repository has no CI.
@@ -131,19 +140,19 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: ferdonof/gh-flow@<commit-sha>
+      - uses: ferdonof/gh-mate@<commit-sha>
 ```
 
-No checkout is needed: the action reads the pull request and `.gh-flow` through the API. While this repository is
+No checkout is needed: the action reads the pull request and `.gh-mate` through the API. While this repository is
 private, only private repositories allowed under its Settings → Actions → General → Access can use the action. If the
 repository restricts which actions may run, allow the ones created by GitHub: the action uses `actions/setup-go`. A workflow file can be
-changed by the pull request it validates; see [design §4](docs/gh-flow-design.en.md#single-source-of-truth).
+changed by the pull request it validates; see [design §4](docs/gh-mate-design.en.md#single-source-of-truth).
 
 ## Documents
 
 | Document | English | Spanish |
 |---|---|---|
-| Tool design | [docs/gh-flow-design.en.md](docs/gh-flow-design.en.md) | [docs/gh-flow-design.es.md](docs/gh-flow-design.es.md) |
+| Tool design | [docs/gh-mate-design.en.md](docs/gh-mate-design.en.md) | [docs/gh-mate-design.es.md](docs/gh-mate-design.es.md) |
 
 ## Development
 

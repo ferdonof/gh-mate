@@ -1,4 +1,4 @@
-# `gh flow`: branch lifecycle tool, design
+# `gh mate`: branch lifecycle tool, design
 
 As of 2026-12-08. **Implemented in part:** the implementation status notes say what is built and what is pending.
 
@@ -13,9 +13,9 @@ labels from the **branch type**. The user only provides the type and a name.
 ### Non-goals
 
 - **Enforcing the model on its own.** Gitflow is kept in place by two parts, and both are in scope:
-    - **`gh flow` (client) guides.** It makes the right path the easy one. It can be bypassed with plain `git`, so on its own it cannot force anything.
+    - **`gh mate` (client) guides.** It makes the right path the easy one. It can be bypassed with plain `git`, so on its own it cannot force anything.
     - **GHE (server) enforces.** Rulesets and required checks apply to every developer, whether they use the tool or not.
-- **Deploying.** That is the job of each project's deploy workflows. `gh flow` only leaves the tag and the GitHub Release ready as the entry point for the deploy.
+- **Deploying.** That is the job of each project's deploy workflows. `gh mate` only leaves the tag and the GitHub Release ready as the entry point for the deploy.
 
 ## 2. Requirements
 
@@ -28,14 +28,14 @@ labels from the **branch type**. The user only provides the type and a name.
 | R5 | Be idempotent: re-running a command after a partial failure completes it without duplicating anything |
 | R6 | Work against any GitHub host (GitHub Enterprise or `github.com`, organization or personal account) with the user's existing `gh` login, and store no credentials |
 | R7 | Apply a single Gitflow model, fixed in the code; each repository only sets parameters (§4) |
-| R8 | Validate PRs in CI with the same binary (`gh flow check`), so the client and the server never disagree |
+| R8 | Validate PRs in CI with the same binary (`gh mate check`), so the client and the server never disagree |
 | R9 | When a `release/*` or `hotfix/*` finishes, create the semver tag `<service>/<version>` on the commit merged into the main branch, and the GitHub Release, leaving everything ready for the deploy |
 | R10 | Keep a `CHANGELOG.md` with the branches that reach production in each version |
 | R11 | Register each clone with the GitHub account it must use, and refuse to run if the active `gh` account is not that one, so a user with several accounts is not confused |
 
 ## 3. Architecture
 
-- **Form:** a precompiled `gh` CLI extension (`gh flow …`) written in **Go**. GitHub requires the extension repository to be named `gh-flow`.
+- **Form:** a precompiled `gh` CLI extension (`gh mate …`) written in **Go**. GitHub requires the extension repository to be named `gh-mate`.
 - **Libraries:**
 
     | Need | Library |
@@ -48,11 +48,11 @@ labels from the **branch type**. The user only provides the type and a name.
 
 - **Everything GitHub-side goes through the API** (PRs, labels, refs, tags, releases), with `go-gh`; the `gh` executable is not invoked for it. That way tests can cover it with an `httptest` server. `git` still goes through `os/exec`.
 - **Runtime dependencies on the user's machine:** `git` and `gh` 2.x, the latter only as the extension host and for login (`go-gh` reuses its token). Go is **not** needed: binaries run natively on Windows, Linux and macOS.
-- **Authentication:** the user's `gh auth login` against the GHE host, set with `GH_HOST` or `gh` config. Every PR and branch is created under the user's identity. The host comes from the clone's `origin` remote, not from `GH_HOST`, and the account must be the one registered with `gh flow init` (see §5).
+- **Authentication:** the user's `gh auth login` against the GHE host, set with `GH_HOST` or `gh` config. Every PR and branch is created under the user's identity. The host comes from the clone's `origin` remote, not from `GH_HOST`, and the account must be the one registered with `gh mate init` (see §5).
 - **No local state:** the tool derives everything from the branch name, the configuration and the PR found through the GitHub API. Nothing can go stale.
 - **Build and distribution:**
-    - CI cross-compiles one binary per OS and architecture with `scripts/build-release.sh` when a `vX.Y.Z` tag of `main` is pushed, and attaches them to a GitHub Release of `gh-flow`. No third-party action takes part in publishing.
-    - Users install with `gh extension install <org>/gh-flow`, which downloads the binary for their platform. Updates come with `gh extension upgrade flow`.
+    - CI cross-compiles one binary per OS and architecture with `scripts/build-release.sh` when a `vX.Y.Z` tag of `main` is pushed, and attaches them to a GitHub Release of `gh-mate`. No third-party action takes part in publishing.
+    - Users install with `gh extension install <org>/gh-mate`, which downloads the binary for their platform. Updates come with `gh extension upgrade mate`.
 - **Portability:**
     - `git` and `gh` are resolved from `PATH`.
     - Messages use `\n` only.
@@ -71,7 +71,7 @@ The branching model is **not configurable**: it is Gitflow, and it is written in
 | `chore/*` | `develop` | `develop` | squash | `chore` | |
 | `release/*` | `develop` | main branch | merge | `release` | `release-type/<bump>` |
 | `hotfix/*` | main branch | main branch | squash | `fix` | `release-type/patch` |
-| `automated/*` | (created by `gh flow tag`) | `develop` | merge | | |
+| `automated/*` | (created by `gh mate tag`) | `develop` | merge | | |
 
 Any PR that is not in this table is invalid, for example a `feature/*` into the main branch. Only `release/*` and
 `hotfix/*` enter the main branch: `develop` is never the head of a PR, and its work gets there through a release.
@@ -80,19 +80,19 @@ Any PR that is not in this table is invalid, for example a `feature/*` into the 
 uses `merge`, which creates a merge commit, the equivalent of `--no-ff`.
 
 Names match `^[a-z0-9][a-z0-9.-]*$`, and the full branch name (`<type>/<name>`) is at most 63 characters
-long. Both are **model constants written in the code**: they are not configurable, neither in `.gh-flow` nor
+long. Both are **model constants written in the code**: they are not configurable, neither in `.gh-mate` nor
 anywhere else.
 
 **Free names:** no task key is required; any name that matches the pattern is valid.
 
 ### Per-repository parameters
 
-The `.gh-flow` file at the repository root holds **only what differs from one repository to another**,
-never model rules. It uses **git config syntax**, so it is read with `git config -f .gh-flow` and needs no
+The `.gh-mate` file at the repository root holds **only what differs from one repository to another**,
+never model rules. It uses **git config syntax**, so it is read with `git config -f .gh-mate` and needs no
 YAML parser. It is optional: without it, the defaults apply.
 
 ```ini
-[flow]
+[mate]
     main = main            # or master; defaults to main
 
 [services]                 # monorepos only; without this section, one version for the whole repository
@@ -104,7 +104,7 @@ YAML parser. It is optional: without it, the defaults apply.
 
 With `commits.convention`, commits are `type(scope)!: description` with any type, and the title of a squashed PR
 (feature, bugfix, chore, hotfix) starts with the prefix of its type. `start` writes the title, `check` validates title
-and commits (rules `title` and `commits`), `finish` squashes under that title, and `gh flow commit-msg` applies the
+and commits (rules `title` and `commits`), `finish` squashes under that title, and `gh mate commit-msg` applies the
 same rule from git's hook, where it also refuses any commit on `main`, `master`, the configured main branch and `develop`, merges included. An unknown value is
 an error. Releases and sync PRs are merged and are not checked; a PR with 100 or more commits is an error, not a pass.
 
@@ -112,34 +112,34 @@ The variations that get defined later are added here as parameters, not as new r
 
 ### Single source of truth
 
-The rules live in **one place: the `gh flow` binary**.
-- **In the developer's terminal**, `gh flow` uses them to guide: it picks the base, the target, the merge strategy and the labels.
-- **In CI**, the required check runs the same binary with `gh flow check`, which validates the PR with that same code. The GitHub Action that runs it is published from the `gh-flow` repository.
+The rules live in **one place: the `gh mate` binary**.
+- **In the developer's terminal**, `gh mate` uses them to guide: it picks the base, the target, the merge strategy and the labels.
+- **In CI**, the required check runs the same binary with `gh mate check`, which validates the PR with that same code. The GitHub Action that runs it is published from the `gh-mate` repository.
 
-Changing a rule means releasing a new version of `gh flow`. The tool and the server apply it the same way because they are the same code. Repositories pin the Action version, so a new rule reaches each repository through a reviewed PR, never silently.
+Changing a rule means releasing a new version of `gh mate`. The tool and the server apply it the same way because they are the same code. Repositories pin the Action version, so a new rule reaches each repository through a reviewed PR, never silently.
 
 - **Security:**
-    - `gh flow check` reads `.gh-flow` from the PR's **target branch**, never from its head branch. Otherwise a PR could change the parameters it is validated with.
+    - `gh mate check` reads `.gh-mate` from the PR's **target branch**, never from its head branch. Otherwise a PR could change the parameters it is validated with.
     - The check must run as an **organization-level required workflow** (a ruleset with "Require workflows to pass"), not as a `.github/workflows/` file in the repository itself. If the workflow lives in the repository, a PR can edit or delete it and the check stops validating. Whether the GHE version supports this feature is still to be verified (§10). Until it is confirmed, the minimum fallback is to protect `.github/workflows/` with `CODEOWNERS`.
 
 ## 5. Commands
 
-### `gh flow init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]`
+### `gh mate init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]`
 
 Registers the clone with the host, the repository and the GitHub account it must use. A user can be logged in
 to several accounts in `gh`, and the active account may not be the one that belongs to this repository.
 
-- **Registration:** saves `gh-flow.host`, `gh-flow.login` and `gh-flow.repo` in the clone's **local** configuration (`.git/config`), never in `.gh-flow`, which is committed and shared by the whole team, while the account belongs to each person.
+- **Registration:** saves `gh-mate.host`, `gh-mate.login` and `gh-mate.repo` in the clone's **local** configuration (`.git/config`), never in `.gh-mate`, which is committed and shared by the whole team, while the account belongs to each person.
 - **No guessing the account:** pass `--login <account>`, or confirm the active account when asked. Without a terminal and without `--login`, it fails. If `--login` is not the active `gh` account on that host, it fails and suggests `gh auth switch --hostname <host> --user <account>`.
 - **Mandatory:** every command except `init` and help refuses to run if the clone is not registered.
 - **Verification on every run:** before each command it checks that `origin` still points to the registered host and repository, and that the active `gh` account on that host is the registered one (the API is asked who owns the token, so it also covers `GH_TOKEN`). If not, the command does not run and explains what to do.
-- **Visible identity:** every command prints `gh flow: <host> · <repo> · as <account>` on stderr.
+- **Visible identity:** every command prints `gh mate: <host> · <repo> · as <account>` on stderr.
 - **Registering again:** running `init` again replaces the registration.
-- **CI:** `gh flow check` in GitHub Actions does not use the registration, because there is no user account there, only the job's token (§5, `check`). It is the only exempt command.
+- **CI:** `gh mate check` in GitHub Actions does not use the registration, because there is no user account there, only the job's token (§5, `check`). It is the only exempt command.
 
 **Repository setup.** After registering, `init` offers each missing step; it asks in a terminal and otherwise needs the
 flag. `--develop` creates `develop` on origin from the main branch (`main`, or `master`, which is then declared in
-`.gh-flow`) with an empty lease, so an existing one is never moved. `--hook` installs the `commit-msg` hook of the clone,
+`.gh-mate`) with an empty lease, so an existing one is never moved. `--hook` installs the `commit-msg` hook of the clone,
 never replacing one and never writing into a configured `core.hooksPath`. `--conventional` sets `commits.convention`.
 `--ci` writes `.github/workflows/gitflow.yml` with the action pinned to the commit the binary was built from; a build
 that does not know it exactly writes nothing. The clone is untrusted: nothing is written through a symlink. The written
@@ -150,9 +150,9 @@ and only if that workflow has already succeeded in the repository, because a che
 the file alone does not prove it can run. The API replaces the whole rule, so an existing one is never touched. Where plan or permissions refuse,
 `init` says the rules are advisory only; any other failure is an error.
 
-### `gh flow start <type> <name in words> [--title <t>] [--branch-only]`
+### `gh mate start <type> <name in words> [--title <t>] [--branch-only]`
 
-To start a release: `gh flow start release <service> <major|minor|patch>`.
+To start a release: `gh mate start release <service> <major|minor|patch>`.
 
 1. **Validate the input:**
     - the type is one of the types in the §4 table;
@@ -169,26 +169,26 @@ To start a release: `gh flow start release <service> <major|minor|patch>`.
     - the type's `label`, if there is one.
 8. Print the branch, the PR URL and the next suggested command.
 
-**From text to branch:** `gh flow start feature/create login system` (or `start feature create login system`) creates `feature/create-login-system` and a draft PR titled `Create login system`. The branch is kebab-case with accents dropped; past 63 characters it is cut at a word, and the title stays whole.
+**From text to branch:** `gh mate start feature/create login system` (or `start feature create login system`) creates `feature/create-login-system` and a draft PR titled `Create login system`. The branch is kebab-case with accents dropped; past 63 characters it is cut at a word, and the title stays whole.
 
 **`--branch-only`:** creates only the local branch, with no commit, push or PR. Running the command again without the flag opens the PR. It is not for releases.
 
 **For `release`:**
 - The tool reads the latest `<service>/*` tag and computes the next version from the bump. The first version of a service with no tag is an open question (§10).
-- The branch is named `release/<service>-<version>`, for example `release/billing-1.5.0`. The service goes **in lowercase** in the name (`release/mailcontroller-1.5.0`), because the §4 pattern does not accept uppercase. In the `<service>/*` tag and in the `.gh-flow` list it keeps its original name (`mailController`), and `check` compares case-insensitively.
+- The branch is named `release/<service>-<version>`, for example `release/billing-1.5.0`. The service goes **in lowercase** in the name (`release/mailcontroller-1.5.0`), because the §4 pattern does not accept uppercase. In the `<service>/*` tag and in the `.gh-mate` list it keeps its original name (`mailController`), and `check` compares case-insensitively.
 - The PR gets the label `release-type/<bump>`.
-- **The branch name is informational, not the source of the version.** On merge, CI computes the version from the label and the latest tag, not from the name. If another release lands first, the name goes stale and `gh flow check` fails (see below) instead of letting a version different from the announced one be published.
+- **The branch name is informational, not the source of the version.** On merge, CI computes the version from the label and the latest tag, not from the name. If another release lands first, the name goes stale and `gh mate check` fails (see below) instead of letting a version different from the announced one be published.
 - Updates `CHANGELOG.md` on the branch with a commit (see *Changelog* below).
 
 **Implementation status of `start` (2026-12-06, verified on `github.com`):**
 - **Done:** steps 1 to 8 for `feature`, `bugfix`, `chore`, `hotfix` and `release`, idempotent (it resumes a local branch, a remote-only branch, a failed push, a failed PR and a branch without the empty commit). The title is the name the user types (`Create login system`) and `release: <service> <version>`. The PR is always created as a draft, with the type's label.
-- **Where it reads `.gh-flow`:** from the `develop` branch, because it is needed before the main branch is known. `check` reads it from the PR's **target** branch; the two copies converge through the `automated/sync-*` PRs.
+- **Where it reads `.gh-mate`:** from the `develop` branch, because it is needed before the main branch is known. `check` reads it from the PR's **target** branch; the two copies converge through the `automated/sync-*` PRs.
 - **Clean tree:** only changes to **tracked** files count; untracked files do not prevent a branch switch.
 - **Release with no previous tag:** it fails and creates nothing, because the first version is an open decision (§10). Create the first tag by hand.
-- **Credentials:** `gh flow` uses the `gh` token for the API, but `git push` uses git's own credentials. If it fails, run `gh auth setup-git` or use an SSH remote; the command can be repeated.
+- **Credentials:** `gh mate` uses the `gh` token for the API, but `git push` uses git's own credentials. If it fails, run `gh auth setup-git` or use an SSH remote; the command can be repeated.
 - **Pending:** the interactive form, the PR template, and detecting that an existing branch was created from another base (today it is resumed as is). If the `release-type/*` label does not exist in the repository, what GitHub does when it is added is not verified.
 
-### `gh flow status`
+### `gh mate status`
 
 Shows, for the current branch:
 - the type, base and target;
@@ -199,10 +199,10 @@ Shows, for the current branch:
 
 **Implementation status of `status` and `ready` (2026-12-06, tested on real GitHub):**
 - **`status`** only reads. It shows the type, base and target; the PR (draft, ready or merged) with its URL; the checks (`N passed, N failed, N running`, counting check runs and commit statuses); the review decision; and the commits ahead of and behind `origin/<target>` (it fetches the target; if that fails it says so and goes on). The commits are also shown for a merged PR, and when the checks or review queries fail (it then exits with an error). On a branch outside the model it explains the `<type>/<name>` form. If the PR is an already merged `release/*` or `hotfix/*`, it warns while the tag does not exist and says what to run.
-- **`ready`** uses the GraphQL mutation with the same token that proved the account; the PR id travels as a variable, never inside the query text. A PR that is already ready is left alone. The draft hint of `gh flow finish` now says to mark it ready, not to run a command that did not exist.
+- **`ready`** uses the GraphQL mutation with the same token that proved the account; the PR id travels as a variable, never inside the query text. A PR that is already ready is left alone. The draft hint of `gh mate finish` now says to mark it ready, not to run a command that did not exist.
 - **Pending:** `status` does not show each check's detail, nor list all of the user's PRs (that is the dashboard).
 
-### `gh flow update [--rebase|--merge]`
+### `gh mate update [--rebase|--merge]`
 
 Brings the latest `origin/<target>` into the branch.
 
@@ -212,30 +212,30 @@ Brings the latest `origin/<target>` into the branch.
 
 **Implementation status (tested):** it needs an open PR that goes into the target of its type. If the branch on `origin` has commits the clone lacks, it stops without changing anything. The merge uses the message `chore: merge <target> into <branch>`. A release is always updated with a merge, and a branch with merge commits is never rebased. It refuses on `develop`, with uncommitted changes or with a rebase or merge in progress.
 
-### `gh flow ready`
+### `gh mate ready`
 
 Marks the draft PR ready for review. The REST API does not allow it; it uses the GraphQL mutation `markPullRequestReadyForReview`.
 
-### `gh flow finish`
+### `gh mate finish`
 
 1. Checks that the PR is not a draft, that the checks are green and that the review is approved. If not, it stops and lists what is missing.
 2. Merges the PR through the API with the type's `merge_method` and deletes the remote branch. The server rules still apply.
 3. Switches to `<target>` and fast-forwards it, or to `develop` for a hotfix, then deletes the local branch.
-4. For `release` and `hotfix`, runs `gh flow tag` automatically. If it fails, the merge is already done: it reports it and the user re-runs `gh flow tag`.
+4. For `release` and `hotfix`, runs `gh mate tag` automatically. If it fails, the merge is already done: it reports it and the user re-runs `gh mate tag`.
 
 **Implementation status of `finish` (2026-12-06, tested, also against real GitHub):**
 - **Before merging** it validates the model rules (the same as `check`), that the PR is not a draft, that no check failed or is still running (check runs and commit statuses), that nobody requested changes and that there is an approval of the head commit by an owner, member or collaborator (an approval of an earlier commit, or by anyone else, does not count; a requested change blocks whoever asked). If anything is missing it lists it and **writes nothing**. A list of checks or reviews that does not fit in one page is an error, never a pass.
-- **A PR with conflicts** is reported as such, with `gh flow update` as the way out. GitHub runs no CI for it, so `finish` does not say to wait for one. While GitHub has not computed the state, nothing is assumed.
+- **A PR with conflicts** is reported as such, with `gh mate update` as the way out. GitHub runs no CI for it, so `finish` does not say to wait for one. While GitHub has not computed the state, nothing is assumed.
 - **A commit with no check at all stops the merge:** CI may simply not have registered them yet. `--no-checks` allows it, for repositories without CI; it never skips a failed or running check. A check that registers late, after others already passed, is not detected.
 - **`--unreviewed`** allows a merge with no approval, for repositories that do not require one. It never skips a requested change. This is my decision, still to confirm: the design says "the review is approved" and this keeps that as the default.
 - **The merge is pinned to the checked commit** (the head `sha`). If the branch moved after the checks, GitHub refuses.
 - **Only branches of the repository itself:** a PR from a fork is refused, and `develop` is never merged or deleted.
 - **One repository:** every command refuses a clone whose `origin` pushes to another repository.
-- **Once merged, nothing is undone.** The remote branch is deleted with `--force-with-lease` on the merged commit: if somebody pushed to it afterwards it is kept. A failure deleting it is a warning. If `tag` fails, the error says it is merged and to run `gh flow tag --pr <n>`.
+- **Once merged, nothing is undone.** The remote branch is deleted with `--force-with-lease` on the merged commit: if somebody pushed to it afterwards it is kept. A failure deleting it is a warning. If `tag` fails, the error says it is merged and to run `gh mate tag --pr <n>`.
 - **Local:** if the clone is on that branch and clean, it switches to the target (`develop` after a hotfix) and fast-forwards it with `--ff-only`; with uncommitted changes it stays on the branch and warns. From another branch it does not move. In both cases it deletes the local copy, but only if its tip is the one that was merged; with unmerged commits it keeps the branch and warns.
 - **Pending:** the list of *required* checks (today it counts all of them), and `--auto` (merge when the checks pass).
 
-### `gh flow tag [--pr <number>]`
+### `gh mate tag [--pr <number>]`
 
 Creates the tag and the GitHub Release of a `release/*` or `hotfix/*` already merged into the main branch.
 `finish` runs it automatically. It can also be run by hand, for example if the PR was merged from the GitHub web UI.
@@ -249,59 +249,59 @@ Creates the tag and the GitHub Release of a `release/*` or `hotfix/*` already me
 
 It is idempotent: if the tag already exists on that same commit, it skips that step and continues with the next
 ones; if it exists on another commit, it stops with an error. After this, the deploy starts from the tag and is
-not part of `gh flow`.
+not part of `gh mate`.
 
 **Implementation status of `tag` (2026-12-06, verified on `github.com`):**
 - **Done:** steps 1 to 6, idempotent, for `release/*` and `hotfix/*`. The tag goes on `merge_commit_sha`: with a merge commit it is the tip of `main` (2 parents); with squash it is the squash commit (1 parent, the branch is not reachable). Without `--pr` it looks for the **merged** PR of the current branch.
-- **Rules that stop it before creating anything:** the PR is not merged, it was merged into a branch that is not the main one, it is neither `release/*` nor `hotfix/*`, a `check` rule fails (including `stale-version`), or the tag already exists on **another** commit (`gh flow` never moves a tag).
+- **Rules that stop it before creating anything:** the PR is not merged, it was merged into a branch that is not the main one, it is neither `release/*` nor `hotfix/*`, a `check` rule fails (including `stale-version`), or the tag already exists on **another** commit (`gh mate` never moves a tag).
 - **Repeating it:** a tag already on that commit is kept; the other steps are created only if missing. A repeated hotfix finds its own tag instead of incrementing again.
-- **Hotfix:** only with zero or one service in `.gh-flow`. With several services it fails, because which service a hotfix belongs to is still an open decision (§10).
+- **Hotfix:** only with zero or one service in `.gh-mate`. With several services it fails, because which service a hotfix belongs to is still an open decision (§10).
 - **Sync PR:** `automated/sync-<service>-<version>` is created at the merge commit and the PR is opened ready for review, into `develop`.
 - **Release notes:** they come from `CHANGELOG.md` (see *Changelog*). `finish` calls `tag` automatically. Repeating `tag` after the sync PR was merged reports it and creates nothing, as long as that PR carried the release commit; one closed without merging is opened again.
 
-### `gh flow abort [--yes]`
+### `gh mate abort [--yes]`
 
 Closes the PR, deletes the remote and local branches, and switches back to the base branch. It asks for
 confirmation unless `--yes` is passed, because unpushed local commits would be lost.
 
 **Implementation status (tested):** it only acts on the current branch. It refuses when the PR is already merged, with uncommitted changes or when the branch on `origin` has commits the clone lacks, even with `--yes`. Before asking it says how many unpushed commits would be lost. The remote branch is deleted with `--force-with-lease`: if somebody pushes in the meantime, it is kept. If a remote step fails it can be run again.
 
-### `gh flow cleanup`
+### `gh mate cleanup`
 
 Deletes local branches whose PR is merged or closed. It lists them first and asks for confirmation.
 
 **Implementation status (tested):** it only deletes a branch whose PR is merged or closed, with no other one open and with all its commits in that PR; the others are kept, and it says why. It never deletes the current branch, `develop`, the main one or branches outside the model. It confirms with `y/N` or `--yes`; the multi-select of the TUI is not implemented.
 
-### `gh flow check [--pr <number>]`
+### `gh mate check [--pr <number>]`
 
 Validates a PR against the model in §4: the branch type exists, the target matches that type, the name
 matches the pattern and length, the required labels are present and, on a `release/*`, the version in the name
 is the next one according to the latest `<service>/*` tag and the `release-type/*` label. It exits with a non-zero code and
 explains which rule fails.
 
-- **In CI:** the `gh-flow` GitHub Action runs it as a required check. It takes the `.gh-flow` parameters from the target branch.
+- **In CI:** the `gh-mate` GitHub Action runs it as a required check. It takes the `.gh-mate` parameters from the target branch.
 - **Locally:** without `--pr`, it validates the current branch's PR, so the developer sees the result before CI does.
-- **Rules** (each named in the output): `branch-name` (valid type and name); `target` (the PR targets the type's target, with the main branch taken from `.gh-flow`); `label` (`release` carries exactly one `release-type/{major,minor,patch}`; `hotfix` exactly `release-type/patch`); `release-name` (`release/<service>-<version>` with a service from `.gh-flow`); `stale-version` (the version is the next one after the latest `<service>/*` tag for the label).
+- **Rules** (each named in the output): `branch-name` (valid type and name); `target` (the PR targets the type's target, with the main branch taken from `.gh-mate`); `label` (`release` carries exactly one `release-type/{major,minor,patch}`; `hotfix` exactly `release-type/patch`); `release-name` (`release/<service>-<version>` with a service from `.gh-mate`); `stale-version` (the version is the next one after the latest `<service>/*` tag for the label).
 - **Assumption, to confirm:** without a `[services]` section, the release branch is `release/<version>` and the tags are plain `<version>`. The design did not define it.
 - **Open PRs only:** on an already merged or closed PR, `check` ends with a clear error. It used to re-evaluate it against the current tags and fail with `stale-version` once the tag existed.
 - **Tags:** `git/matching-refs` returns **every** tag in a single response and ignores `page` and `per_page` (measured with 130 tags on `github.com`), so there is exactly one request, with a 10,000 limit that errors and never truncates.
 - **With no previous tag,** `stale-version` cannot be checked and does not fail: the first version is an open decision.
-- **Fails closed:** if the API fails while reading the PR, `.gh-flow` or the tags, the command ends with an error, never with "all good". Service names from `.gh-flow` are validated, because they end up in API paths.
-- **CI mode:** with `GITHUB_ACTIONS=true`, `check` needs no clone and no `gh flow init`. It takes the host from `GITHUB_SERVER_URL` (only `https://<host>`), the repository from `GITHUB_REPOSITORY` and the token from `GH_TOKEN` or `GITHUB_TOKEN`; `--pr` is required. The token is only sent to the runner's server: the machine's `gh` configuration (`api_host`, `http_unix_socket`) is ignored. If anything is missing or odd it fails before the first request. The token needs `contents: read` and `pull-requests: read`. Covered by tests and tried on a `github.com` runner (2026-12-07): a valid PR passed and a `chore/*` into `main` failed with `[target]`. The Action (`action.yml`) builds the binary from its own pinned source and needs no checkout; the `security gate` workflow runs `scripts/check.sh` on every PR and on `main`.
+- **Fails closed:** if the API fails while reading the PR, `.gh-mate` or the tags, the command ends with an error, never with "all good". Service names from `.gh-mate` are validated, because they end up in API paths.
+- **CI mode:** with `GITHUB_ACTIONS=true`, `check` needs no clone and no `gh mate init`. It takes the host from `GITHUB_SERVER_URL` (only `https://<host>`), the repository from `GITHUB_REPOSITORY` and the token from `GH_TOKEN` or `GITHUB_TOKEN`; `--pr` is required. The token is only sent to the runner's server: the machine's `gh` configuration (`api_host`, `http_unix_socket`) is ignored. If anything is missing or odd it fails before the first request. The token needs `contents: read` and `pull-requests: read`. Covered by tests and tried on a `github.com` runner (2026-12-07): a valid PR passed and a `chore/*` into `main` failed with `[target]`. The Action (`action.yml`) builds the binary from its own pinned source and needs no checkout; the `security gate` workflow runs `scripts/check.sh` on every PR and on `main`.
 
 ### Changelog (`CHANGELOG.md`)
 
 Records which branches reach production in each version.
 
-- **Who writes it:** `gh flow start release` updates it on the `release/*` branch with a commit, so it goes through PR review like any other change.
+- **Who writes it:** `gh mate start release` updates it on the `release/*` branch with a commit, so it goes through PR review like any other change.
 - **Where it comes from:** the PRs merged into `develop` since the service's latest tag, queried through the API. Only the name of each PR's branch is used (`head.ref`).
 - **Format:** one section per version (`## billing 1.5.0 - 2026-12-06`), with one line per PR grouped by type: `feature/create-login-system (#123)`.
-- **Release notes:** `gh flow tag` uses that version's section as the GitHub Release notes.
+- **Release notes:** `gh mate tag` uses that version's section as the GitHub Release notes.
 - **Implemented (2026-12-06, verified on `github.com`):** a release's content is what is in the release branch and **not** in the latest tag (`git rev-list <tag>..<branch>`, without the tool's own `chore: start` commit). Each commit is resolved to its PR through the API (`commits/{sha}/pulls`); `automated/*` PRs and PRs not merged into `develop` are dropped. Dates are not used, because they would leave out PRs merged while the release was stabilizing. A commit with no PR (a direct push) is reported on stderr with its count, not hidden. More than 500 commits is an error, never a partial list.
 - **Actual format:** `## <service> <version> - <UTC date>`, and below it `### Features`, `### Fixes` and `### Other` by branch type; one line per PR, `feature/alpha (#13)`, reduced to a single line of at most 150 characters.
 - **Security:** if `CHANGELOG.md` is a symlink, `start` refuses to write (a hostile clone could point it at another file). A branch name cannot inject headings or escape sequences.
-- **Idempotent:** if the section for that version already exists, it is not rewritten. A local tag with the same name pointing at another commit than `origin`'s makes the command fail with an explanation; `gh flow` never moves a tag.
-- **Release notes:** `gh flow tag` uses the body of that section. If the file or the section is missing, it uses `Release <tag>` and warns; if the file cannot be read, it fails and publishes nothing.
+- **Idempotent:** if the section for that version already exists, it is not rewritten. A local tag with the same name pointing at another commit than `origin`'s makes the command fail with an explanation; `gh mate` never moves a tag.
+- **Release notes:** `gh mate tag` uses the body of that section. If the file or the section is missing, it uses `Release <tag>` and warns; if the file cannot be read, it fails and publishes nothing.
 - **Pending:** monorepo (§10): the section lists every PR of the release, for any service. A hotfix does not generate a `CHANGELOG`.
 - **Verified on `github.com` (2026-12-06):** the PR keeps `head.ref` after a squash merge and branch deletion. Still to verify on GHE.
 
@@ -313,8 +313,8 @@ prompts, so it can be scripted.
 
 | Case | Interaction |
 |---|---|
-| `gh flow start` without arguments | `huh` form with three steps: the type; the name, validated as it is typed, with the resulting branch shown live; and, for a release, the service and the bump with the computed version |
-| `gh flow cleanup` | Multi-select of merged or closed branches, all preselected |
+| `gh mate start` without arguments | `huh` form with three steps: the type; the name, validated as it is typed, with the resulting branch shown live; and, for a release, the service and the bump with the computed version |
+| `gh mate cleanup` | Multi-select of merged or closed branches, all preselected |
 | `abort` / `cleanup` confirmation | `huh` confirm |
 
 ## 6. Errors and idempotency
@@ -326,7 +326,7 @@ prompts, so it can be scripted.
 | The branch exists with another base | Stop and show the difference. Never reset it. |
 | Dirty working tree | Stop before switching branches. Never stash automatically. |
 | Unknown branch type in `status`/`finish` | Explain the expected `<type>/<name>` form |
-| `gh flow tag` fails after the merge | The merge is already done and is not reverted. `finish` reports it and `gh flow tag` is re-run without duplicating anything. `status` warns while the tag is missing. |
+| `gh mate tag` fails after the merge | The merge is already done and is not reverted. `finish` reports it and `gh mate tag` is re-run without duplicating anything. `status` warns while the tag is missing. |
 
 ## 7. Security
 
@@ -335,7 +335,7 @@ prompts, so it can be scripted.
 - **Everything from outside is hostile:** the host, owner and repository name (from `origin`) and the login (from the API) are checked against strict patterns before they reach `git` or the terminal. So a value that starts with `-` is not read as an option (`git config` does that), and escape sequences cannot be printed. `git config` is also called with `--`.
 - **Timeouts:** API requests have a 15-second limit.
 - **Security gate:** `scripts/check.sh` runs before every commit and push (hooks in `.githooks/`, enabled with `scripts/install-hooks.sh`): `gofmt`, `go vet`, `staticcheck`, `gosec`, `govulncheck`, `go mod verify`, a secrets scan (over the staged blobs and the working tree, with a self-test, failing closed if the scan itself fails), pinned tool versions and tests with the race detector. `--no-verify` skips it, so CI must run it too.
-- **Wrong account:** the per-clone registration (`gh flow init`) and its verification on every run prevent creating branches, PRs or tags with an account that does not belong. The only thing stored is the account name, in `.git/config`.
+- **Wrong account:** the per-clone registration (`gh mate init`) and its verification on every run prevent creating branches, PRs or tags with an account that does not belong. The only thing stored is the account name, in `.git/config`.
 - **Force pushes:** only `--force-with-lease`, only on the user's own topic branch, never on `develop` or `main`.
 - **Input validation:** the user's name goes through the name regex before it reaches `git` or the API. Processes are started with argument lists (`exec.Command`), never through a shell.
 - **Destructive commands:** `abort` and `cleanup` ask for confirmation.
@@ -346,7 +346,7 @@ prompts, so it can be scripted.
 - **Unit tests:**
     - name validation;
     - the model table: every type and target combination, valid and invalid;
-    - parsing of the `.gh-flow` parameters, with and without the file;
+    - parsing of the `.gh-mate` parameters, with and without the file;
     - computing the next version from tags.
 - **Integration tests:**
     - each test creates a bare repository as `origin` in `t.TempDir()` and runs the real `git`;
@@ -375,7 +375,7 @@ prompts, so it can be scripted.
 **None of these ideas is part of the scope.** The priority is what we need to keep the Gitflow model in place. Each idea
 below gets in only if it serves that goal.
 
-| Capability | Possible use in `gh flow` |
+| Capability | Possible use in `gh mate` |
 |---|---|
 | Dashboard | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort`. It is the most expensive part and no requirement (R1–R8) asks for it |
 | Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort` and `cleanup` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The release changelog is not built |
@@ -387,12 +387,12 @@ below gets in only if it serves that goal.
 | Behavior on an existing branch | Make the `start` resume behavior explicit and optional |
 | Skip the fetch | Work offline or with a recent fetch |
 | Worktrees | Open a hotfix without leaving the current feature (future improvement) |
-| Task reference | Out of scope: the user types the name, and `gh flow` connects to no task manager |
+| Task reference | Out of scope: the user types the name, and `gh mate` connects to no task manager |
 
 **Discarded:**
-- **The issue-driven model.** `gh flow` works from the branch type.
-- **Inferring the type from labels**. In `gh flow` the type is always explicit.
-- **User-global configuration.** Parameters belong to each repository, so they stay in `.gh-flow`.
+- **The issue-driven model.** `gh mate` works from the branch type.
+- **Inferring the type from labels**. In `gh mate` the type is always explicit.
+- **User-global configuration.** Parameters belong to each repository, so they stay in `.gh-mate`.
 - **Fork support.** The intended workflow does not need it.
 - **Closing issues on merge.** It is not part of Gitflow.
 
@@ -403,15 +403,15 @@ below gets in only if it serves that goal.
 - [x] ~~Should a release branch name carry the version, with CI taking it from there?~~ Resolved as a proposal: the name carries the version, CI computes it from the label and the latest tag, and `check` fails if they differ (§5, `start`).
 - [x] ~~Does the PR title follow Conventional Commits?~~ Resolved: it is the name the user types; only with `commits.convention` does it get the prefix of the branch type (§4).
 - [x] ~~Is the Jira key mandatory?~~ Resolved: no. The name is free.
-- [ ] Which variations of the model must be supported, and which can be handled as `.gh-flow` parameters?
+- [ ] Which variations of the model must be supported, and which can be handled as `.gh-mate` parameters?
 - [ ] Is `chore/` the only extra type needed, or is `docs/` needed too? Today `docs/` is not in the §4 table.
 - [x] ~~Should PR operations go through the API or through the `gh` executable?~~ Resolved: through the API with `go-gh` (§3).
 - [ ] What is the first version of a service with no tags?
 - [ ] In a monorepo, is `CHANGELOG.md` one per service or a single one? Attributing a PR to a service from the paths it touches is the hardest part of the record.
-- [ ] In a monorepo, how does `gh flow tag` know the service of a `hotfix/*`, whose name does not carry it?
+- [ ] In a monorepo, how does `gh mate tag` know the service of a `hotfix/*`, whose name does not carry it?
 - [ ] How does a `hotfix/*` get into `CHANGELOG.md`, if there is no release branch to commit it on?
-- [ ] Do the GHE rulesets let developers create `<service>/*` tags? If they restrict them, `gh flow tag` fails on permissions.
-- [ ] Should `gh flow check` in CI verify something equivalent to the registration, for example that the Action's actor is the expected one? Today it is exempt.
+- [ ] Do the GHE rulesets let developers create `<service>/*` tags? If they restrict them, `gh mate tag` fails on permissions.
+- [ ] Should `gh mate check` in CI verify something equivalent to the registration, for example that the Action's actor is the expected one? Today it is exempt.
 - [ ] Should `init` be able to register several repositories at once (for example every clone in a directory)? Today it is one per clone.
 
 ## 11. Implementation order
