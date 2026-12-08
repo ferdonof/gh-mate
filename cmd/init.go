@@ -49,6 +49,9 @@ func newInit(d Deps) *cobra.Command {
 			case !d.Interactive:
 				return errors.New("not running in a terminal: pass --login <account> to register this clone")
 			default:
+				if err := dropTypedAhead(d.In); err != nil {
+					return err
+				}
 				fmt.Fprintf(c.OutOrStdout(), "Register %s on %s for the account %s? [y/N] ", remote.FullName(), remote.Host, active)
 				answer, _ := in.ReadString('\n')
 				if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {

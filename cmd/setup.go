@@ -83,6 +83,10 @@ func (i installer) wants(flag bool, question string) bool {
 	if !i.d.Interactive {
 		return false
 	}
+	if err := dropTypedAhead(i.d.In); err != nil {
+		fmt.Fprintf(i.out, "%s: %s\n", question, SanitizeError(err.Error()))
+		return false
+	}
 	fmt.Fprintf(i.out, "%s [y/N] ", question)
 	answer, _ := i.in.ReadString('\n')
 	a := strings.ToLower(strings.TrimSpace(answer))

@@ -29,6 +29,7 @@ func (c *Client) AttributeStatuses(sha string, required []Required, checks []Che
 	}
 	var list []struct {
 		Context string `json:"context"`
+		State   string `json:"state"`
 		Creator *struct {
 			Login string `json:"login"`
 			Type  string `json:"type"`
@@ -46,7 +47,10 @@ func (c *Client) AttributeStatuses(sha string, required []Required, checks []Che
 			if s.Context != out[i].Name {
 				continue
 			}
-			if s.Creator == nil || s.Creator.Type != "Bot" {
+			// The two reads are separate: a status that changed in between
+			// stays unattributed.
+			passed := out[i].Conclusion == "success"
+			if s.Creator == nil || s.Creator.Type != "Bot" || (s.State == "success") != passed {
 				break
 			}
 			slug, bot := strings.CutSuffix(s.Creator.Login, "[bot]")

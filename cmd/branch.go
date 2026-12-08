@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"gh-mate/internal/gitops"
 	"gh-mate/internal/model"
+	"gh-mate/internal/tty"
 )
 
 // workBranch is the checked-out branch, when it is one of the user's own: update
@@ -36,6 +39,19 @@ func workBranch(dir string) (string, model.Parsed, error) {
 	return branch, parsed, nil
 }
 
+// dropTypedAhead forgets the keys pressed before a question is asked: a double
+// tap on an earlier screen must not answer it.
+func dropTypedAhead(in io.Reader) error {
+	f, ok := in.(*os.File)
+	if !ok {
+		return nil
+	}
+	if err := tty.Flush(f); err != nil {
+		return fmt.Errorf("cannot ask safely, nothing was changed: %w", err)
+	}
+	return nil
+}
+
 // confirm asks before something that cannot be undone. Without a terminal the
 // answer has to be given with --yes.
 func confirm(c *cobra.Command, d Deps, yes bool, question string) error {
@@ -44,6 +60,9 @@ func confirm(c *cobra.Command, d Deps, yes bool, question string) error {
 	}
 	if !d.Interactive {
 		return errors.New("not running in a terminal: pass --yes to confirm")
+	}
+	if err := dropTypedAhead(d.In); err != nil {
+		return err
 	}
 	fmt.Fprintf(c.OutOrStdout(), "%s [y/N] ", question)
 	answer, _ := bufio.NewReader(d.In).ReadString('\n')

@@ -390,7 +390,7 @@ prompts, so it can be scripted.
 - **Wrong account:** the per-clone registration (`gh mate init`) and its verification on every run prevent creating branches, PRs or tags with an account that does not belong. The only thing stored is the account name, in `.git/config`.
 - **Force pushes:** only `--force-with-lease`, only on the user's own topic branch, never on `develop` or `main`.
 - **Input validation:** the user's name goes through the name regex before it reaches `git` or the API. Processes are started with argument lists (`exec.Command`), never through a shell.
-- **Destructive commands:** `abort` and `cleanup` ask for confirmation.
+- **Destructive commands:** `abort` and `cleanup` ask for confirmation. Every `y/N` question first drops what was typed before it appeared, so a double tap on an earlier screen cannot answer it.
 
 ## 8. Testing
 

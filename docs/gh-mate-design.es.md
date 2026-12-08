@@ -392,7 +392,7 @@ comando corre sin preguntar nada, así se puede usar en scripts.
 - **Cuenta equivocada:** el registro por clon (`gh mate init`) y su verificación en cada ejecución evitan crear ramas, PRs o tags con una cuenta que no corresponde. Lo único que guarda es el nombre de la cuenta, en `.git/config`.
 - **Force push:** solo `--force-with-lease`, solo sobre la rama propia del usuario, nunca sobre `develop` ni `main`.
 - **Validación de entrada:** el nombre del usuario pasa por el regex antes de llegar a `git` o a la API. Los procesos se lanzan con listas de argumentos (`exec.Command`), nunca a través de un shell.
-- **Comandos destructivos:** `abort` y `cleanup` piden confirmación.
+- **Comandos destructivos:** `abort` y `cleanup` piden confirmación. Toda pregunta `y/N` descarta antes lo tecleado antes de que apareciera, para que una pulsación doble en una pantalla anterior no pueda contestarla.
 
 ## 8. Pruebas
 
