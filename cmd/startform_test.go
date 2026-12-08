@@ -15,9 +15,14 @@ const (
 )
 
 // keyboard is a user at a terminal: one key at a time, with a pause so that the
-// form has moved on. A script the form does not finish ends in Ctrl-C, so a
-// broken form fails the test instead of hanging it.
-type keyboard struct{ keys []string }
+// form is ready for it, since it drops what arrives before. The form draws
+// nothing on a buffer, so there is no signal to wait for: the pauses are wide
+// enough for a slow CI runner. A script the form does not finish ends in Ctrl-C,
+// so a broken form fails the test instead of hanging it.
+type keyboard struct {
+	keys    []string
+	started bool
+}
 
 func typing(parts ...string) *keyboard {
 	k := &keyboard{}
@@ -38,7 +43,11 @@ func (k *keyboard) Read(p []byte) (int, error) {
 		time.Sleep(3 * time.Second)
 		return copy(p, ctrlC), io.EOF
 	}
-	time.Sleep(60 * time.Millisecond)
+	pause := 300 * time.Millisecond
+	if !k.started {
+		pause, k.started = 1500*time.Millisecond, true
+	}
+	time.Sleep(pause)
 	n := copy(p, k.keys[0])
 	k.keys = k.keys[1:]
 	return n, nil

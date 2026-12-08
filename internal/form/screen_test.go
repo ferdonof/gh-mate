@@ -16,18 +16,27 @@ import (
 	"gh-mate/internal/config"
 )
 
-// keys types one key per read, with a pause for the form to move on, and ends
-// in Ctrl-C so that a script the form does not finish cannot hang the test.
-type keys []string
+// keys types one key per read, each one only once the form has drawn and gone
+// quiet, since it drops what arrives before it is ready. It ends in Ctrl-C so
+// that a script the form does not finish cannot hang the test.
+type keys struct {
+	script []string
+	drawn  func() time.Time
+}
 
 func (k *keys) Read(p []byte) (int, error) {
-	if len(*k) == 0 {
+	if len(k.script) == 0 {
 		time.Sleep(3 * time.Second)
 		return copy(p, "\x03"), io.EOF
 	}
-	time.Sleep(60 * time.Millisecond)
-	n := copy(p, (*k)[0])
-	*k = (*k)[1:]
+	const quiet = 250 * time.Millisecond
+	for asked := time.Now(); time.Since(asked) < 10*time.Second; time.Sleep(10 * time.Millisecond) {
+		if at := k.drawn(); !at.IsZero() && time.Since(at) > quiet && time.Since(asked) > quiet {
+			break
+		}
+	}
+	n := copy(p, k.script[0])
+	k.script = k.script[1:]
 	return n, nil
 }
 
@@ -37,6 +46,7 @@ func screens(t *testing.T, o Options, typed ...string) (string, []string, error)
 	t.Helper()
 	var mu sync.Mutex
 	var shown strings.Builder
+	var last time.Time
 	old := tune
 	t.Cleanup(func() { tune = old })
 	tune = func(f *huh.Form) {
@@ -44,11 +54,16 @@ func screens(t *testing.T, o Options, typed ...string) (string, []string, error)
 			mu.Lock()
 			defer mu.Unlock()
 			shown.WriteString(ansi.Strip(f.View()) + "\n")
+			last = time.Now()
 			return v
 		})
 	}
-	in := keys(typed)
-	o.In, o.Out = &in, io.Discard
+	in := &keys{script: typed, drawn: func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return last
+	}}
+	o.In, o.Out = in, io.Discard
 	args, err := Run(context.Background(), o)
 	mu.Lock()
 	defer mu.Unlock()
