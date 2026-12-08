@@ -44,7 +44,7 @@ tipo y un nombre.
     | Subcomandos y flags | `spf13/cobra` |
     | API de GitHub/GHE, autenticación y resolución del host | [`cli/go-gh`](https://github.com/cli/go-gh), la librería oficial de GitHub CLI |
     | Prompts y formularios | `charmbracelet/huh` |
-    | TUI de pantalla completa (solo `dashboard`, candidata en §9; no entra en el alcance inicial) | `charmbracelet/bubbletea` + `lipgloss` |
+    | TUI de pantalla completa (solo `dashboard`) | `charm.land/bubbletea/v2` (la ruta v2 de `charmbracelet/bubbletea`) |
     | Operaciones git | el ejecutable `git` vía `os/exec`, que respeta la configuración, la firma, las credenciales y los hooks del usuario |
 
 - **Todo lo que es de GitHub va por la API** (PRs, labels, refs, tags, releases), con `go-gh`; el ejecutable `gh` no se invoca para eso. Así los tests pueden cubrirlo con un servidor `httptest`. `git` sigue yendo por `os/exec`.
@@ -216,7 +216,7 @@ Muestra, para la rama actual:
 **Estado de la implementación de `status` y `ready` (2026-12-06, probado en GitHub real):**
 - **`status`** solo lee. Muestra el tipo, la base y el destino; la PR (draft, lista o mergeada) con su URL; los checks (`N passed, N failed, N running`, contando check runs y estados de commit) y, debajo, cada check requerido del destino de la PR que falta o no pasó (como en `finish`); la decisión de revisión; y los commits por delante y por detrás de `origin/<destino>` (hace un `fetch` del destino; si falla lo dice y sigue). Los commits se muestran también con la PR mergeada, y aunque fallen las consultas de checks, reglas o revisiones (en ese caso termina con error). En una rama fuera del modelo explica la forma `<tipo>/<nombre>`. Si la PR es un `release/*` o `hotfix/*` ya mergeado, avisa mientras el tag no exista y dice qué ejecutar.
 - **`ready`** usa la mutación GraphQL con el mismo token que verificó la cuenta; el id de la PR viaja como variable, nunca dentro del texto de la consulta. Una PR que ya está lista no se toca. `gh mate finish` ya no remite a este comando por error: el aviso de draft ahora dice "márcala como lista".
-- **Pendiente:** `status` no muestra el detalle de cada check, ni lista todas las PRs del usuario (eso es el panel).
+- **Pendiente:** `status` no muestra el detalle de cada check, ni lista todas las PRs del usuario (eso es `gh mate dashboard`).
 
 ### `gh mate update [--rebase|--merge]`
 
@@ -231,6 +231,29 @@ Trae a la rama lo último de `origin/<destino>`.
 ### `gh mate ready`
 
 Marca la PR en draft como lista para revisión. La API REST no lo permite; usa la mutación GraphQL `markPullRequestReadyForReview`.
+
+### `gh mate dashboard`
+
+Una pantalla con las ramas locales del modelo y las PRs abiertas de la cuenta registrada en este repositorio: para cada una, su estado (sin PR abierta, draft o lista), sus checks, con los requeridos que no se cumplen, y su revisión. Con teclas ejecuta `ready`, `update`, `finish` y `abort`.
+
+| Tecla | Acción |
+|---|---|
+| arriba / abajo, `k` / `j` | Moverse |
+| `r` | `ready --pr <n>` |
+| `u` | `update`, solo en la rama activa |
+| `f` | `finish --pr <n>`, después de una `y` |
+| `a` | `abort`, solo en la rama activa, después de una `y` |
+| `g` | Volver a leer la lista |
+| `q`, Esc, Ctrl-C | Salir |
+
+**Estado de la implementación (2026-12-08, probado con una API falsa, todavía no en `github.com`):**
+- **Mismo camino de código:** una tecla cierra la pantalla y ejecuta el comando como si se hubiera escrito, así que la cuenta se vuelve a verificar y las guardas y la salida son las del comando. Después de Enter la pantalla vuelve y lee de nuevo.
+- **Confirmación:** solo `y` sigue adelante; cualquier otra tecla cancela. Nunca se pasan `--unreviewed`, `--no-checks` ni `--yes`, así que `abort` sigue diciendo qué se perdería y hace su propia pregunta.
+- **Rama activa:** `update` y `abort` se rechazan en otra fila, indicando el `git switch` a ejecutar; el panel no cambia de rama por ellos. Si la rama cambió después de leer la lista, no se ejecuta nada. `finish` lleva el clon al destino como siempre.
+- **Lista:** una rama local muestra su PR abierta aunque la haya abierto otra persona. También se listan tus PRs cuya rama no está en el clon o vive en un fork. No se buscan las PRs mergeadas ni cerradas.
+- **Lecturas fallidas:** se muestran como errores; si no se puede leer la lista de PRs, las ramas locales dicen `PR unknown`. Más de 1000 PRs abiertas es un error.
+- **Terminal:** stdin y stdout tienen que ser una terminal; si no, falla y remite a `status`.
+- **Texto hostil:** los caracteres no imprimibles que vienen de la API o del repositorio se reemplazan y los textos largos se cortan.
 
 ### `gh mate finish`
 
@@ -383,7 +406,7 @@ comando corre sin preguntar nada, así se puede usar en scripts.
     - cada test crea un repositorio bare como `origin` en `t.TempDir()` y usa el `git` real;
     - la API de GitHub es un servidor `httptest`, así no hace falta red ni GHE;
     - `go-gh` apunta a ese servidor mediante un cliente HTTP inyectado.
-- **Tests de la TUI:** los formularios `huh` se prueban a través de su modo accesible o con entrada simulada. El comportamiento no interactivo lo cubren los tests de integración. Si más adelante se construye el `dashboard` (§9), sus flujos usan `teatest` de `bubbletea`.
+- **Tests de la TUI:** los formularios `huh` se prueban a través de su modo accesible o con entrada simulada. El comportamiento no interactivo lo cubren los tests de integración. El `dashboard` se prueba enviando mensajes a su modelo y, una vez, entrada simulada al programa real; no se usa `teatest`, para no sumar otra dependencia.
 - **Casos:**
     - `start` para cada tipo;
     - reintento después de un push fallido y después de una creación de PR fallida;
@@ -408,7 +431,7 @@ de esta lista entra solo si sirve a ese objetivo.
 
 | Capacidad | Posible uso en `gh mate` |
 |---|---|
-| Dashboard | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort`. Es la parte más cara y ningún requisito (R1–R8) la pide |
+| Dashboard (**construido**: `gh mate dashboard`, §5) | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort` |
 | Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort` y `cleanup`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
 | Salida JSON | Scripts, CI y el `dashboard` |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
@@ -449,4 +472,4 @@ de esta lista entra solo si sirve a ese objetivo.
 
 1. **`check`, `start` y `tag`.** Dan casi todo el valor (R1, R2, R3, R8) y validan la arquitectura de punta a punta.
 2. **`status`, `update`, `ready`, `finish`, `abort`, `cleanup`** (R4).
-3. **Capacidades candidatas del §9**, incluido el `dashboard`, solo si siguen sirviendo al modelo.
+3. **Capacidades candidatas del §9**, solo si siguen sirviendo al modelo (el `dashboard` ya está construido).

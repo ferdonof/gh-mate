@@ -112,6 +112,8 @@ type PullRequest struct {
 	// Conflicts is true only when GitHub says the PR cannot be merged. Only
 	// reading one PR tells: lists do not, and it is unknown while computed.
 	Conflicts bool
+	// Author is the login that opened the PR; empty when it was deleted.
+	Author string
 }
 
 type prJSON struct {
@@ -126,7 +128,10 @@ type prJSON struct {
 	Draft     bool    `json:"draft"`
 	NodeID    string  `json:"node_id"`
 	Mergeable *bool   `json:"mergeable"`
-	Head      struct {
+	User      *struct {
+		Login string `json:"login"`
+	} `json:"user"`
+	Head struct {
 		Ref  string `json:"ref"`
 		SHA  string `json:"sha"`
 		Repo *struct {
@@ -143,6 +148,9 @@ type prJSON struct {
 
 func (p prJSON) pr() PullRequest {
 	out := PullRequest{URL: p.HTMLURL, Number: p.Number, State: p.State, Merged: p.Merged || p.MergedAt != nil, Title: p.Title, Head: p.Head.Ref, Base: p.Base.Ref, Draft: p.Draft, Conflicts: p.Mergeable != nil && !*p.Mergeable}
+	if p.User != nil {
+		out.Author = p.User.Login
+	}
 	if nodeIDPattern.MatchString(p.NodeID) {
 		out.NodeID = p.NodeID
 	}
@@ -966,4 +974,33 @@ func (c *Client) PullFiles(number int) ([]string, error) {
 		}
 	}
 	return nil, fmt.Errorf("pull request #%d has %d or more files; GitHub does not list them all", number, maxFiles)
+}
+
+// maxOpenPages bounds the listing of open PRs.
+const maxOpenPages = 10
+
+// OpenPullRequests lists every open PR of the repository. More than can be read
+// is an error, never a silently shorter list.
+func (c *Client) OpenPullRequests() ([]PullRequest, error) {
+	var prs []PullRequest
+	for page := 1; page <= maxOpenPages; page++ {
+		q := url.Values{"state": {"open"}, "per_page": {fmt.Sprint(perPage)}, "page": {fmt.Sprint(page)}}
+		var list []prJSON
+		if err := c.rest.Get("repos/"+c.repo+"/pulls?"+q.Encode(), &list); err != nil {
+			return nil, fmt.Errorf("listing the open pull requests: %w", err)
+		}
+		if list == nil {
+			return nil, errors.New("listing the open pull requests: GitHub did not answer with a list")
+		}
+		for _, p := range list {
+			if p.Number <= 0 {
+				return nil, errors.New("listing the open pull requests: one of them has no number")
+			}
+			prs = append(prs, p.pr())
+		}
+		if len(list) < perPage {
+			return prs, nil
+		}
+	}
+	return nil, fmt.Errorf("the repository has %d or more open pull requests; gh mate will not list only part of them", maxOpenPages*perPage)
 }

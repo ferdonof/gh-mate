@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"gh-mate/internal/account"
+	"gh-mate/internal/dashboard"
 	"gh-mate/internal/ghapi"
 )
 
@@ -31,6 +32,9 @@ type Deps struct {
 	Getenv       func(key string) string                // the environment; empty when nil
 	ConnectToken func(host, token string) (Conn, error) // a client for a token given by CI
 	Revision     func() string                          // the commit gh mate was built from; "" when unknown
+
+	// Screen shows the dashboard until the user chooses; dashboard.Run when nil.
+	Screen func(context.Context, dashboard.Model) (dashboard.Model, error)
 }
 
 // Conn is a verified connection: the login and the very client that proved it.
@@ -144,7 +148,7 @@ func NewRoot(d Deps) *cobra.Command {
 			return nil
 		},
 	}
-	root.AddCommand(newInit(d), newCheck(d), newStart(d), newTag(d), newFinish(d), newReady(d), newStatus(d), newUpdate(d), newAbort(d), newCleanup(d), newCommitMsg(d))
+	root.AddCommand(newInit(d), newCheck(d), newStart(d), newTag(d), newFinish(d), newReady(d), newStatus(d), newUpdate(d), newAbort(d), newCleanup(d), newCommitMsg(d), newDashboard(d))
 	return root
 }
 

@@ -880,3 +880,39 @@ func TestChecksSayWhichAppReported(t *testing.T) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 }
+
+func openPage(n int) string {
+	return fmt.Sprintf("repos/acme/gh-mate/pulls?page=%d&per_page=100&state=open", n)
+}
+
+func numbered(from, count int) string {
+	var prs []string
+	for i := range count {
+		prs = append(prs, fmt.Sprintf(`{"number":%d,"user":{"login":"alice"}}`, from+i))
+	}
+	return "[" + strings.Join(prs, ",") + "]"
+}
+
+func TestOpenPullRequestsReadsEveryPageOrFails(t *testing.T) {
+	c, _ := newClient(t, map[string]string{openPage(1): numbered(1, 100), openPage(2): numbered(101, 2)})
+	prs, err := c.OpenPullRequests()
+	if err != nil || len(prs) != 102 || prs[101].Number != 102 || prs[0].Author != "alice" {
+		t.Errorf("%d prs, err = %v", len(prs), err)
+	}
+
+	endless := map[string]string{}
+	for n := 1; n <= 11; n++ {
+		endless[openPage(n)] = numbered(n*100, 100)
+	}
+	for name, pages := range map[string]map[string]string{
+		"a failed second page": {openPage(1): numbered(1, 100), openPage(2): "HTTP 500"},
+		"not a list":           {openPage(1): "null"},
+		"no number":            {openPage(1): `[{}]`},
+		"too many":             endless,
+	} {
+		c, _ := newClient(t, pages)
+		if prs, err := c.OpenPullRequests(); err == nil || prs != nil {
+			t.Errorf("%s: %d prs, err = %v", name, len(prs), err)
+		}
+	}
+}

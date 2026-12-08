@@ -43,7 +43,7 @@ labels from the **branch type**. The user only provides the type and a name.
     | Subcommands and flags | `spf13/cobra` |
     | GitHub/GHE API, auth and host resolution | [`cli/go-gh`](https://github.com/cli/go-gh), the official GitHub CLI library |
     | Prompts and forms | `charmbracelet/huh` |
-    | Full-screen TUI (only `dashboard`, a candidate in §9; not in the initial scope) | `charmbracelet/bubbletea` + `lipgloss` |
+    | Full-screen TUI (only `dashboard`) | `charm.land/bubbletea/v2` (the v2 path of `charmbracelet/bubbletea`) |
     | git operations | the `git` executable via `os/exec`, which respects the user's config, signing, credentials and hooks |
 
 - **Everything GitHub-side goes through the API** (PRs, labels, refs, tags, releases), with `go-gh`; the `gh` executable is not invoked for it. That way tests can cover it with an `httptest` server. `git` still goes through `os/exec`.
@@ -213,7 +213,7 @@ Shows, for the current branch:
 **Implementation status of `status` and `ready` (2026-12-06, tested on real GitHub):**
 - **`status`** only reads. It shows the type, base and target; the PR (draft, ready or merged) with its URL; the checks (`N passed, N failed, N running`, counting check runs and commit statuses) and, below, each required check of the PR's target that is missing or has not passed (as in `finish`); the review decision; and the commits ahead of and behind `origin/<target>` (it fetches the target; if that fails it says so and goes on). The commits are also shown for a merged PR, and when the checks, rules or review queries fail (it then exits with an error). On a branch outside the model it explains the `<type>/<name>` form. If the PR is an already merged `release/*` or `hotfix/*`, it warns while the tag does not exist and says what to run.
 - **`ready`** uses the GraphQL mutation with the same token that proved the account; the PR id travels as a variable, never inside the query text. A PR that is already ready is left alone. The draft hint of `gh mate finish` now says to mark it ready, not to run a command that did not exist.
-- **Pending:** `status` does not show each check's detail, nor list all of the user's PRs (that is the dashboard).
+- **Pending:** `status` does not show each check's detail, nor list all of the user's PRs (that is `gh mate dashboard`).
 
 ### `gh mate update [--rebase|--merge]`
 
@@ -228,6 +228,29 @@ Brings the latest `origin/<target>` into the branch.
 ### `gh mate ready`
 
 Marks the draft PR ready for review. The REST API does not allow it; it uses the GraphQL mutation `markPullRequestReadyForReview`.
+
+### `gh mate dashboard`
+
+A screen with the local branches of the model and the registered account's open PRs in this repository: for each one, its state (no open PR, draft or ready), its checks, with the required ones that are not met, and its review. Keys run `ready`, `update`, `finish` and `abort`.
+
+| Key | Action |
+|---|---|
+| up / down, `k` / `j` | Move |
+| `r` | `ready --pr <n>` |
+| `u` | `update`, only on the checked-out branch |
+| `f` | `finish --pr <n>`, after a `y` |
+| `a` | `abort`, only on the checked-out branch, after a `y` |
+| `g` | Read the list again |
+| `q`, Esc, Ctrl-C | Quit |
+
+**Implementation status (2026-12-08, tested with a fake API, not yet on `github.com`):**
+- **Same code path:** a key closes the screen and runs the command as if it had been typed, so the account is verified again and the guards and output are the command's. After Enter the screen comes back and reads again.
+- **Confirmation:** only `y` goes on; any other key cancels. `--unreviewed`, `--no-checks` and `--yes` are never passed, so `abort` still says what would be lost and asks its own question.
+- **Checked-out branch:** `update` and `abort` are refused on another row, with the `git switch` to run; the dashboard does not switch for them. If the branch changed after the list was read, nothing runs. `finish` moves the clone to the target as it always does.
+- **List:** a local branch shows its open PR even if somebody else opened it. Your PRs whose branch is not in the clone, or lives in a fork, are listed too. Merged and closed PRs are not looked up.
+- **Failed reads:** shown as errors; if the PR list cannot be read, the local branches say `PR unknown`. More than 1000 open PRs is an error.
+- **Terminal:** stdin and stdout must be a terminal; otherwise it fails and points to `status`.
+- **Hostile text:** unprintable characters from the API or the repository are replaced and long texts are cut.
 
 ### `gh mate finish`
 
@@ -381,7 +404,7 @@ prompts, so it can be scripted.
     - each test creates a bare repository as `origin` in `t.TempDir()` and runs the real `git`;
     - the GitHub API is an `httptest` server, so no network or GHE is needed;
     - `go-gh` is pointed at it through an injected HTTP client.
-- **TUI tests:** the `huh` forms are tested through their accessible mode or with simulated input. Non-interactive behavior is covered by the integration tests. If the `dashboard` (§9) is built later, its flows use `bubbletea`'s `teatest`.
+- **TUI tests:** the `huh` forms are tested through their accessible mode or with simulated input. Non-interactive behavior is covered by the integration tests. The `dashboard` is tested by sending messages to its model and, once, simulated input to the real program; `teatest` is not used, to avoid another dependency.
 - **Cases:**
     - `start` for every type;
     - re-running after a failed push and after a failed PR creation;
@@ -406,7 +429,7 @@ below gets in only if it serves that goal.
 
 | Capability | Possible use in `gh mate` |
 |---|---|
-| Dashboard | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort`. It is the most expensive part and no requirement (R1–R8) asks for it |
+| Dashboard (**built**: `gh mate dashboard`, §5) | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort` |
 | Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort` and `cleanup` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The changelog is not built; for a hotfix it says which version it would add |
 | JSON output | Scripts, CI and the `dashboard` |
 | Create the PR ready for review | Opt out of the draft default when needed |
@@ -447,4 +470,4 @@ below gets in only if it serves that goal.
 
 1. **`check`, `start` and `tag`.** They deliver almost all the value (R1, R2, R3, R8) and validate the architecture end to end.
 2. **`status`, `update`, `ready`, `finish`, `abort`, `cleanup`** (R4).
-3. **Candidate capabilities from §9**, including the `dashboard`, only if they still serve the model.
+3. **Candidate capabilities from §9**, only if they still serve the model (the `dashboard` is built).

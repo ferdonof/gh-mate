@@ -48,6 +48,7 @@ gh mate finish
 | `update [--rebase\|--merge]` | Brings the target branch in: rebase while draft, merge once ready |
 | `status` | Shows the branch, its PR, checks, missing required checks, review and position; read only |
 | `ready [--pr <n>]` | Marks the draft PR ready for review |
+| `dashboard` | Lists your branches and PRs with state, checks and review, and runs `ready`, `update`, `finish` or `abort` on them |
 | `check [--pr <n>]` | Validates a PR against the branch model |
 | `finish [--pr <n>] [--unreviewed] [--no-checks] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes |
 | `abort [--yes] [--dry-run]` | Closes the PR and deletes the current branch, after asking |
@@ -68,6 +69,23 @@ an error.
 `--dry-run` shows what `start`, `finish`, `abort` or `cleanup` would do. It writes nothing to GitHub or origin and leaves
 your branches and files as they are; it may `git fetch`. It stops where the real run would refuse up front, but it never
 asks for confirmation, and what only shows while writing is not simulated (building the changelog).
+
+### Dashboard
+
+`gh mate dashboard` lists the local branches of the model and your open PRs in the repository. It needs a terminal.
+
+| Key | Action |
+|---|---|
+| up / down, `k` / `j` | Move |
+| `r` | `ready` on the selected PR |
+| `u` | `update`, only on the checked-out branch |
+| `f` | `finish` on the selected PR, after a `y` |
+| `a` | `abort`, only on the checked-out branch, after a `y` and the command's own question |
+| `g` | Read the list again |
+| `q`, Esc, Ctrl-C | Quit |
+
+A key runs the real command, with its checks and output; press Enter to go back to the list. `--unreviewed`,
+`--no-checks` and `--yes` are never passed for you. What cannot be read is shown as an error.
 
 ### Changelog and monorepos
 

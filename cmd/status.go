@@ -105,31 +105,48 @@ func printChecksAndReview(out io.Writer, client *ghapi.Client, pr ghapi.PullRequ
 		if err != nil {
 			return err
 		}
-		var passed, failed, running int
-		for _, ch := range checks {
-			switch {
-			case !ch.Done:
-				running++
-			case ch.Conclusion == "success" || ch.Conclusion == "neutral" || ch.Conclusion == "skipped":
-				passed++
-			default:
-				failed++
-			}
-		}
-		if len(checks) == 0 {
-			fmt.Fprintln(out, "Checks: none")
-		} else {
-			fmt.Fprintf(out, "Checks: %d passed, %d failed, %d running\n", passed, failed, running)
-		}
+		fmt.Fprintf(out, "Checks: %s\n", countChecks(checks))
 		var required []finish.Required
 		required, rulesErr = requiredChecks(client, pr.Base)
 		for _, line := range finish.Unmet(required, gateChecks(checks)) {
 			fmt.Fprintf(out, "  %s\n", line)
 		}
 	}
-	reviews, err := client.Reviews(pr.Number)
+	lines, err := reviewLines(client, pr)
 	if err != nil {
 		return err
+	}
+	for _, line := range lines {
+		fmt.Fprintf(out, "Review: %s\n", line)
+	}
+	return rulesErr
+}
+
+// countChecks summarizes the checks of a commit.
+func countChecks(checks []ghapi.Check) string {
+	if len(checks) == 0 {
+		return "none"
+	}
+	var passed, failed, running int
+	for _, ch := range checks {
+		switch {
+		case !ch.Done:
+			running++
+		case ch.Conclusion == "success" || ch.Conclusion == "neutral" || ch.Conclusion == "skipped":
+			passed++
+		default:
+			failed++
+		}
+	}
+	return fmt.Sprintf("%d passed, %d failed, %d running", passed, failed, running)
+}
+
+// reviewLines is the review decision of a PR: who asked for changes, one line
+// each, or how many approved its head.
+func reviewLines(client *ghapi.Client, pr ghapi.PullRequest) ([]string, error) {
+	reviews, err := client.Reviews(pr.Number)
+	if err != nil {
+		return nil, err
 	}
 	var rs []finish.Review
 	for _, r := range reviews {
@@ -138,15 +155,15 @@ func printChecksAndReview(out io.Writer, client *ghapi.Client, pr ghapi.PullRequ
 	approvals, changes := finish.Reviewed(rs, pr.HeadSHA)
 	switch {
 	case len(changes) > 0:
+		var lines []string
 		for _, u := range changes {
-			fmt.Fprintf(out, "Review: changes requested by %q\n", u)
+			lines = append(lines, fmt.Sprintf("changes requested by %q", u))
 		}
+		return lines, nil
 	case approvals > 0:
-		fmt.Fprintf(out, "Review: approved by %d\n", approvals)
-	default:
-		fmt.Fprintln(out, "Review: none yet")
+		return []string{fmt.Sprintf("approved by %d", approvals)}, nil
 	}
-	return rulesErr
+	return []string{"none yet"}, nil
 }
 
 // position says how far the branch is from its target. A failed fetch is only
