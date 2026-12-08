@@ -138,3 +138,10 @@ func TestParseCommitConvention(t *testing.T) {
 		t.Error("expected an error")
 	}
 }
+
+func TestParseRefusesTheOldSection(t *testing.T) {
+	_, err := Parse([]byte("[flow]\n    main = trunk\n"))
+	if err == nil || !strings.Contains(err.Error(), "[mate]") {
+		t.Errorf("err = %v", err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -26,10 +27,23 @@ type Config struct {
 
 func defaults() Config { return Config{Main: "main"} }
 
-// Load reads a .gh-mate file. A missing file yields the defaults.
+// LegacyFile is the name the configuration had when the extension was gh flow.
+const LegacyFile = ".gh-flow"
+
+// ErrLegacy refuses it: reading nothing instead would drop its rules in silence.
+var ErrLegacy = errors.New(LegacyFile + " is no longer read: rename it to .gh-mate, with [mate] instead of [flow], in a pull request merged on GitHub")
+
+// Load reads a .gh-mate file. A missing file yields the defaults, unless the
+// file of the old name is there.
 func Load(path string) (Config, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- path is the repository's own .gh-mate, chosen by this program
 	if errors.Is(err, os.ErrNotExist) {
+		switch _, err := os.Lstat(filepath.Join(filepath.Dir(path), LegacyFile)); {
+		case err == nil:
+			return Config{}, ErrLegacy
+		case !errors.Is(err, os.ErrNotExist):
+			return Config{}, err
+		}
 		return defaults(), nil
 	}
 	if err != nil {
@@ -70,6 +84,9 @@ func Parse(content []byte) (Config, error) {
 	// value that contains a newline cannot pass for another entry.
 	for _, entry := range bytes.Split(out, []byte{0}) {
 		key, value, _ := strings.Cut(string(entry), "\n")
+		if strings.HasPrefix(key, "flow.") {
+			return Config{}, errors.New(".gh-mate: rename the [flow] section to [mate]")
+		}
 		switch key {
 		case "mate.main":
 			if !mainPattern.MatchString(value) {

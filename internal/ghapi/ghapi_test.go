@@ -173,7 +173,16 @@ func TestFile(t *testing.T) {
 		t.Fatalf("got %q %v %v", data, found, err)
 	}
 
-	c, _ = newClient(t, map[string]string{path: "HTTP 404"})
+	old := "repos/acme/gh-mate/contents/.gh-flow?ref=develop"
+	// The file of the old name is refused, and not knowing is an error too.
+	for _, answer := range []string{`{"type":"file","encoding":"base64","content":""}`, "HTTP 500"} {
+		c, _ = newClient(t, map[string]string{path: "HTTP 404", old: answer})
+		if _, found, err := c.File(".gh-mate", "develop"); err == nil || found {
+			t.Errorf("%s: found=%v err=%v", answer, found, err)
+		}
+	}
+
+	c, _ = newClient(t, map[string]string{path: "HTTP 404", old: "HTTP 404"})
 	if data, found, err := c.File(".gh-mate", "develop"); err != nil || found || data != nil {
 		t.Errorf("404 means not found: %q %v %v", data, found, err)
 	}

@@ -112,6 +112,10 @@ func (e *env) Patch(path string, body io.Reader, resp interface{}) error {
 func (e *env) Get(path string, resp interface{}) error {
 	e.calls = append(e.calls, path)
 	body, ok := e.pages[path]
+	// No test repository has the file of the old name unless it says so.
+	if !ok && strings.Contains(path, "/contents/.gh-flow?") {
+		return &api.HTTPError{StatusCode: 404, Message: "stub"}
+	}
 	if !ok {
 		return errors.New("unexpected API request: " + path)
 	}

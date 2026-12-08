@@ -17,6 +17,8 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 
+	"gh-mate/internal/config"
+
 	"gh-mate/internal/account"
 )
 
@@ -198,7 +200,16 @@ func (c *Client) PullRequestForBranch(branch string) (PullRequest, error) {
 
 // File reads a file at a ref. found is false when the file does not exist.
 func (c *Client) File(path, ref string) (data []byte, found bool, err error) {
-	return c.FileUpTo(path, ref, MaxFileSize)
+	data, found, err = c.FileUpTo(path, ref, MaxFileSize)
+	if err != nil || found || path != ".gh-mate" {
+		return data, found, err
+	}
+	// No configuration is only the defaults if there is none of the old name.
+	_, old, err := c.FileUpTo(config.LegacyFile, ref, MaxFileSize)
+	if err == nil && old {
+		err = config.ErrLegacy
+	}
+	return nil, false, err
 }
 
 // FileUpTo is File with a larger size limit, for the few files that grow.
