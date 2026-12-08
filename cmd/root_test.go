@@ -158,6 +158,25 @@ func (e *env) run(interactive bool, stdin string, args ...string) error {
 		}
 		return nil
 	}})
+	// writes tries every kind of write with the clients a command is given.
+	var dry bool
+	writes := &cobra.Command{Use: "writes", RunE: func(c *cobra.Command, _ []string) error {
+		rest, _ := restFrom(c.Context())
+		gql, _ := graphQLFrom(c.Context())
+		for _, err := range []error{
+			rest.Post("x", strings.NewReader("{}"), nil),
+			rest.Put("x", strings.NewReader("{}"), nil),
+			rest.Patch("x", strings.NewReader("{}"), nil),
+			gql.Do("mutation { x }", nil, nil),
+		} {
+			if !errors.Is(err, errDryRun) {
+				return fmt.Errorf("a write got through: %v", err)
+			}
+		}
+		return nil
+	}}
+	addDryRun(writes, &dry)
+	root.AddCommand(writes)
 	e.out.Reset()
 	e.errOut.Reset()
 	e.ran = false

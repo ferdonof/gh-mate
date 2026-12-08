@@ -234,7 +234,7 @@ Marca la PR en draft como lista para revisión. La API REST no lo permite; usa l
 - **Solo ramas del propio repositorio:** una PR desde un fork se rechaza, y `develop` nunca se mergea ni se borra.
 - **Un solo repositorio:** todos los comandos rechazan un clon cuyo `origin` haga push a otro repositorio.
 - **Desde el merge nada se deshace.** La rama remota se borra con `--force-with-lease` sobre el commit mergeado: si alguien le pusheó después, se conserva. Si falla el borrado es un aviso. Si falla `tag`, el error dice que ya está mergeada y que hay que ejecutar `gh flow tag --pr <n>`.
-- **Local:** solo si el clon está en esa rama y limpio cambia al destino (`develop` tras un hotfix), lo adelanta con `--ff-only` y borra la rama local, pero únicamente si su punta es la que se mergeó; si tiene commits sin mergear la conserva y avisa.
+- **Local:** si el clon está en esa rama y limpio, cambia al destino (`develop` tras un hotfix) y lo adelanta con `--ff-only`; si tiene cambios sin commitear se queda en la rama y avisa. Desde otra rama no cambia de sitio. En los dos casos borra la copia local, pero únicamente si su punta es la que se mergeó; si tiene commits sin mergear la conserva y avisa.
 - **Pendiente:** la lista de checks *requeridos* (hoy cuenta todos), y `--auto` (merge cuando pasen los checks).
 
 ### `gh flow tag [--pr <número>]`

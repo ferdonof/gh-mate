@@ -166,3 +166,14 @@ func TestDryRunFinishSaysItLeavesABranchItKeeps(t *testing.T) {
 	}
 	wants(t, out, "Would switch the clone to develop", "Would keep the local branch "+featBranch)
 }
+
+// The commands return before writing; this proves the second guard is wired.
+func TestDryRunGivesTheCommandReadOnlyClients(t *testing.T) {
+	e := newStartEnv(t)
+	if err := e.run(false, "", "writes", "--dry-run"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(e.posts) + len(e.puts) + len(e.patches); n != 0 {
+		t.Errorf("%d writes reached the API", n)
+	}
+}

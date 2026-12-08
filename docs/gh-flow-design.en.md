@@ -232,7 +232,7 @@ Marks the draft PR ready for review. The REST API does not allow it; it uses the
 - **Only branches of the repository itself:** a PR from a fork is refused, and `develop` is never merged or deleted.
 - **One repository:** every command refuses a clone whose `origin` pushes to another repository.
 - **Once merged, nothing is undone.** The remote branch is deleted with `--force-with-lease` on the merged commit: if somebody pushed to it afterwards it is kept. A failure deleting it is a warning. If `tag` fails, the error says it is merged and to run `gh flow tag --pr <n>`.
-- **Local:** only if the clone is on that branch and clean does it switch to the target (`develop` after a hotfix), fast-forward it with `--ff-only` and delete the local branch, and only if its tip is the one that was merged; with unmerged commits it keeps the branch and warns.
+- **Local:** if the clone is on that branch and clean, it switches to the target (`develop` after a hotfix) and fast-forwards it with `--ff-only`; with uncommitted changes it stays on the branch and warns. From another branch it does not move. In both cases it deletes the local copy, but only if its tip is the one that was merged; with unmerged commits it keeps the branch and warns.
 - **Pending:** the list of *required* checks (today it counts all of them), and `--auto` (merge when the checks pass).
 
 ### `gh flow tag [--pr <number>]`
