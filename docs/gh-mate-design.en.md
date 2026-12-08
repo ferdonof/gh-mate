@@ -206,12 +206,12 @@ In a monorepo (several services), a hotfix names its service first: `gh mate sta
 Shows, for the current branch:
 - the type, base and target;
 - the PR number, state (draft or ready) and URL;
-- the checks summary and the review decision;
+- the checks summary, the required checks that are missing or have not passed, and the review decision;
 - the commits ahead and behind `origin/<target>`;
 - a warning if the PR is an already-merged `release/*` or `hotfix/*` whose tag does not exist yet.
 
 **Implementation status of `status` and `ready` (2026-12-06, tested on real GitHub):**
-- **`status`** only reads. It shows the type, base and target; the PR (draft, ready or merged) with its URL; the checks (`N passed, N failed, N running`, counting check runs and commit statuses); the review decision; and the commits ahead of and behind `origin/<target>` (it fetches the target; if that fails it says so and goes on). The commits are also shown for a merged PR, and when the checks or review queries fail (it then exits with an error). On a branch outside the model it explains the `<type>/<name>` form. If the PR is an already merged `release/*` or `hotfix/*`, it warns while the tag does not exist and says what to run.
+- **`status`** only reads. It shows the type, base and target; the PR (draft, ready or merged) with its URL; the checks (`N passed, N failed, N running`, counting check runs and commit statuses) and, below, each required check of the PR's target that is missing or has not passed (as in `finish`); the review decision; and the commits ahead of and behind `origin/<target>` (it fetches the target; if that fails it says so and goes on). The commits are also shown for a merged PR, and when the checks, rules or review queries fail (it then exits with an error). On a branch outside the model it explains the `<type>/<name>` form. If the PR is an already merged `release/*` or `hotfix/*`, it warns while the tag does not exist and says what to run.
 - **`ready`** uses the GraphQL mutation with the same token that proved the account; the PR id travels as a variable, never inside the query text. A PR that is already ready is left alone. The draft hint of `gh mate finish` now says to mark it ready, not to run a command that did not exist.
 - **Pending:** `status` does not show each check's detail, nor list all of the user's PRs (that is the dashboard).
 
@@ -239,14 +239,19 @@ Marks the draft PR ready for review. The REST API does not allow it; it uses the
 **Implementation status of `finish` (2026-12-06, tested, also against real GitHub):**
 - **Before merging** it validates the model rules (the same as `check`), that the PR is not a draft, that no check failed or is still running (check runs and commit statuses), that nobody requested changes and that there is an approval of the head commit by an owner, member or collaborator (an approval of an earlier commit, or by anyone else, does not count; a requested change blocks whoever asked). If anything is missing it lists it and **writes nothing**. A list of checks or reviews that does not fit in one page is an error, never a pass.
 - **A PR with conflicts** is reported as such, with `gh mate update` as the way out. GitHub runs no CI for it, so `finish` does not say to wait for one. While GitHub has not computed the state, nothing is assumed.
-- **A commit with no check at all stops the merge:** CI may simply not have registered them yet. `--no-checks` allows it, for repositories without CI; it never skips a failed or running check. A check that registers late, after others already passed, is not detected.
+- **A commit with no check at all stops the merge:** CI may simply not have registered them yet. `--no-checks` allows it, for repositories without CI; it never skips a failed, running or required check. A check that is not required and registers late, after others already passed, is not detected.
 - **`--unreviewed`** allows a merge with no approval, for repositories that do not require one. It never skips a requested change. This is my decision, still to confirm: the design says "the review is approved" and this keeps that as the default.
 - **The merge is pinned to the checked commit** (the head `sha`). If the branch moved after the checks, GitHub refuses.
 - **Only branches of the repository itself:** a PR from a fork is refused, and `develop` is never merged or deleted.
 - **One repository:** every command refuses a clone whose `origin` pushes to another repository.
 - **Once merged, nothing is undone.** The remote branch is deleted with `--force-with-lease` on the merged commit: if somebody pushed to it afterwards it is kept. A failure deleting it is a warning. If `tag` fails, the error says it is merged and to run `gh mate tag --pr <n>`.
 - **Local:** if the clone is on that branch and clean, it switches to the target (`develop` after a hotfix) and fast-forwards it with `--ff-only`; with uncommitted changes it stays on the branch and warns. From another branch it does not move. In both cases it deletes the local copy, but only if its tip is the one that was merged; with unmerged commits it keeps the branch and warns.
-- **Pending:** the list of *required* checks (today it counts all of them), and `--auto` (merge when the checks pass).
+- **Required checks:** besides blocking on any failed or running check, every check that the target branch requires must be on the head commit and have passed (`success`, `neutral` or `skipped`); each one that does not is named, also with `--dry-run`, and no flag skips it.
+    - **Where they are read,** both without admin rights: `repos/{owner}/{repo}/branches/{branch}` (`protection.required_status_checks`, classic protection; the `/protection` endpoint needs administration rights and is not used) and `repos/{owner}/{repo}/rules/branches/{branch}` (active repository and organization rulesets).
+    - **App binding:** a requirement bound to a GitHub App is met only by a check run of that App with that name. GitHub does not say which App set a commit status, so a bound requirement reported only as a status stops the merge.
+    - **It fails closed:** an error, an answer without the expected fields or 100 or more rules stops the command. The one exception is the 403 "Upgrade to GitHub Pro or make this repository public to enable this feature" of the rulesets read: that plan has no rules. A server without the rulesets endpoint (404) is an error.
+    - **Not covered:** rules that require something else than a named status check (required workflows, code scanning, deployments). GitHub enforces them at merge, unless the account bypasses the ruleset.
+- **Pending:** `--auto` (merge when the checks pass).
 
 ### `gh mate tag [--pr <number>]`
 

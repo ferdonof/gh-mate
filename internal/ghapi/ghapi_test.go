@@ -84,7 +84,11 @@ func (f *fake) Get(path string, resp interface{}) error {
 	if strings.HasPrefix(body, "HTTP ") {
 		var code int
 		fmt.Sscanf(body, "HTTP %d", &code)
-		return &api.HTTPError{StatusCode: code, Message: "stub"}
+		msg := "stub"
+		if parts := strings.SplitN(body, " ", 3); len(parts) == 3 {
+			msg = parts[2]
+		}
+		return &api.HTTPError{StatusCode: code, Message: msg}
 	}
 	return json.Unmarshal([]byte(body), resp)
 }
@@ -782,5 +786,97 @@ func TestPullFilesNeverReturnsAPartialList(t *testing.T) {
 	c, f = filesClient(t, nil)
 	if _, err := c.PullFiles(0); err == nil || len(f.calls) != 0 {
 		t.Errorf("number 0: %v %q", err, f.calls)
+	}
+}
+
+const (
+	branchPath = "repos/acme/gh-mate/branches/main"
+	rulesPath  = "repos/acme/gh-mate/rules/branches/main?per_page=100"
+	noRequired = `{"protection":{"enabled":false,"required_status_checks":{"enforcement_level":"off","contexts":[],"checks":[]}}}`
+	planDenied = "HTTP 403 Upgrade to GitHub Pro or make this repository public to enable this feature."
+)
+
+func requiredOf(t *testing.T, branch, rules string) ([]Required, error) {
+	c, _ := newClient(t, map[string]string{branchPath: branch, rulesPath: rules})
+	return c.RequiredChecks("main")
+}
+
+func TestRequiredChecksJoinClassicProtectionAndRulesets(t *testing.T) {
+	got, err := requiredOf(t,
+		`{"protection":{"enabled":true,"required_status_checks":{"enforcement_level":"non_admins","contexts":["build","legacy","any"],"checks":[{"context":"build","app_id":15368},{"context":"any","app_id":-1},{"context":"lint","app_id":null}]}}}`,
+		`[{"type":"deletion"},{"type":"pull_request","parameters":{"required_approving_review_count":1}},{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"build"},{"context":"scan","integration_id":9}]}},{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"lint"}]}}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The unbound "build" of the ruleset is covered by the bound one.
+	want := "[{any 0} {build 15368} {legacy 0} {lint 0} {scan 9}]"
+	if fmt.Sprint(got) != want {
+		t.Errorf("got %v, want %s", got, want)
+	}
+}
+
+func TestRequiredChecksAreNoneWhereThePlanHasNoRules(t *testing.T) {
+	got, err := requiredOf(t, noRequired, planDenied)
+	if err != nil || len(got) != 0 {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+func TestRequiredChecksFailClosed(t *testing.T) {
+	var many []string
+	for i := 0; i < 100; i++ {
+		many = append(many, `{"type":"deletion"}`)
+	}
+	rule := func(params string) string { return `[{"type":"required_status_checks"` + params + `}]` }
+	for name, pages := range map[string][2]string{
+		"branch refused":      {"HTTP 403", "[]"},
+		"branch plan refused": {planDenied, "[]"},
+		"branch missing":      {"HTTP 404", "[]"},
+		"no protection":       {`{}`, "[]"},
+		"no required list":    {`{"protection":{"enabled":true}}`, "[]"},
+		"no checks":           {`{"protection":{"required_status_checks":{"contexts":[]}}}`, "[]"},
+		"no contexts":         {`{"protection":{"required_status_checks":{"checks":[]}}}`, "[]"},
+		"nameless check":      {`{"protection":{"required_status_checks":{"contexts":[],"checks":[{"context":""}]}}}`, "[]"},
+		"odd app":             {`{"protection":{"required_status_checks":{"contexts":[],"checks":[{"context":"a","app_id":-7}]}}}`, "[]"},
+		"rules refused":       {noRequired, "HTTP 403 Resource not accessible by personal access token"},
+		"rules missing":       {noRequired, "HTTP 404"},
+		"rules broken":        {noRequired, "HTTP 500"},
+		"rules null":          {noRequired, "null"},
+		"rule without type":   {noRequired, `[{}]`},
+		"rule without params": {noRequired, rule("")},
+		"rule without list":   {noRequired, rule(`,"parameters":{}`)},
+		"rule nameless":       {noRequired, rule(`,"parameters":{"required_status_checks":[{}]}`)},
+		"full page":           {noRequired, "[" + strings.Join(many, ",") + "]"},
+	} {
+		c := &fake{t: t, pages: map[string]string{branchPath: pages[0], rulesPath: pages[1]}}
+		client, err := New(c, "acme/gh-mate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := client.RequiredChecks("main"); err == nil {
+			t.Errorf("%s: must be an error, got %v", name, got)
+		}
+	}
+	c, f := newClient(t, nil)
+	if _, err := c.RequiredChecks("a?b"); err == nil || len(f.calls) != 0 {
+		t.Error("a hostile branch must not reach the API")
+	}
+}
+
+func TestASpentRateLimitIsNotAPlanWithoutRules(t *testing.T) {
+	limited := &api.HTTPError{StatusCode: 403, Headers: http.Header{"X-Ratelimit-Remaining": {"0"}}, Message: strings.TrimPrefix(planDenied, "HTTP 403 ")}
+	if unavailableInPlan(limited) {
+		t.Error("a rate limit must be an error")
+	}
+}
+
+func TestChecksSayWhichAppReported(t *testing.T) {
+	c, _ := newClient(t, map[string]string{
+		"repos/acme/gh-mate/commits/" + head40 + "/check-runs?per_page=100": `{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success","app":{"id":15368}}]}`,
+		"repos/acme/gh-mate/commits/" + head40 + "/status?per_page=100":     `{"total_count":1,"statuses":[{"context":"ci/a","state":"success"}]}`,
+	})
+	got, err := c.Checks(head40)
+	if err != nil || len(got) != 2 || got[0].App != 15368 || got[0].Status || got[1].App != 0 || !got[1].Status {
+		t.Errorf("got %+v, %v", got, err)
 	}
 }

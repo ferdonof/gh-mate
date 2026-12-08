@@ -46,7 +46,7 @@ gh mate finish
 | `start hotfix [<service>] <name in words>` | Starts a hotfix and writes its changelog section; the service is for monorepos |
 | `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
 | `update [--rebase\|--merge]` | Brings the target branch in: rebase while draft, merge once ready |
-| `status` | Shows the branch, its PR, checks, review and position; read only |
+| `status` | Shows the branch, its PR, checks, missing required checks, review and position; read only |
 | `ready [--pr <n>]` | Marks the draft PR ready for review |
 | `check [--pr <n>]` | Validates a PR against the branch model |
 | `finish [--pr <n>] [--unreviewed] [--no-checks] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes |
@@ -155,7 +155,13 @@ or is still running, it has conflicts with its target (solve them with `gh mate 
 - there is no approving review of the head commit by an owner, member or collaborator. An approval given before the
   last push, or by anyone else, does not count. Pass `--unreviewed` if the repository does not require one.
 
-Neither flag skips a failed or running check, or a requested change.
+Every check that the target branch requires, by branch protection or by a repository or organization ruleset, must
+also be on the head commit and have passed. A required check bound to a GitHub App counts only as a check run of that
+app. If the rules cannot be read, nothing is merged; a private repository whose plan has no branch rules has none.
+Required *workflows* of a ruleset are not matched by name: GitHub enforces them. `status` lists the required checks
+that are missing or have not passed.
+
+Neither flag skips a failed, running or required check, or a requested change.
 
 ## Check pull requests in CI
 

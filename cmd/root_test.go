@@ -122,7 +122,11 @@ func (e *env) Get(path string, resp interface{}) error {
 	if strings.HasPrefix(body, "HTTP ") {
 		var code int
 		_, _ = fmt.Sscanf(body, "HTTP %d", &code)
-		return &api.HTTPError{StatusCode: code, Message: "stub"}
+		msg := "stub"
+		if parts := strings.SplitN(body, " ", 3); len(parts) == 3 {
+			msg = parts[2]
+		}
+		return &api.HTTPError{StatusCode: code, Message: msg}
 	}
 	return json.Unmarshal([]byte(body), resp)
 }

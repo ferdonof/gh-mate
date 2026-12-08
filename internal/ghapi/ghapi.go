@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -497,6 +499,135 @@ type Check struct {
 	Name       string
 	Done       bool
 	Conclusion string
+	App        int64 // the GitHub App of a check run; 0 when it is not known
+	Status     bool  // a commit status, which GitHub does not attribute to an App
+}
+
+// Required is a status check that the rules of a branch ask for.
+type Required struct {
+	Context string
+	App     int64 // the GitHub App that must report it; 0 for any
+}
+
+// planPattern is what GitHub answers, with 403, for a private repository whose
+// plan has no branch rules.
+var planPattern = regexp.MustCompile(`^Upgrade to GitHub (Pro|Team) or make this repository public to enable this feature\.$`)
+
+func unavailableInPlan(err error) bool {
+	var httpErr *api.HTTPError
+	return errors.As(err, &httpErr) && forbidden(httpErr) && planPattern.MatchString(httpErr.Message)
+}
+
+// RequiredChecks lists the checks that the rules of branch require to merge
+// into it, from classic branch protection and from repository and organization
+// rulesets, sorted by name. Both reads work without admin rights (the
+// protection endpoint itself does not). An answer that is not understood is an
+// error, never "nothing is required".
+func (c *Client) RequiredChecks(branch string) ([]Required, error) {
+	if !validRef(branch) {
+		return nil, fmt.Errorf("%q is not a branch name gh mate can look up", branch)
+	}
+	odd := func(what string) error {
+		return fmt.Errorf("reading the required checks of %q: %s", branch, what)
+	}
+	apps := map[string]map[int64]bool{}
+	add := func(name string, app *int64) error {
+		if name == "" {
+			return odd("a required check has no name")
+		}
+		var id int64
+		// -1 is how classic protection says "any app".
+		if app != nil && *app != -1 {
+			if id = *app; id <= 0 {
+				return odd("a required check names an app that is not valid")
+			}
+		}
+		if apps[name] == nil {
+			apps[name] = map[int64]bool{}
+		}
+		apps[name][id] = true
+		return nil
+	}
+
+	var classic struct {
+		Protection *struct {
+			Required *struct {
+				Contexts []string `json:"contexts"`
+				Checks   []struct {
+					Context string `json:"context"`
+					AppID   *int64 `json:"app_id"`
+				} `json:"checks"`
+			} `json:"required_status_checks"`
+		} `json:"protection"`
+	}
+	if err := c.rest.Get("repos/"+c.repo+"/branches/"+branch, &classic); err != nil {
+		return nil, fmt.Errorf("reading the required checks of %q: %w", branch, err)
+	}
+	if classic.Protection == nil || classic.Protection.Required == nil ||
+		classic.Protection.Required.Contexts == nil || classic.Protection.Required.Checks == nil {
+		return nil, odd("GitHub did not say what the branch protection requires")
+	}
+	for _, ch := range classic.Protection.Required.Checks {
+		if err := add(ch.Context, ch.AppID); err != nil {
+			return nil, err
+		}
+	}
+	for _, name := range classic.Protection.Required.Contexts {
+		if err := add(name, nil); err != nil {
+			return nil, err
+		}
+	}
+
+	var rules []struct {
+		Type       string          `json:"type"`
+		Parameters json.RawMessage `json:"parameters"`
+	}
+	err := c.rest.Get(fmt.Sprintf("repos/%s/rules/branches/%s?per_page=%d", c.repo, branch, perPage), &rules)
+	switch {
+	case unavailableInPlan(err):
+		rules = nil
+	case err != nil:
+		return nil, fmt.Errorf("reading the rules of %q: %w", branch, err)
+	case rules == nil:
+		return nil, odd("GitHub did not answer with a list of rules")
+	case len(rules) >= perPage:
+		return nil, odd(fmt.Sprintf("there are %d or more rules; gh mate will not guess about the unread ones", perPage))
+	}
+	for _, r := range rules {
+		if r.Type == "" {
+			return nil, odd("a rule has no type")
+		}
+		if r.Type != "required_status_checks" {
+			continue
+		}
+		var params struct {
+			Checks []struct {
+				Context     string `json:"context"`
+				Integration *int64 `json:"integration_id"`
+			} `json:"required_status_checks"`
+		}
+		if err := json.Unmarshal(r.Parameters, &params); err != nil || params.Checks == nil {
+			return nil, odd("a rule of required status checks does not list them")
+		}
+		for _, ch := range params.Checks {
+			if err := add(ch.Context, ch.Integration); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	var out []Required
+	for _, name := range slices.Sorted(maps.Keys(apps)) {
+		ids := slices.Sorted(maps.Keys(apps[name]))
+		// A requirement of a given app already covers the one for any app.
+		if len(ids) > 1 && ids[0] == 0 {
+			ids = ids[1:]
+		}
+		for _, id := range ids {
+			out = append(out, Required{Context: name, App: id})
+		}
+	}
+	return out, nil
 }
 
 // Checks lists the check runs and the commit statuses of a commit. A list that
@@ -512,6 +643,9 @@ func (c *Client) Checks(sha string) ([]Check, error) {
 			Name       string  `json:"name"`
 			Status     string  `json:"status"`
 			Conclusion *string `json:"conclusion"`
+			App        *struct {
+				ID int64 `json:"id"`
+			} `json:"app"`
 		} `json:"check_runs"`
 	}
 	if err := c.rest.Get(fmt.Sprintf("repos/%s/commits/%s/check-runs?per_page=%d", c.repo, sha, perPage), &runs); err != nil {
@@ -536,10 +670,13 @@ func (c *Client) Checks(sha string) ([]Check, error) {
 		if r.Conclusion != nil {
 			ch.Conclusion = *r.Conclusion
 		}
+		if r.App != nil {
+			ch.App = r.App.ID
+		}
 		out = append(out, ch)
 	}
 	for _, s := range sts.Statuses {
-		ch := Check{Name: s.Context}
+		ch := Check{Name: s.Context, Status: true}
 		switch s.State {
 		case "success":
 			ch.Done, ch.Conclusion = true, "success"

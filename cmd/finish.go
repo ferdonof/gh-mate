@@ -24,6 +24,8 @@ func newFinish(d Deps) *cobra.Command {
 		Short: "Merge a ready pull request, delete its branch and tag a release or hotfix",
 		Long: "Checks that the PR follows the Gitflow model, is not a draft, has checks and none failed or is still running, " +
 			"has no conflicts, no requested change and has an approving review of its head commit by an owner, member or collaborator. If anything is missing it stops and lists it; nothing is written.\n\n" +
+			"Every check that the target branch requires (branch protection or rulesets) must also be on the head commit and have passed; " +
+			"if the rules cannot be read, it stops. A required check bound to an app counts only as a check run of that app.\n\n" +
 			"Then it merges the PR with the method of its type (squash, or a merge commit for a release), pinned to the head that was checked, " +
 			"so a branch that moved after the checks is refused. The server's rules still apply. It deletes the remote branch, unless somebody pushed to it after the merge, " +
 			"and for a release or hotfix it runs gh mate tag. Last, if the clone is on the branch and clean, it switches to the target " +
@@ -31,7 +33,7 @@ func newFinish(d Deps) *cobra.Command {
 			"Once the merge is done nothing is undone. If a later step fails, the error says which command finishes the job.\n\n" +
 			"--unreviewed allows a merge with no approving review, for repositories that do not require one. It never overrides a requested change.\n\n" +
 			"--no-checks allows a merge when the head commit has no check at all, for repositories without CI. " +
-			"It never overrides a check that failed or is running.",
+			"It never overrides a check that failed or is running, or a required check that is missing.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, ok := account.FromContext(c.Context())
@@ -99,14 +101,16 @@ func newFinish(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			required, err := requiredChecks(client, pr.Base)
+			if err != nil {
+				return err
+			}
 			reviews, err := client.Reviews(pr.Number)
 			if err != nil {
 				return err
 			}
 			in := finish.Input{Draft: pr.Draft, Head: pr.HeadSHA, Unreviewed: unreviewed, NoChecks: noChecks}
-			for _, ch := range checks {
-				in.Checks = append(in.Checks, finish.Check{Name: ch.Name, Done: ch.Done, Conclusion: ch.Conclusion})
-			}
+			in.Checks, in.Required = gateChecks(checks), required
 			for _, r := range reviews {
 				in.Reviews = append(in.Reviews, finish.Review{User: r.User, State: r.State, Commit: r.Commit, Association: r.Association})
 			}
@@ -175,9 +179,29 @@ func newFinish(d Deps) *cobra.Command {
 	}
 	c.Flags().IntVar(&number, "pr", 0, "number of the pull request (default: the open PR of the current branch)")
 	c.Flags().BoolVar(&unreviewed, "unreviewed", false, "merge without an approving review (a requested change still stops it)")
-	c.Flags().BoolVar(&noChecks, "no-checks", false, "merge a commit that has no checks (a failed or running check still stops it)")
+	c.Flags().BoolVar(&noChecks, "no-checks", false, "merge a commit that has no checks (a failed, running or required check still stops it)")
 	addDryRun(c, &dry)
 	return c
+}
+
+func gateChecks(checks []ghapi.Check) []finish.Check {
+	var out []finish.Check
+	for _, ch := range checks {
+		out = append(out, finish.Check{Name: ch.Name, Done: ch.Done, Conclusion: ch.Conclusion, App: ch.App, Status: ch.Status})
+	}
+	return out
+}
+
+func requiredChecks(client *ghapi.Client, branch string) ([]finish.Required, error) {
+	required, err := client.RequiredChecks(branch)
+	if err != nil {
+		return nil, err
+	}
+	var out []finish.Required
+	for _, r := range required {
+		out = append(out, finish.Required{Name: r.Context, App: r.App})
+	}
+	return out, nil
 }
 
 // landLocally switches the clone to the branch the work landed on, fast-forwards

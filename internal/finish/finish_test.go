@@ -157,3 +157,49 @@ func TestReviewedFollowsTheOrderOfEachPersonsReviews(t *testing.T) {
 		})
 	}
 }
+
+func TestGateRefusesAMissingOrUnpassedRequiredCheckAndNamesEachOnce(t *testing.T) {
+	got := Gate(Input{Head: head, Reviews: []Review{approved("ann")},
+		Checks:   []Check{ok("build"), {Name: "test", Done: true, Conclusion: "failure"}, {Name: "slow"}},
+		Required: []Required{{Name: "build"}, {Name: "test"}, {Name: "slow"}, {Name: "deploy"}},
+	})
+	want := []string{
+		`required check "test" did not pass ("failure")`,
+		`required check "slow" is not finished`,
+		`required check "deploy" is missing on the head commit`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+func TestNoChecksNeverSkipsARequiredCheck(t *testing.T) {
+	got := Gate(Input{Head: head, Reviews: []Review{approved("ann")}, NoChecks: true, Required: []Required{{Name: "build"}}})
+	if len(got) != 1 || !strings.Contains(got[0], `"build"`) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestARequiredCheckBoundToAnAppNeedsThatApp(t *testing.T) {
+	need := []Required{{Name: "build", App: 5}}
+	for name, c := range map[string]struct {
+		check Check
+		want  string
+	}{
+		"its app":       {Check{Name: "build", App: 5, Done: true, Conclusion: "success"}, ""},
+		"another app":   {Check{Name: "build", App: 6, Done: true, Conclusion: "success"}, "from app 5) is missing"},
+		"commit status": {Check{Name: "build", Status: true, Done: true, Conclusion: "success"}, "only a commit status"},
+	} {
+		got := strings.Join(Unmet(need, []Check{c.check}), "\n")
+		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
+func TestRequiredNamesCannotCarryControlCharacters(t *testing.T) {
+	got := Unmet([]Required{{Name: "a\x1b[2Jb"}}, nil)
+	if len(got) != 1 || strings.ContainsRune(got[0], 0x1b) {
+		t.Errorf("got %q", got)
+	}
+}

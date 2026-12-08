@@ -81,6 +81,9 @@ func (e *startEnv) serveGate(sha, runs, statuses, reviews string) {
 	e.pages["repos/acme/gh-mate/commits/"+sha+"/check-runs?per_page=100"] = runs
 	e.pages["repos/acme/gh-mate/commits/"+sha+"/status?per_page=100"] = statuses
 	e.pages["repos/acme/gh-mate/pulls/7/reviews?per_page=100"] = reviews
+	for _, branch := range []string{"develop", "main"} {
+		e.require(branch, "", "[]")
+	}
 }
 
 func TestFinishMergesPinnedToTheCheckedHeadDeletesTheBranchesAndLandsOnTheTarget(t *testing.T) {

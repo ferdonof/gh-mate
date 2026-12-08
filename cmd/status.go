@@ -21,7 +21,7 @@ func newStatus(d Deps) *cobra.Command {
 		Use:   "status",
 		Short: "Show where the current branch stands in the Gitflow lifecycle",
 		Long: "Shows, for the current branch: its type, base and target; its pull request (draft or ready, and the URL); " +
-			"the checks and the review decision; the commits it is ahead of and behind origin/<target>; " +
+			"the checks, the checks the target branch requires that are missing or have not passed, and the review decision; the commits it is ahead of and behind origin/<target>; " +
 			"and a warning if the PR is a merged release/* or hotfix/* whose tag does not exist yet.\n\n" +
 			"It only reads: nothing is written or changed.",
 		Args: cobra.NoArgs,
@@ -96,6 +96,8 @@ func orNone(s string) string {
 }
 
 func printChecksAndReview(out io.Writer, client *ghapi.Client, pr ghapi.PullRequest) error {
+	// An unreadable rule fails the command, after the rest was shown.
+	var rulesErr error
 	if pr.HeadSHA == "" {
 		fmt.Fprintln(out, "Checks: unknown (the head commit is not readable)")
 	} else {
@@ -119,6 +121,11 @@ func printChecksAndReview(out io.Writer, client *ghapi.Client, pr ghapi.PullRequ
 		} else {
 			fmt.Fprintf(out, "Checks: %d passed, %d failed, %d running\n", passed, failed, running)
 		}
+		var required []finish.Required
+		required, rulesErr = requiredChecks(client, pr.Base)
+		for _, line := range finish.Unmet(required, gateChecks(checks)) {
+			fmt.Fprintf(out, "  %s\n", line)
+		}
 	}
 	reviews, err := client.Reviews(pr.Number)
 	if err != nil {
@@ -139,7 +146,7 @@ func printChecksAndReview(out io.Writer, client *ghapi.Client, pr ghapi.PullRequ
 	default:
 		fmt.Fprintln(out, "Review: none yet")
 	}
-	return nil
+	return rulesErr
 }
 
 // position says how far the branch is from its target. A failed fetch is only

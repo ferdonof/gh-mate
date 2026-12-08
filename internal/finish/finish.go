@@ -3,13 +3,24 @@
 // reviews from the API and passes them in.
 package finish
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Check is one check run or commit status of the PR's head commit.
 type Check struct {
 	Name       string
 	Done       bool   // the check finished
 	Conclusion string // only meaningful when Done
+	App        int64  // the GitHub App of a check run; 0 when it is not known
+	Status     bool   // a commit status, which carries no App
+}
+
+// Required is a check the target branch asks for.
+type Required struct {
+	Name string
+	App  int64 // the GitHub App that must report it; 0 for any
 }
 
 // Review is one review of the PR, in the order GitHub lists them (oldest first).
@@ -21,15 +32,18 @@ type Review struct {
 
 // Input is everything the gate looks at.
 type Input struct {
-	Draft   bool
-	Head    string // the commit that would be merged
-	Checks  []Check
-	Reviews []Review
+	Draft  bool
+	Head   string // the commit that would be merged
+	Checks []Check
+	// Required are the checks of the target branch's rules; no flag skips them.
+	Required []Required
+	Reviews  []Review
 	// Unreviewed allows a merge with no approving review, for repositories
 	// that do not require one. It never overrides a requested change.
 	Unreviewed bool
 	// NoChecks allows a merge when the commit has no check at all, for
-	// repositories without CI. It never overrides a check that exists.
+	// repositories without CI. It never overrides a check that exists or one
+	// that is required.
 	NoChecks bool
 	// Conflicts is the target branch the PR conflicts with, "" if none is known.
 	Conflicts string
@@ -52,7 +66,12 @@ func Gate(in Input) []string {
 	if len(in.Checks) == 0 && !in.NoChecks && in.Conflicts == "" {
 		missing = append(missing, "no check ran on the head commit; wait for CI to start, or pass --no-checks if this repository has none")
 	}
+	missing = append(missing, Unmet(in.Required, in.Checks)...)
 	for _, c := range in.Checks {
+		// A required check is already named above.
+		if slices.ContainsFunc(in.Required, func(r Required) bool { return r.metBy(c) }) {
+			continue
+		}
 		switch {
 		case !c.Done:
 			missing = append(missing, fmt.Sprintf("check %q is not finished", c.Name))
@@ -69,6 +88,46 @@ func Gate(in Input) []string {
 		missing = append(missing, "no approving review of the head commit by an owner, member or collaborator; get one, or pass --unreviewed if this repository does not require it")
 	}
 	return missing
+}
+
+// metBy reports whether c is a report of this requirement, passed or not.
+func (r Required) metBy(c Check) bool {
+	return c.Name == r.Name && (r.App == 0 || c.App == r.App)
+}
+
+// Unmet says which required checks are missing or did not pass, one line for
+// each. Every report of a required check must have passed. When an App is
+// required, only a check run of that App counts: GitHub does not say which App
+// set a commit status, so it is never taken as proof.
+func Unmet(required []Required, checks []Check) []string {
+	var out []string
+	for _, r := range required {
+		found, status, problem := false, false, ""
+		for _, c := range checks {
+			status = status || (c.Status && c.Name == r.Name)
+			if !r.metBy(c) {
+				continue
+			}
+			found = true
+			switch {
+			case c.Done && !passing(c.Conclusion):
+				problem = fmt.Sprintf("did not pass (%q)", c.Conclusion)
+			case !c.Done && problem == "":
+				problem = "is not finished"
+			}
+		}
+		switch {
+		case !found && r.App != 0 && status:
+			out = append(out, fmt.Sprintf("required check %q must come from app %d, and only a commit status reports it, which GitHub does not attribute to an app", r.Name, r.App))
+		case !found && r.App != 0:
+			out = append(out, fmt.Sprintf("required check %q (from app %d) is missing on the head commit", r.Name, r.App))
+		case !found:
+			out = append(out, fmt.Sprintf("required check %q is missing on the head commit", r.Name))
+		case problem != "":
+			out = append(out, fmt.Sprintf("required check %q %s", r.Name, problem))
+		}
+	}
+	return out
 }
 
 // Reviewed counts the approvals of head and lists who still has changes

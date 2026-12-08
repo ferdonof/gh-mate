@@ -209,12 +209,12 @@ En un monorepo (varios servicios), un hotfix nombra primero su servicio: `gh mat
 Muestra, para la rama actual:
 - el tipo, la base y el destino;
 - el número de la PR, su estado (draft o lista) y su URL;
-- el resumen de checks y el estado de la revisión;
+- el resumen de checks, los checks requeridos que faltan o no pasaron y el estado de la revisión;
 - los commits adelante y atrás respecto de `origin/<destino>`;
 - un aviso si la PR es una `release/*` o `hotfix/*` ya mergeada y su tag todavía no existe.
 
 **Estado de la implementación de `status` y `ready` (2026-12-06, probado en GitHub real):**
-- **`status`** solo lee. Muestra el tipo, la base y el destino; la PR (draft, lista o mergeada) con su URL; los checks (`N passed, N failed, N running`, contando check runs y estados de commit); la decisión de revisión; y los commits por delante y por detrás de `origin/<destino>` (hace un `fetch` del destino; si falla lo dice y sigue). Los commits se muestran también con la PR mergeada, y aunque fallen las consultas de checks o revisiones (en ese caso termina con error). En una rama fuera del modelo explica la forma `<tipo>/<nombre>`. Si la PR es un `release/*` o `hotfix/*` ya mergeado, avisa mientras el tag no exista y dice qué ejecutar.
+- **`status`** solo lee. Muestra el tipo, la base y el destino; la PR (draft, lista o mergeada) con su URL; los checks (`N passed, N failed, N running`, contando check runs y estados de commit) y, debajo, cada check requerido del destino de la PR que falta o no pasó (como en `finish`); la decisión de revisión; y los commits por delante y por detrás de `origin/<destino>` (hace un `fetch` del destino; si falla lo dice y sigue). Los commits se muestran también con la PR mergeada, y aunque fallen las consultas de checks, reglas o revisiones (en ese caso termina con error). En una rama fuera del modelo explica la forma `<tipo>/<nombre>`. Si la PR es un `release/*` o `hotfix/*` ya mergeado, avisa mientras el tag no exista y dice qué ejecutar.
 - **`ready`** usa la mutación GraphQL con el mismo token que verificó la cuenta; el id de la PR viaja como variable, nunca dentro del texto de la consulta. Una PR que ya está lista no se toca. `gh mate finish` ya no remite a este comando por error: el aviso de draft ahora dice "márcala como lista".
 - **Pendiente:** `status` no muestra el detalle de cada check, ni lista todas las PRs del usuario (eso es el panel).
 
@@ -242,14 +242,19 @@ Marca la PR en draft como lista para revisión. La API REST no lo permite; usa l
 **Estado de la implementación de `finish` (2026-12-06, probado con tests y contra GitHub real):**
 - **Antes de mergear** valida las reglas del modelo (las mismas que `check`), que no sea draft, que ningún check haya fallado ni esté en curso (check runs y estados de commit), que nadie haya pedido cambios y que haya una aprobación del commit de cabeza hecha por un owner, miembro o colaborador (una aprobación de un commit anterior, o de cualquier otra persona, no cuenta; un cambio pedido bloquea venga de quien venga). Si falta algo lo lista y **no escribe nada**. Una lista de checks o de reviews que no cabe en una página es un error, nunca un pase.
 - **Una PR con conflictos** se informa como tal, con `gh mate update` como salida. GitHub no ejecuta CI para ella, así que `finish` no dice que se espere. Mientras GitHub no haya calculado el estado, no se asume nada.
-- **Un commit sin ningún check detiene el merge:** puede que CI todavía no los haya registrado. `--no-checks` lo permite, para repositorios sin CI; nunca salta un check fallido o en curso. Un check que se registra tarde, cuando otros ya pasaron, no se detecta.
+- **Un commit sin ningún check detiene el merge:** puede que CI todavía no los haya registrado. `--no-checks` lo permite, para repositorios sin CI; nunca salta un check fallido, en curso o requerido. Un check no requerido que se registra tarde, cuando otros ya pasaron, no se detecta.
 - **`--unreviewed`** permite mergear sin aprobación, para repositorios que no la exigen. Nunca salta un cambio pedido. Es una decisión mía pendiente de confirmar: el diseño dice "la revisión esté aprobada" y esto lo mantiene por defecto.
 - **El merge va atado al commit revisado** (`sha` de la cabeza). Si la rama se movió después de los checks, GitHub lo rechaza.
 - **Solo ramas del propio repositorio:** una PR desde un fork se rechaza, y `develop` nunca se mergea ni se borra.
 - **Un solo repositorio:** todos los comandos rechazan un clon cuyo `origin` haga push a otro repositorio.
 - **Desde el merge nada se deshace.** La rama remota se borra con `--force-with-lease` sobre el commit mergeado: si alguien le pusheó después, se conserva. Si falla el borrado es un aviso. Si falla `tag`, el error dice que ya está mergeada y que hay que ejecutar `gh mate tag --pr <n>`.
 - **Local:** si el clon está en esa rama y limpio, cambia al destino (`develop` tras un hotfix) y lo adelanta con `--ff-only`; si tiene cambios sin commitear se queda en la rama y avisa. Desde otra rama no cambia de sitio. En los dos casos borra la copia local, pero únicamente si su punta es la que se mergeó; si tiene commits sin mergear la conserva y avisa.
-- **Pendiente:** la lista de checks *requeridos* (hoy cuenta todos), y `--auto` (merge cuando pasen los checks).
+- **Checks requeridos:** además de bloquear ante cualquier check fallido o en curso, todo check que exija la rama destino debe estar en el commit de cabeza y haber pasado (`success`, `neutral` o `skipped`); se nombra cada uno que no, también con `--dry-run`, y ninguna opción lo salta.
+    - **Dónde se leen,** ambos sin permisos de administración: `repos/{owner}/{repo}/branches/{branch}` (`protection.required_status_checks`, protección clásica; el endpoint `/protection` exige permisos de administración y no se usa) y `repos/{owner}/{repo}/rules/branches/{branch}` (rulesets activos del repositorio y de la organización).
+    - **Ligados a una App:** un requisito ligado a una GitHub App solo lo cumple un check run de esa App con ese nombre. GitHub no dice qué App puso un estado de commit, así que un requisito ligado que solo se informa como estado detiene el merge.
+    - **Falla en cerrado:** un error, una respuesta sin los campos esperados o 100 reglas o más detienen el comando. La única excepción es el 403 "Upgrade to GitHub Pro or make this repository public to enable this feature" de la lectura de rulesets: ese plan no tiene reglas. Un servidor sin el endpoint de rulesets (404) es un error.
+    - **Fuera de alcance:** las reglas que exigen otra cosa que un status check con nombre (workflows obligatorios, code scanning, despliegues). GitHub las aplica al mergear, salvo que la cuenta se salte el ruleset.
+- **Pendiente:** `--auto` (merge cuando pasen los checks).
 
 ### `gh mate tag [--pr <número>]`
 
