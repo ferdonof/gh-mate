@@ -84,3 +84,20 @@ func TestStartResumesAReleaseThatHasMainMergedIn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The clone's copy may be clean while origin's carries the other base.
+func TestStartLooksAtTheCopyOnOriginTooForTheWrongBase(t *testing.T) {
+	e := newStartEnv(t)
+	e.pages[cfgDevelop] = "HTTP 404"
+	e.serverCommit(t, "develop", "only-develop.txt", "x")
+	e.workBranch(t, "hotfix/crash", "main")
+	gitIn(t, e.dir, "fetch", "-q", "origin")
+	gitIn(t, e.dir, "switch", "-q", "--detach", "hotfix/crash")
+	gitIn(t, e.dir, "merge", "-q", "--no-ff", "-m", "merge develop", "origin/develop")
+	gitIn(t, e.dir, "push", "-q", "origin", "HEAD:hotfix/crash")
+	gitIn(t, e.dir, "switch", "-q", "develop")
+	err := e.run(false, "", "start", "hotfix", "crash", "--branch-only")
+	if err == nil || !strings.Contains(err.Error(), "was not created from") {
+		t.Errorf("err = %v", err)
+	}
+}

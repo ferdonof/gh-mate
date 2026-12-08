@@ -30,7 +30,8 @@ func TestDropRemovesOnlyWhatWasWrittenForThePR(t *testing.T) {
 	block := Section("", "2.0.1", "2026-01-01", "2.0.0", []Entry{crash})
 	for name, c := range map[string]struct{ in, want string }{
 		"its own section":         {"# Changelog\n\n" + block + "\n" + old, "# Changelog\n\n" + old},
-		"an intro below it":       {Insert("All notable changes.\n\n- one rule\n", block), "# Changelog\n\nAll notable changes.\n\n- one rule\n"},
+		"an intro above it":       {Insert("# Changelog\n\nAll notable changes.\n\n- one rule\n", block), "# Changelog\n\nAll notable changes.\n\n- one rule\n\n"},
+		"notes added by hand":     {block + "\n### Notes\nrestart it\n", "## 2.0.1 - 2026-01-01\n\n### Fixes\n\n### Notes\nrestart it\n"},
 		"a section with others":   {old + "- hotfix/crash (#6)\n", old},
 		"two with the same title": {"## 2.0.1 - a\n\n### Fixes\n- hotfix/other (#8)\n\n" + block, "## 2.0.1 - a\n\n### Fixes\n- hotfix/other (#8)\n\n"},
 	} {
@@ -41,5 +42,13 @@ func TestDropRemovesOnlyWhatWasWrittenForThePR(t *testing.T) {
 		if got := Drop(c.in, "", version, crash); got != c.want {
 			t.Errorf("%s: got %q", name, got)
 		}
+	}
+}
+
+// The introduction of a changelog stays above every version.
+func TestInsertPutsTheSectionBelowTheIntroduction(t *testing.T) {
+	got := Insert("# Changelog\n\nAll notable changes.\n\n## 1.0.0 - x\n", "## 1.0.1 - y\n")
+	if want := "# Changelog\n\nAll notable changes.\n\n## 1.0.1 - y\n\n## 1.0.0 - x\n"; got != want {
+		t.Errorf("got %q", got)
 	}
 }

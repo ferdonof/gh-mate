@@ -1,7 +1,6 @@
 package changelog
 
 import (
-	"slices"
 	"strings"
 )
 
@@ -34,9 +33,9 @@ func Listed(doc, service string, e Entry) []string {
 	return out
 }
 
-// Drop takes the PR out of the sections of a version. A section as gh mate writes
-// it for one hotfix goes whole; from any other only the line of the PR does.
-// Text below it, such as the introduction of the file, is never touched.
+// Drop takes the PR out of the sections of a version. A section that holds just
+// what gh mate writes for one hotfix goes whole; from any other only the line of
+// the PR does, so that text added to it stays under its version.
 func Drop(doc, service, version string, e Entry) string {
 	in := strings.SplitAfter(doc, "\n")
 	blank := func(i int) bool { return i >= len(in) || strings.TrimSpace(in[i]) == "" }
@@ -46,13 +45,16 @@ func Drop(doc, service, version string, e Entry) string {
 		l := in[i]
 		if strings.HasPrefix(l, "## ") {
 			inside = strings.HasPrefix(l, heading(service, version))
-			own := inside && i+3 < len(in) && blank(i+1) && strings.TrimSpace(in[i+2]) == "### Fixes" &&
-				lists(in[i+3], e) && blank(i+4)
-			if own {
-				for i += 3; i+1 < len(in) && blank(i+1); i++ {
+			if inside && i+3 < len(in) && blank(i+1) && strings.TrimSpace(in[i+2]) == "### Fixes" && lists(in[i+3], e) {
+				end := i + 4
+				for end < len(in) && blank(end) {
+					end++
 				}
-				inside = false
-				continue
+				// Nothing else before the next version or the end of the file.
+				if end == len(in) || strings.HasPrefix(in[end], "## ") {
+					i, inside = end-1, false
+					continue
+				}
 			}
 		}
 		if inside && lists(l, e) {
@@ -60,5 +62,5 @@ func Drop(doc, service, version string, e Entry) string {
 		}
 		out = append(out, l)
 	}
-	return strings.Join(slices.Clip(out), "")
+	return strings.Join(out, "")
 }

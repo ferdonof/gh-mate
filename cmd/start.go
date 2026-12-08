@@ -256,18 +256,26 @@ func fromItsBase(r gitops.Repo, p plan.Plan, other string) error {
 			return err
 		}
 	}
-	if !local {
+	// Both copies: either one may carry what the other does not.
+	var copies []bool // true for origin's
+	if local {
+		copies = append(copies, false)
+	}
+	if remote {
 		if err := r.Fetch(p.Branch); err != nil {
 			return err
 		}
+		copies = append(copies, true)
 	}
-	n, err := r.Foreign(p.Branch, !local, p.Base, other)
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		return fmt.Errorf("%s carries %d commit(s) of %s that %s does not have, so it was not created from %s; nothing was changed: recreate it from %s, or use another name",
-			p.Branch, n, other, p.Base, p.Base, p.Base)
+	for _, onOrigin := range copies {
+		n, err := r.Foreign(p.Branch, onOrigin, p.Base, other)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return fmt.Errorf("%s carries %d commit(s) of %s that %s does not have, so it was not created from %s; nothing was changed: recreate it from %s, or use another name",
+				p.Branch, n, other, p.Base, p.Base, p.Base)
+		}
 	}
 	return nil
 }
@@ -478,7 +486,13 @@ func writeHotfixChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitop
 	}
 	own := changelog.Entry{Number: number, Head: p.Branch}
 	drop := func(doc string) string {
-		for _, v := range changelog.Listed(doc, p.Service, own) {
+		versions := changelog.Listed(doc, p.Service, own)
+		// Taken out only if it ends up listed: the section of the next version
+		// may be another hotfix's, and is left as it is.
+		if _, there := changelog.Extract(doc, p.Service, p.Version.String()); there && !slices.Contains(versions, p.Version.String()) {
+			return doc
+		}
+		for _, v := range versions {
 			if v != p.Version.String() && slices.Contains(tags, prefix+v) {
 				doc = changelog.Drop(doc, p.Service, v, own)
 			}
@@ -490,7 +504,7 @@ func writeHotfixChangelog(notes io.Writer, d Deps, client *ghapi.Client, r gitop
 			[]changelog.Entry{own}), nil
 	})
 	if err == nil && !added && !strings.Contains(kept, fmt.Sprintf("(#%d)", number)) {
-		fmt.Fprintf(notes, "note: %s already has a section for %s that does not list #%d; it was left as it is (is an earlier hotfix still untagged?)\n",
+		fmt.Fprintf(notes, "note: %s already has a section for %s that does not list #%d; it was left as it is: is an earlier hotfix still untagged? If not, move the line of this PR by hand\n",
 			changelogFile, p.Version, number)
 	}
 	return err

@@ -92,18 +92,22 @@ func Section(service, version, date, previous string, entries []Entry) string {
 
 const title = "# Changelog\n\n"
 
-// Insert puts a section at the top of the document, below its title, so the
-// newest version comes first.
+// Insert puts a section above the other versions, below the title and whatever
+// introduces the file, so the newest version comes first.
 func Insert(doc, section string) string {
 	switch {
 	case strings.TrimSpace(doc) == "":
 		return title + section
 	case strings.HasPrefix(doc, "# Changelog"):
 		rest := strings.TrimLeft(strings.TrimPrefix(doc, "# Changelog"), "\n")
-		if rest == "" {
+		switch at := strings.Index("\n"+rest, "\n## "); {
+		case rest == "":
 			return title + section
+		case at < 0: // only an introduction
+			return title + strings.TrimRight(rest, "\n") + "\n\n" + section
+		default:
+			return title + rest[:at] + section + "\n" + rest[at:]
 		}
-		return title + section + "\n" + rest
 	}
 	return title + section + "\n" + doc
 }
