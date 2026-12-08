@@ -105,22 +105,74 @@ func TestTagTwiceCreatesNothingTheSecondTime(t *testing.T) {
 	}
 }
 
+// mergedSync serves a sync PR already merged into base, with head as its tip.
+func (e *startEnv) mergedSync(base, head string) {
+	q := url.Values{"head": {"acme:automated/sync-billing-1.5.0"}, "state": {"all"}, "per_page": {"100"}}
+	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = fmt.Sprintf(`[{"number":12,"state":"closed","merged_at":"2026-12-06T10:00:00Z","html_url":"https://github.com/acme/gh-flow/pull/12","head":{"ref":"automated/sync-billing-1.5.0","sha":%q},"base":{"ref":%q}}]`, head, base)
+}
+
 // A merged sync PR leaves no open one behind, and GitHub deletes its branch.
-// Opening another would be refused, as there is nothing left to bring.
+// Opening another would be refused, as there is nothing left to bring. Its tip
+// is the release commit, or a later one where conflicts were solved.
 func TestTagDoesNotRepeatASyncPRThatWasMerged(t *testing.T) {
+	for name, tc := range map[string]struct{ head, compare string }{
+		"the release commit": {head: mergeSHA},
+		"conflicts solved":   {head: oldSHA, compare: `{"status":"ahead"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+			e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA, "billing/1.5.0", mergeSHA)
+			e.serveTagSteps(true, false, "[]")
+			e.mergedSync("develop", tc.head)
+			e.pages["repos/acme/gh-flow/compare/"+mergeSHA+"..."+oldSHA+"?per_page=1"] = tc.compare
+			if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
+				t.Fatal(err)
+			}
+			if len(e.posts) != 0 {
+				t.Errorf("nothing is left to create: %v", e.posts)
+			}
+			if out := e.out.String(); !strings.Contains(out, "Sync PR #12 (main -> develop) is already merged") {
+				t.Errorf("output = %q", out)
+			}
+		})
+	}
+}
+
+// A merged PR with the same branch name did not bring this release if it went
+// elsewhere, or if it is from an earlier release of the same version.
+func TestTagOpensTheSyncPRWhenTheMergedOneDidNotBringTheRelease(t *testing.T) {
+	for name, tc := range map[string]struct{ base, compare string }{
+		"another target": {base: "main"},
+		"redone version": {base: "develop", compare: `{"status":"diverged"}`},
+		"older tip":      {base: "develop", compare: `{"status":"behind"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+			e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA, "billing/1.5.0", mergeSHA)
+			e.serveTagSteps(true, false, "[]")
+			e.mergedSync(tc.base, oldSHA)
+			e.pages["repos/acme/gh-flow/compare/"+mergeSHA+"..."+oldSHA+"?per_page=1"] = tc.compare
+			if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
+				t.Fatal(err)
+			}
+			if len(e.posts) != 2 || !strings.HasPrefix(e.posts[1], pullsPost+" ") {
+				t.Errorf("posts = %v", e.posts)
+			}
+		})
+	}
+}
+
+func TestTagCreatesNoSyncPRWhenItCannotTellWhatTheMergedOneBrought(t *testing.T) {
 	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
 	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA, "billing/1.5.0", mergeSHA)
 	e.serveTagSteps(true, false, "[]")
-	q := url.Values{"head": {"acme:automated/sync-billing-1.5.0"}, "state": {"all"}, "per_page": {"100"}}
-	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = `[{"number":12,"state":"closed","merged_at":"2026-12-06T10:00:00Z","html_url":"https://github.com/acme/gh-flow/pull/12","head":{"ref":"automated/sync-billing-1.5.0"},"base":{"ref":"develop"}}]`
-	if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
-		t.Fatal(err)
+	e.mergedSync("develop", oldSHA)
+	e.pages["repos/acme/gh-flow/compare/"+mergeSHA+"..."+oldSHA+"?per_page=1"] = "HTTP 500"
+	if err := e.run(false, "", "tag", "--pr", "7"); err == nil {
+		t.Error("expected an error")
 	}
 	if len(e.posts) != 0 {
-		t.Errorf("nothing is left to create: %v", e.posts)
-	}
-	if out := e.out.String(); !strings.Contains(out, "Sync PR #12 (main -> develop) is already merged") {
-		t.Errorf("output = %q", out)
+		t.Errorf("posts = %v", e.posts)
 	}
 }
 

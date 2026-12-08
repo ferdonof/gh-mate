@@ -258,7 +258,7 @@ sobre otro commit, se detiene con error. Después de esto, el deploy parte del t
 - **Repetirlo:** un tag que ya está sobre ese commit se conserva; el resto de pasos se crean solo si faltan. Un hotfix que se repite encuentra su propio tag en vez de incrementar otra vez.
 - **Hotfix:** solo con cero o un servicio en `.gh-flow`. Con varios servicios falla, porque a qué servicio pertenece un hotfix sigue siendo una decisión abierta (§10).
 - **PR de sincronización:** `automated/sync-<servicio>-<versión>` se crea en el commit de merge y la PR se abre lista para revisión, hacia `develop`.
-- **Release notes:** salen del `CHANGELOG.md` (ver *Registro de cambios*). `finish` llama a `tag` automáticamente. Repetir `tag` después de mergear la PR de sincronización la informa y no crea nada; una cerrada sin mergear se abre de nuevo.
+- **Release notes:** salen del `CHANGELOG.md` (ver *Registro de cambios*). `finish` llama a `tag` automáticamente. Repetir `tag` después de mergear la PR de sincronización la informa y no crea nada, siempre que esa PR llevara el commit de la release; una cerrada sin mergear se abre de nuevo.
 
 ### `gh flow abort [--yes]`
 

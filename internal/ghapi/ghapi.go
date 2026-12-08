@@ -648,6 +648,30 @@ func (c *Client) PullRequestsForBranch(branch string) ([]PullRequest, error) {
 	return prs, nil
 }
 
+// Contains reports whether head has commit in its history. Both are full
+// hashes. Anything GitHub does not clearly answer is an error.
+func (c *Client) Contains(head, commit string) (bool, error) {
+	if !shaPattern.MatchString(head) || !shaPattern.MatchString(commit) {
+		return false, fmt.Errorf("cannot compare %q with %q: not full commit hashes", head, commit)
+	}
+	if head == commit {
+		return true, nil
+	}
+	var out struct {
+		Status string `json:"status"`
+	}
+	if err := c.rest.Get("repos/"+c.repo+"/compare/"+commit+"..."+head+"?per_page=1", &out); err != nil {
+		return false, fmt.Errorf("comparing %s with %s: %w", commit[:12], head[:12], err)
+	}
+	switch out.Status {
+	case "ahead", "identical":
+		return true, nil
+	case "behind", "diverged":
+		return false, nil
+	}
+	return false, fmt.Errorf("comparing %s with %s: GitHub did not say how they relate", commit[:12], head[:12])
+}
+
 // PullCommits returns the subjects of the commits of a PR.
 // A full page is an error: a commit that was not read must never count as a pass.
 func (c *Client) PullCommits(number int) ([]string, error) {

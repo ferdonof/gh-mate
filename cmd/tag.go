@@ -163,8 +163,10 @@ func releaseName(r release.Result) string {
 }
 
 // ensureSyncPR makes sure the release reaches develop: it returns the sync PR
-// that is open or already merged, and otherwise creates its branch and PR. One
-// closed without merging brought nothing, so it does not count.
+// that is open or already merged, and otherwise creates its branch and PR. A
+// merged one counts only if it brought this release commit: the branch name
+// alone repeats when a version is released again. One closed without merging
+// brought nothing.
 func ensureSyncPR(client *ghapi.Client, r release.Result, main string) (ghapi.PullRequest, error) {
 	pr, err := client.PullRequestForBranch(r.SyncBranch)
 	switch {
@@ -178,7 +180,14 @@ func ensureSyncPR(client *ghapi.Client, r release.Result, main string) (ghapi.Pu
 		return ghapi.PullRequest{}, err
 	}
 	for _, p := range past {
-		if p.Merged && p.Base == model.Develop {
+		if !p.Merged || p.Base != model.Develop {
+			continue
+		}
+		brought, err := client.Contains(p.HeadSHA, r.Commit)
+		if err != nil {
+			return ghapi.PullRequest{}, err
+		}
+		if brought {
 			return p, nil
 		}
 	}
