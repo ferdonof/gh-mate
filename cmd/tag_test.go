@@ -62,6 +62,8 @@ func (e *startEnv) serveTagSteps(releaseExists, branchExists bool, syncPRs strin
 	}
 	q := url.Values{"head": {"acme:automated/sync-billing-1.5.0"}, "state": {"open"}, "per_page": {"100"}}
 	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = syncPRs
+	q.Set("state", "all")
+	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = syncPRs
 }
 
 func TestTagCreatesTheTagTheReleaseAndTheSyncPR(t *testing.T) {
@@ -100,6 +102,40 @@ func TestTagTwiceCreatesNothingTheSecondTime(t *testing.T) {
 	}
 	if len(e.posts) != 0 {
 		t.Errorf("a rerun must not write anything: %v", e.posts)
+	}
+}
+
+// A merged sync PR leaves no open one behind, and GitHub deletes its branch.
+// Opening another would be refused, as there is nothing left to bring.
+func TestTagDoesNotRepeatASyncPRThatWasMerged(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA, "billing/1.5.0", mergeSHA)
+	e.serveTagSteps(true, false, "[]")
+	q := url.Values{"head": {"acme:automated/sync-billing-1.5.0"}, "state": {"all"}, "per_page": {"100"}}
+	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = `[{"number":12,"state":"closed","merged_at":"2026-12-06T10:00:00Z","html_url":"https://github.com/acme/gh-flow/pull/12","head":{"ref":"automated/sync-billing-1.5.0"},"base":{"ref":"develop"}}]`
+	if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("nothing is left to create: %v", e.posts)
+	}
+	if out := e.out.String(); !strings.Contains(out, "Sync PR #12 (main -> develop) is already merged") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+// One closed without merging left develop without the release: it is opened again.
+func TestTagReopensASyncPRThatWasClosedUnmerged(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA, "billing/1.5.0", mergeSHA)
+	e.serveTagSteps(true, true, "[]")
+	q := url.Values{"head": {"acme:automated/sync-billing-1.5.0"}, "state": {"all"}, "per_page": {"100"}}
+	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = `[{"number":11,"state":"closed","head":{"ref":"automated/sync-billing-1.5.0"},"base":{"ref":"develop"}}]`
+	if err := e.run(false, "", "tag", "--pr", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 1 || !strings.HasPrefix(e.posts[0], pullsPost+" ") {
+		t.Errorf("posts = %v", e.posts)
 	}
 }
 
@@ -185,7 +221,9 @@ func TestTagHotfix(t *testing.T) {
 	e.pages[tagsBilling] = tagRefs("billing/1.5.0", oldSHA)
 	e.pages["repos/acme/gh-flow/releases/tags/billing/1.5.1"] = "HTTP 404"
 	e.pages["repos/acme/gh-flow/git/ref/heads/automated/sync-billing-1.5.1"] = "HTTP 404"
-	q := url.Values{"head": {"acme:automated/sync-billing-1.5.1"}, "state": {"open"}, "per_page": {"100"}}
+	q := url.Values{"head": {"acme:automated/sync-billing-1.5.1"}, "state": {"all"}, "per_page": {"100"}}
+	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = "[]"
+	q.Set("state", "open")
 	e.pages["repos/acme/gh-flow/pulls?"+q.Encode()] = "[]"
 	e.postPages[refsPost], e.postPages[releasesPost] = `{}`, `{"id":1}`
 	e.pages[changelogAt(mergeSHA)] = "HTTP 404"

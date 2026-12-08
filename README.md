@@ -3,7 +3,7 @@
 `gh flow` is a GitHub CLI extension that guides developers through the Gitflow branch lifecycle.
 
 **Status:** first implementation. The local commands below work. The GitHub Action that runs `gh flow check` in CI was
-tried on github.com. GitHub Enterprise and branch protection rules are not verified.
+and branch protection were tried on github.com. GitHub Enterprise is not verified.
 
 ## Install
 

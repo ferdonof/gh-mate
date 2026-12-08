@@ -130,7 +130,11 @@ func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest
 	if err != nil {
 		return again(err)
 	}
-	fmt.Fprintf(out, "Sync PR #%d (%s -> %s): %s\n", syncPR.Number, cfg.Main, model.Develop, Sanitize(syncPR.URL))
+	state := ""
+	if syncPR.Merged {
+		state = " is already merged"
+	}
+	fmt.Fprintf(out, "Sync PR #%d (%s -> %s)%s: %s\n", syncPR.Number, cfg.Main, model.Develop, state, Sanitize(syncPR.URL))
 	return nil
 }
 
@@ -158,8 +162,26 @@ func releaseName(r release.Result) string {
 	return fmt.Sprintf("%s %s", r.Service, r.Version)
 }
 
-// ensureSyncPR makes sure the sync branch and its PR to develop exist.
+// ensureSyncPR makes sure the release reaches develop: it returns the sync PR
+// that is open or already merged, and otherwise creates its branch and PR. One
+// closed without merging brought nothing, so it does not count.
 func ensureSyncPR(client *ghapi.Client, r release.Result, main string) (ghapi.PullRequest, error) {
+	pr, err := client.PullRequestForBranch(r.SyncBranch)
+	switch {
+	case err == nil:
+		return pr, nil
+	case !errors.Is(err, ghapi.ErrNoPullRequest):
+		return ghapi.PullRequest{}, err
+	}
+	past, err := client.PullRequestsForBranch(r.SyncBranch)
+	if err != nil {
+		return ghapi.PullRequest{}, err
+	}
+	for _, p := range past {
+		if p.Merged && p.Base == model.Develop {
+			return p, nil
+		}
+	}
 	exists, err := client.BranchExists(r.SyncBranch)
 	if err != nil {
 		return ghapi.PullRequest{}, err
@@ -168,13 +190,6 @@ func ensureSyncPR(client *ghapi.Client, r release.Result, main string) (ghapi.Pu
 		if err := client.CreateBranch(r.SyncBranch, r.Commit); err != nil {
 			return ghapi.PullRequest{}, err
 		}
-	}
-	pr, err := client.PullRequestForBranch(r.SyncBranch)
-	switch {
-	case err == nil:
-		return pr, nil
-	case !errors.Is(err, ghapi.ErrNoPullRequest):
-		return ghapi.PullRequest{}, err
 	}
 	return client.CreatePullRequest(ghapi.NewPullRequest{
 		Title: fmt.Sprintf("chore: sync %s into %s after %s", main, model.Develop, r.Tag),

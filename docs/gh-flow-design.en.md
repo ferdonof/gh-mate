@@ -1,6 +1,6 @@
 # `gh flow`: branch lifecycle tool, design
 
-As of 2026-12-06. **Design draft, not implemented.**
+As of 2026-12-08. **Implemented in part:** the implementation status notes say what is built and what is pending.
 
 ## 1. Goal
 
@@ -257,7 +257,7 @@ not part of `gh flow`.
 - **Repeating it:** a tag already on that commit is kept; the other steps are created only if missing. A repeated hotfix finds its own tag instead of incrementing again.
 - **Hotfix:** only with zero or one service in `.gh-flow`. With several services it fails, because which service a hotfix belongs to is still an open decision (§10).
 - **Sync PR:** `automated/sync-<service>-<version>` is created at the merge commit and the PR is opened ready for review, into `develop`.
-- **Release notes:** they come from `CHANGELOG.md` (see *Changelog*). `finish` calls `tag` automatically. **Pending:** if the sync PR was already merged, repeating `tag` tries to open it again.
+- **Release notes:** they come from `CHANGELOG.md` (see *Changelog*). `finish` calls `tag` automatically. Repeating `tag` after the sync PR was merged reports it and creates nothing; one closed without merging is opened again.
 
 ### `gh flow abort [--yes]`
 

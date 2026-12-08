@@ -322,6 +322,7 @@ func releaseFinish(t *testing.T) (*startEnv, string) {
 		e.pages["repos/acme/gh-flow/git/ref/heads/automated/sync-billing-1.5.0"] = "HTTP 404"
 		q := e.prList("automated/sync-billing-1.5.0")
 		e.pages[q] = "[]"
+		e.pages[strings.Replace(q, "state=open", "state=all", 1)] = "[]"
 	}
 	return e, branch
 }
@@ -364,6 +365,7 @@ func TestFinishAHotfixLandsOnDevelop(t *testing.T) {
 		e.pages["repos/acme/gh-flow/releases/tags/billing/1.4.1"] = "HTTP 404"
 		e.pages["repos/acme/gh-flow/git/ref/heads/automated/sync-billing-1.4.1"] = "HTTP 404"
 		e.pages[e.prList("automated/sync-billing-1.4.1")] = "[]"
+		e.pages[strings.Replace(e.prList("automated/sync-billing-1.4.1"), "state=open", "state=all", 1)] = "[]"
 	}
 	if err := e.run(false, "", "finish", "--pr", "7"); err != nil {
 		t.Fatal(err)
