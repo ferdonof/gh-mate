@@ -31,6 +31,8 @@ type Input struct {
 	// NoChecks allows a merge when the commit has no check at all, for
 	// repositories without CI. It never overrides a check that exists.
 	NoChecks bool
+	// Conflicts is the target branch the PR conflicts with, "" if none is known.
+	Conflicts string
 }
 
 // Gate returns what stands between the PR and the merge; empty means it may
@@ -42,8 +44,12 @@ func Gate(in Input) []string {
 	if in.Draft {
 		missing = append(missing, "the PR is a draft; mark it ready for review first")
 	}
-	// CI that has not registered its checks yet looks the same as no CI.
-	if len(in.Checks) == 0 && !in.NoChecks {
+	if in.Conflicts != "" {
+		missing = append(missing, fmt.Sprintf("the PR has conflicts with %q; run gh flow update on its branch, solve them and push", in.Conflicts))
+	}
+	// CI that has not registered its checks yet looks the same as no CI. With
+	// conflicts GitHub does not run it, so there is nothing to wait for.
+	if len(in.Checks) == 0 && !in.NoChecks && in.Conflicts == "" {
 		missing = append(missing, "no check ran on the head commit; wait for CI to start, or pass --no-checks if this repository has none")
 	}
 	for _, c := range in.Checks {

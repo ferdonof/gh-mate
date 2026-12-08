@@ -225,6 +225,7 @@ Marks the draft PR ready for review. The REST API does not allow it; it uses the
 
 **Implementation status of `finish` (2026-12-06, tested, also against real GitHub):**
 - **Before merging** it validates the model rules (the same as `check`), that the PR is not a draft, that no check failed or is still running (check runs and commit statuses), that nobody requested changes and that there is an approval of the head commit by an owner, member or collaborator (an approval of an earlier commit, or by anyone else, does not count; a requested change blocks whoever asked). If anything is missing it lists it and **writes nothing**. A list of checks or reviews that does not fit in one page is an error, never a pass.
+- **A PR with conflicts** is reported as such, with `gh flow update` as the way out. GitHub runs no CI for it, so `finish` does not say to wait for one. While GitHub has not computed the state, nothing is assumed.
 - **A commit with no check at all stops the merge:** CI may simply not have registered them yet. `--no-checks` allows it, for repositories without CI; it never skips a failed or running check. A check that registers late, after others already passed, is not detected.
 - **`--unreviewed`** allows a merge with no approval, for repositories that do not require one. It never skips a requested change. This is my decision, still to confirm: the design says "the review is approved" and this keeps that as the default.
 - **The merge is pinned to the checked commit** (the head `sha`). If the branch moved after the checks, GitHub refuses.

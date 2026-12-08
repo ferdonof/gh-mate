@@ -430,3 +430,41 @@ func TestFinishWithAConventionSquashesUnderThePRTitle(t *testing.T) {
 		t.Errorf("puts = %v, want %s", e.puts, want)
 	}
 }
+
+// A conflicting PR gets no CI run, so waiting for one never ends. The list of
+// PRs does not say it conflicts: only the PR itself does.
+func TestFinishSaysAConflictingPRNeedsTheConflictsSolved(t *testing.T) {
+	for name, runs := range map[string]string{"no check ran": `{"total_count":0,"check_runs":[]}`, "old checks are green": greenRuns} {
+		t.Run(name, func(t *testing.T) {
+			e, tip := finishEnv(t)
+			e.serveGate(tip, runs, `{"total_count":0,"statuses":[]}`, approval(tip))
+			e.pages["repos/acme/gh-flow/pulls/7"] = strings.Replace(openPR(featBranch, "develop", tip, false), `{`, `{"mergeable":false,`, 1)
+			if err := e.run(false, "", "finish"); err == nil {
+				t.Fatal("must stop")
+			}
+			out := e.out.String()
+			if !strings.Contains(out, `the PR has conflicts with "develop"`) || !strings.Contains(out, "gh flow update") {
+				t.Errorf("output: %s", out)
+			}
+			if strings.Contains(out, "wait for CI") || strings.Contains(out, "--no-checks") {
+				t.Errorf("waiting or skipping CI does not solve a conflict: %s", out)
+			}
+			if len(e.puts)+len(e.posts) != 0 {
+				t.Errorf("nothing may be written: %v %v", e.puts, e.posts)
+			}
+		})
+	}
+}
+
+// GitHub answers null while it has not computed it: that is not a conflict.
+func TestFinishDoesNotCallAnUnknownStateAConflict(t *testing.T) {
+	e, tip := finishEnv(t)
+	e.serveGate(tip, `{"total_count":0,"check_runs":[]}`, `{"total_count":0,"statuses":[]}`, approval(tip))
+	e.pages["repos/acme/gh-flow/pulls/7"] = strings.Replace(openPR(featBranch, "develop", tip, false), `{`, `{"mergeable":null,`, 1)
+	if err := e.run(false, "", "finish"); err == nil {
+		t.Fatal("must stop")
+	}
+	if out := e.out.String(); !strings.Contains(out, "wait for CI") || strings.Contains(out, "conflicts") {
+		t.Errorf("output: %s", out)
+	}
+}

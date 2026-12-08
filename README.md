@@ -100,7 +100,7 @@ Declare it in `.gh-flow`:
   ```
 
 `finish` merges nothing, and lists what is missing, when the PR is a draft or breaks the branch model, a check failed
-or is still running, somebody requested changes, or:
+or is still running, it has conflicts with its target (solve them with `gh flow update`), somebody requested changes, or:
 
 - the head commit has no check at all, which is also how it looks before CI starts. Pass `--no-checks` if the
   repository has no CI.

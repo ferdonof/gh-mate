@@ -105,6 +105,9 @@ type PullRequest struct {
 	// differs from the base repository).
 	HeadSHA  string
 	HeadRepo string
+	// Conflicts is true only when GitHub says the PR cannot be merged. Only
+	// reading one PR tells: lists do not, and it is unknown while computed.
+	Conflicts bool
 }
 
 type prJSON struct {
@@ -113,12 +116,13 @@ type prJSON struct {
 	State   string `json:"state"`
 	Merged  bool   `json:"merged"`
 	// The list endpoints have no "merged"; merged_at is set exactly when merged.
-	MergedAt *string `json:"merged_at"`
-	Title    string  `json:"title"`
-	MergeSHA *string `json:"merge_commit_sha"`
-	Draft    bool    `json:"draft"`
-	NodeID   string  `json:"node_id"`
-	Head     struct {
+	MergedAt  *string `json:"merged_at"`
+	Title     string  `json:"title"`
+	MergeSHA  *string `json:"merge_commit_sha"`
+	Draft     bool    `json:"draft"`
+	NodeID    string  `json:"node_id"`
+	Mergeable *bool   `json:"mergeable"`
+	Head      struct {
 		Ref  string `json:"ref"`
 		SHA  string `json:"sha"`
 		Repo *struct {
@@ -134,7 +138,7 @@ type prJSON struct {
 }
 
 func (p prJSON) pr() PullRequest {
-	out := PullRequest{URL: p.HTMLURL, Number: p.Number, State: p.State, Merged: p.Merged || p.MergedAt != nil, Title: p.Title, Head: p.Head.Ref, Base: p.Base.Ref, Draft: p.Draft}
+	out := PullRequest{URL: p.HTMLURL, Number: p.Number, State: p.State, Merged: p.Merged || p.MergedAt != nil, Title: p.Title, Head: p.Head.Ref, Base: p.Base.Ref, Draft: p.Draft, Conflicts: p.Mergeable != nil && !*p.Mergeable}
 	if nodeIDPattern.MatchString(p.NodeID) {
 		out.NodeID = p.NodeID
 	}
