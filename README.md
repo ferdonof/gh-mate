@@ -59,8 +59,9 @@ draft PR titled "Create login system". Accents are dropped from the branch, and 
 `--branch-only` creates just the local branch; run the same command without it to open the PR. Quote a name that has
 characters your shell reads. Run `gh flow <command> --help` for the details.
 
-`--dry-run` shows what `start`, `finish`, `abort` or `cleanup` would do, after the same checks as the real run. It writes
-nothing to GitHub or origin and leaves your branches and files as they are; it may `git fetch`. It never asks anything.
+`--dry-run` shows what `start`, `finish`, `abort` or `cleanup` would do. It writes nothing to GitHub or origin and leaves
+your branches and files as they are; it may `git fetch`. It stops where the real run would refuse up front, but it never
+asks for confirmation, and what only shows while writing is not simulated (for a release, building the changelog).
 
 ### Repository setup
 

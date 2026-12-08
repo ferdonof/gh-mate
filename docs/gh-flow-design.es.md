@@ -379,7 +379,7 @@ de esta lista entra solo si sirve a ese objetivo.
 | Capacidad | Posible uso en `gh flow` |
 |---|---|
 | Dashboard | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort`. Es la parte más cara y ningún requisito (R1–R8) la pide |
-| Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort` y `cleanup`, sin pushear, mergear ni borrar nada. Mismas comprobaciones que la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch` |
+| Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort` y `cleanup`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog de la release no se genera |
 | Salida JSON | Scripts, CI y el `dashboard` |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |

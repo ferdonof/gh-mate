@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -70,7 +71,7 @@ func TestDryRunFinishSaysWhatItWouldMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wants(t, out, "Would merge PR #7 into develop (squash)", "Would delete the remote branch "+featBranch, "Would switch the clone to develop and delete the local branch", "Dry run: nothing was changed")
+	wants(t, out, "Would merge PR #7 into develop (squash)", "Would delete the remote branch "+featBranch, "Would switch the clone to develop and update it", "Would delete the local branch "+featBranch, "Dry run: nothing was changed")
 }
 
 // The same gate as the real run: not ready is not ready.
@@ -129,4 +130,39 @@ func TestReadOnlyClientRefusesEveryWrite(t *testing.T) {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
+}
+
+func TestDryRunStartRefusesABranchBusyInAnotherWorktree(t *testing.T) {
+	for _, extra := range [][]string{nil, {"--branch-only"}} {
+		e := newStartEnv(t)
+		e.serve("feature/create-login")
+		gitIn(t, e.dir, "worktree", "add", "-q", "-b", "feature/create-login", filepath.Join(t.TempDir(), "other"), "origin/develop")
+		_, err := dryRun(t, e, append([]string{"start", "feature", "create login"}, extra...)...)
+		if err == nil || !strings.Contains(err.Error(), "another worktree") {
+			t.Errorf("%v: err = %v", extra, err)
+		}
+	}
+}
+
+// A branch left on origin with nothing over its base still gets the commit.
+func TestDryRunStartMentionsTheEmptyCommitOfARemoteOnlyBranch(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("feature/create-login")
+	gitIn(t, e.dir, "push", "-q", "origin", "origin/develop:refs/heads/feature/create-login")
+	out, err := dryRun(t, e, "start", "feature", "create login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, out, "Would check out origin's branch", "Would add an empty commit")
+}
+
+// With unmerged local commits finish still leaves the branch, but keeps it.
+func TestDryRunFinishSaysItLeavesABranchItKeeps(t *testing.T) {
+	e, _ := finishEnv(t)
+	gitIn(t, e.dir, "commit", "-q", "--allow-empty", "-m", "only here")
+	out, err := dryRun(t, e, "finish")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, out, "Would switch the clone to develop", "Would keep the local branch "+featBranch)
 }

@@ -23,7 +23,7 @@ func newStart(d Deps) *cobra.Command {
 	var title string
 	var branchOnly, dry bool
 	c := &cobra.Command{
-		Use:   "start <type> <name in words> | start release [<service>] <major|minor|patch> [--dry-run]",
+		Use:   "start [--dry-run] <type> <name in words> | start [--dry-run] release [<service>] <major|minor|patch>",
 		Short: "Start a branch of the Gitflow model and open its draft PR",
 		Long: "Starts a feature, bugfix, chore or hotfix branch, or a release. Write the name in words: " +
 			"gh flow start feature/create login system (or: start feature create login system) makes the branch " +

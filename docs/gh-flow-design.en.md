@@ -378,7 +378,7 @@ below gets in only if it serves that goal.
 | Capability | Possible use in `gh flow` |
 |---|---|
 | Dashboard | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort`. It is the most expensive part and no requirement (R1–R8) asks for it |
-| Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort` and `cleanup` would do without pushing, merging or deleting anything. Same checks as the real run, no prompts, a read-only API client; it may `git fetch` |
+| Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort` and `cleanup` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The release changelog is not built |
 | JSON output | Scripts, CI and the `dashboard` |
 | Create the PR ready for review | Opt out of the draft default when needed |
 | Exact branch name | Override the generated name, still validated against the §4 pattern |

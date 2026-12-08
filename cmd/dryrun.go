@@ -64,6 +64,19 @@ func describeStart(out io.Writer, r gitops.Repo, p plan.Plan, open ghapi.PullReq
 	empty := false // whether start would have to add the empty commit
 	switch {
 	case local:
+		cur, err := r.Current()
+		if err != nil {
+			return err
+		}
+		if cur != p.Branch {
+			busy, err := r.BusyElsewhere(p.Branch)
+			if err != nil {
+				return err
+			}
+			if busy {
+				return fmt.Errorf("%s is checked out in another worktree, so this clone cannot switch to it", p.Branch)
+			}
+		}
 		fmt.Fprintf(out, "Would switch to the local branch %s\n", p.Branch)
 		ahead, err := r.Ahead(p.Branch, p.Base)
 		if err != nil {
@@ -72,6 +85,20 @@ func describeStart(out io.Writer, r gitops.Repo, p plan.Plan, open ghapi.PullReq
 		empty = ahead == 0
 	case remote:
 		fmt.Fprintf(out, "Would check out origin's branch %s\n", p.Branch)
+		if err := r.Fetch(p.Branch); err != nil {
+			return err
+		}
+		tip, err := r.RemoteTip(p.Branch)
+		if err != nil {
+			return err
+		}
+		base, err := r.RemoteTip(p.Base)
+		if err != nil {
+			return err
+		}
+		if empty, err = r.IsAncestor(tip, base); err != nil {
+			return err
+		}
 	default:
 		fmt.Fprintf(out, "Would create the branch %s from %s\n", p.Branch, p.Base)
 		empty = true
@@ -119,15 +146,18 @@ func describeFinish(out io.Writer, dir string, pr ghapi.PullRequest, method, lan
 		if err != nil {
 			return err
 		}
-		switch {
-		case cur == pr.Head && r.Clean() != nil:
-			fmt.Fprintf(out, "Would leave the clone on %s: it has uncommitted changes\n", pr.Head)
-		case tip != pr.HeadSHA:
-			fmt.Fprintf(out, "Would keep the local branch %s: it has commits that would not be merged\n", pr.Head)
-		case cur == pr.Head:
-			fmt.Fprintf(out, "Would switch the clone to %s and delete the local branch %s\n", landing, pr.Head)
-		default:
+		if cur == pr.Head {
+			if r.Clean() != nil {
+				fmt.Fprintf(out, "Would leave the clone on %s: it has uncommitted changes\n", pr.Head)
+				fmt.Fprintln(out, dryRunDone)
+				return nil
+			}
+			fmt.Fprintf(out, "Would switch the clone to %s and update it\n", landing)
+		}
+		if tip == pr.HeadSHA {
 			fmt.Fprintf(out, "Would delete the local branch %s\n", pr.Head)
+		} else {
+			fmt.Fprintf(out, "Would keep the local branch %s: it has commits that would not be merged\n", pr.Head)
 		}
 	}
 	fmt.Fprintln(out, dryRunDone)
