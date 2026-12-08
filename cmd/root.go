@@ -213,3 +213,19 @@ func Sanitize(s string) string {
 	}
 	return b.String()
 }
+
+// SanitizeError is Sanitize for an error message, which may span lines: git
+// explains itself that way. Every line after the first is indented, so text
+// from outside cannot pass for a line of gh flow's own output. A lone carriage
+// return stays unprintable, because it would overwrite the line.
+func SanitizeError(s string) string {
+	s = strings.NewReplacer("\r\n", "\n", "\t", "    ").Replace(s)
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = Sanitize(line)
+		if i > 0 && line != "" {
+			lines[i] = "  " + lines[i]
+		}
+	}
+	return strings.Join(lines, "\n")
+}

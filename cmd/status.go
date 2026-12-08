@@ -147,12 +147,12 @@ func printChecksAndReview(out io.Writer, client *ghapi.Client, pr ghapi.PullRequ
 func position(warn, out io.Writer, dir, branch, target string) {
 	r := gitops.Repo{Dir: dir}
 	if err := r.Fetch(target); err != nil {
-		fmt.Fprintf(warn, "note: could not fetch %s, so the position is unknown: %s\n", target, Sanitize(err.Error()))
+		fmt.Fprintf(warn, "note: could not fetch %s, so the position is unknown: %s\n", target, SanitizeError(err.Error()))
 		return
 	}
 	ahead, behind, err := r.AheadBehind(branch, target)
 	if err != nil {
-		fmt.Fprintf(warn, "note: could not compare with %s: %s\n", target, Sanitize(err.Error()))
+		fmt.Fprintf(warn, "note: could not compare with %s: %s\n", target, SanitizeError(err.Error()))
 		return
 	}
 	fmt.Fprintf(out, "Commits: %d ahead, %d behind origin/%s\n", ahead, behind, target)
@@ -185,7 +185,7 @@ func tagStatus(out io.Writer, client *ghapi.Client, pr ghapi.PullRequest) {
 	}
 	switch {
 	case err != nil:
-		fmt.Fprintf(out, "Warning: cannot tell whether the tag exists: %s\n", Sanitize(err.Error()))
+		fmt.Fprintf(out, "Warning: cannot tell whether the tag exists: %s\n", SanitizeError(err.Error()))
 	case res.AlreadyTagged:
 		fmt.Fprintf(out, "Tag %s is on the merge commit\n", res.Tag)
 	default:

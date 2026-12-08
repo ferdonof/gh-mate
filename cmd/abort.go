@@ -160,7 +160,7 @@ func newAbort(d Deps) *cobra.Command {
 				return fmt.Errorf("could not switch to %s: %w", base, err)
 			}
 			if err := repo.FastForward(base); err != nil {
-				fmt.Fprintf(c.ErrOrStderr(), "warning: %s was not updated: %s\n", base, Sanitize(err.Error()))
+				fmt.Fprintf(c.ErrOrStderr(), "warning: %s was not updated: %s\n", base, SanitizeError(err.Error()))
 			}
 			if err := repo.DeleteLocal(branch, head); err != nil {
 				return err

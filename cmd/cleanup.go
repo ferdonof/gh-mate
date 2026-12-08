@@ -109,7 +109,7 @@ func newCleanup(d Deps) *cobra.Command {
 			for _, f := range done {
 				// Only if it still is where it was when it was listed.
 				if err := repo.DeleteLocal(f.branch, f.tip); err != nil {
-					fmt.Fprintf(c.ErrOrStderr(), "warning: %s\n", Sanitize(err.Error()))
+					fmt.Fprintf(c.ErrOrStderr(), "warning: %s\n", SanitizeError(err.Error()))
 					failed++
 					continue
 				}

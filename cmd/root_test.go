@@ -539,3 +539,20 @@ func (e *env) input(stdin string) io.Reader {
 	}
 	return strings.NewReader(stdin)
 }
+
+// git explains itself over several lines. They are kept, indented so that
+// nothing inside an error can pass for a line of gh flow's own output.
+func TestSanitizeErrorKeepsTheLinesIndented(t *testing.T) {
+	for in, want := range map[string]string{
+		"one line":                  "one line",
+		"first\nsecond\n\nfourth\n": "first\n  second\n\n  fourth",
+		"windows\r\nending":         "windows\n  ending",
+		"error:\n\tfile.go":         "error:\n      file.go",
+		"overwrite\rthis":           "overwrite?this",
+		"colour \x1b[31m\nbell\a":   "colour ?[31m\n  bell?",
+	} {
+		if got := SanitizeError(in); got != want {
+			t.Errorf("SanitizeError(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -142,7 +142,7 @@ func newFinish(d Deps) *cobra.Command {
 			// is reported with the command that finishes the job.
 			// Leased to the merged head: a push that came after it is kept.
 			if err := (gitops.Repo{Dir: d.Dir}).DeleteRemote(pr.Head, pr.HeadSHA); err != nil {
-				fmt.Fprintf(errOut, "warning: the remote branch %s was kept, because it moved after the merge or the push was refused; look at it and delete it yourself if nothing there is needed: %s\n", pr.Head, Sanitize(err.Error()))
+				fmt.Fprintf(errOut, "warning: the remote branch %s was kept, because it moved after the merge or the push was refused; look at it and delete it yourself if nothing there is needed: %s\n", pr.Head, SanitizeError(err.Error()))
 			} else {
 				fmt.Fprintf(out, "Remote branch %s deleted\n", pr.Head)
 			}
@@ -191,7 +191,7 @@ func landLocally(warn, out io.Writer, dir string, pr ghapi.PullRequest, landing 
 		return
 	}
 	if err := r.Fetch(landing); err != nil {
-		fmt.Fprintf(warn, "warning: could not fetch %s: %s\n", landing, Sanitize(err.Error()))
+		fmt.Fprintf(warn, "warning: could not fetch %s: %s\n", landing, SanitizeError(err.Error()))
 		return
 	}
 	exists, err := r.LocalExists(landing)
@@ -206,7 +206,7 @@ func landLocally(warn, out io.Writer, dir string, pr ghapi.PullRequest, landing 
 		err = r.FastForward(landing)
 	}
 	if err != nil {
-		fmt.Fprintf(warn, "warning: could not bring the clone to %s: %s\n", landing, Sanitize(err.Error()))
+		fmt.Fprintf(warn, "warning: could not bring the clone to %s: %s\n", landing, SanitizeError(err.Error()))
 		return
 	}
 	fmt.Fprintf(out, "Clone is on %s, up to date\n", landing)
@@ -215,7 +215,7 @@ func landLocally(warn, out io.Writer, dir string, pr ghapi.PullRequest, landing 
 
 func deleteLocal(warn, out io.Writer, r gitops.Repo, pr ghapi.PullRequest) {
 	if err := r.DeleteLocal(pr.Head, pr.HeadSHA); err != nil {
-		fmt.Fprintf(warn, "warning: %s\n", Sanitize(err.Error()))
+		fmt.Fprintf(warn, "warning: %s\n", SanitizeError(err.Error()))
 		return
 	}
 	fmt.Fprintf(out, "Local branch %s deleted\n", pr.Head)
