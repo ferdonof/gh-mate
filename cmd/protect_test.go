@@ -43,7 +43,7 @@ func TestInitProtectRequiresAPRAndTheCheckOnlyWhereItCanRun(t *testing.T) {
 	if fmt.Sprint(e.puts) != fmt.Sprint(want) {
 		t.Errorf("puts = %v\nwant %v", e.puts, want)
 	}
-	if !strings.Contains(e.out.String(), "main is protected without the check") {
+	if !strings.Contains(e.out.String(), "main is protected without the check, because the CI workflow is not on it yet; once it is there and has passed, add the check") {
 		t.Errorf("must say what is missing: %s", e.out)
 	}
 }

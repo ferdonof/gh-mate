@@ -350,7 +350,7 @@ func (i installer) requirableCheck(branch string) (check string, missing gap, er
 	}
 	rest, ok := strings.CutPrefix(string(data), workflowBefore)
 	if !found || !ok || !revisionPattern.MatchString(strings.TrimSuffix(rest, "\n")) {
-		return "", gap{"the CI workflow is not on it yet", "is"}, nil
+		return "", gap{"the CI workflow is not on it yet", "is there and has passed"}, nil
 	}
 	passed, err := i.api.Passed(path.Base(workflowPath))
 	if err != nil {
