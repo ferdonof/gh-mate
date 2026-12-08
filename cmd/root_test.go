@@ -115,6 +115,10 @@ func (e *env) Get(path string, resp interface{}) error {
 	e.calls = append(e.calls, path)
 	body, ok := e.pages[path]
 	// No test repository has the file of the old name unless it says so.
+	// Nor a PR template, nor a changelog on the server.
+	if !ok && (strings.Contains(strings.ToLower(path), "/pull_request_template.md?") || strings.Contains(path, "/contents/CHANGELOG.md?")) {
+		return &api.HTTPError{StatusCode: 404, Message: "stub"}
+	}
 	if !ok && strings.Contains(path, "/contents/.gh-flow?") {
 		return &api.HTTPError{StatusCode: 404, Message: "stub"}
 	}

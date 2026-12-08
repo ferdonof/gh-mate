@@ -208,6 +208,34 @@ func (r Repo) Ahead(branch, base string) (int, error) {
 	return n, nil
 }
 
+// Foreign counts the commits of the branch that origin/<other> has and
+// origin/<base> lacks. remote looks at origin's copy of the branch.
+func (r Repo) Foreign(branch string, remote bool, base, other string) (int, error) {
+	if err := validBranches(branch, base); err != nil {
+		return 0, err
+	}
+	if err := validBranch(other); err != nil {
+		return 0, err
+	}
+	tip := "refs/heads/" + branch
+	if remote {
+		tip = "refs/remotes/origin/" + branch
+	}
+	count := func(without ...string) (int, error) {
+		out, err := r.run(append([]string{"rev-list", "--count", tip}, without...)...)
+		if err != nil {
+			return 0, err
+		}
+		return strconv.Atoi(strings.TrimSpace(out))
+	}
+	beyondBase, err := count("^refs/remotes/origin/" + base)
+	if err != nil {
+		return 0, err
+	}
+	own, err := count("^refs/remotes/origin/"+base, "^refs/remotes/origin/"+other)
+	return beyondBase - own, err
+}
+
 // EmptyCommit commits nothing, so the branch differs from its base and GitHub
 // accepts a PR for it. It honours the user's signing configuration.
 func (r Repo) EmptyCommit(message string) error {

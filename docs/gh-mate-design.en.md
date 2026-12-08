@@ -199,7 +199,9 @@ In a monorepo (several services), a hotfix names its service first: `gh mate sta
 - **Release with no previous tag:** it fails and creates nothing, because the first version is an open decision (§10). Create the first tag by hand.
 - **Credentials:** `gh mate` uses the `gh` token for the API, but `git push` uses git's own credentials. If it fails, run `gh auth setup-git` or use an SSH remote; the command can be repeated.
 - **Interactive form (2026-12-08):** see *Interactive mode*. It only collects the arguments, so validation, `--title`, `--branch-only` and `--dry-run` work as when they are typed.
-- **Pending:** the PR template, and detecting that an existing branch was created from another base (today it is resumed as is). If the `release-type/*` label does not exist in the repository, what GitHub does when it is added is not verified.
+- **PR template (2026-12-08, tests only):** the first `pull_request_template.md` (or its uppercase name) in `.github/`, the root or `docs/` of the target branch is the body of the PR; a release keeps its version line above it. A template that cannot be read stops before anything is written. The `PULL_REQUEST_TEMPLATE/` folder of several templates is not read.
+- **Wrong base (2026-12-08, tests only):** an existing branch that carries commits of the other base (`develop` for a hotfix, the main branch for the rest) that its own base lacks is not resumed. A feature that merged the main branch before the sync reached `develop` is refused too.
+- **Pending:** if the `release-type/*` label does not exist in the repository, what GitHub does when it is added is not verified.
 
 ### `gh mate status`
 

@@ -83,6 +83,13 @@ func newStart(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			other := model.Develop
+			if p.Base == model.Develop {
+				other = cfg.Main
+			}
+			if err := fromItsBase(gitops.Repo{Dir: d.Dir}, p, other); err != nil {
+				return err
+			}
 			if branchOnly {
 				if p.Def.Kind == "release" {
 					return errors.New("a release needs its changelog and its PR; --branch-only is not for releases")
@@ -136,6 +143,20 @@ func newStart(d Deps) *cobra.Command {
 			if p.Def.Kind == "release" || (p.Def.Kind == "hotfix" && p.PreviousTag != "") {
 				if err := changelogWritable(gitops.Repo{Dir: d.Dir}); err != nil {
 					return err
+				}
+			}
+
+			if existing.Number == 0 {
+				template, err := prTemplate(client, p.Target)
+				if err != nil {
+					return err
+				}
+				switch {
+				case template == "":
+				case p.Def.Kind == "release":
+					p.Body += "\n\n" + template // it says which version this is
+				default:
+					p.Body = template
 				}
 			}
 
@@ -193,6 +214,58 @@ func newStart(d Deps) *cobra.Command {
 	c.Flags().BoolVar(&noInteractive, "no-interactive", false, "never ask: fail when an argument is missing")
 	addDryRun(c, &dry)
 	return c
+}
+
+// prTemplate is the repository's pull request template on branch, "" if it has
+// none. GitHub does not apply it to a PR opened through the API.
+func prTemplate(client *ghapi.Client, branch string) (string, error) {
+	for _, dir := range []string{".github/", "", "docs/"} {
+		for _, name := range []string{"pull_request_template.md", "PULL_REQUEST_TEMPLATE.md"} {
+			data, found, err := client.File(dir+name, branch)
+			if err != nil {
+				return "", err
+			}
+			if found {
+				return string(data), nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// fromItsBase refuses to resume a branch that carries commits of the other base:
+// its PR would take that work into a branch it was never meant to reach.
+func fromItsBase(r gitops.Repo, p plan.Plan, other string) error {
+	local, err := r.LocalExists(p.Branch)
+	if err != nil {
+		return err
+	}
+	remote, err := r.RemoteExists(p.Branch)
+	if err != nil || (!local && !remote) {
+		return err
+	}
+	if has, err := r.RemoteExists(other); err != nil || !has {
+		return err
+	}
+	for _, b := range []string{p.Base, other} {
+		if err := r.Fetch(b); err != nil {
+			return err
+		}
+	}
+	if !local {
+		if err := r.Fetch(p.Branch); err != nil {
+			return err
+		}
+	}
+	n, err := r.Foreign(p.Branch, !local, p.Base, other)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("%s carries %d commit(s) of %s that %s does not have, so it was not created from %s; nothing was changed: recreate it from %s, or use another name",
+			p.Branch, n, other, p.Base, p.Base, p.Base)
+	}
+	return nil
 }
 
 // switchToBranch leaves the clone on the branch of the plan, creating it from

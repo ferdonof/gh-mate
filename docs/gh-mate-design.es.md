@@ -202,7 +202,9 @@ En un monorepo (varios servicios), un hotfix nombra primero su servicio: `gh mat
 - **Release sin tag previo:** falla y no crea nada, porque la primera versión es una decisión abierta (§10). Hay que crear el primer tag a mano.
 - **Credenciales:** `gh mate` usa el token de `gh` para la API, pero `git push` usa las credenciales de `git`. Si falla, ejecuta `gh auth setup-git` o usa un remoto SSH; el comando se puede repetir.
 - **Formulario interactivo (2026-12-08):** ver *Modo interactivo*. Solo recoge los argumentos, así que la validación, `--title`, `--branch-only` y `--dry-run` funcionan igual que al escribirlos.
-- **Pendiente:** la plantilla de PR, y detectar que una rama existente se creó desde otra base (hoy se retoma tal cual). Si la label `release-type/*` no existe en el repositorio, el comportamiento de GitHub al añadirla no está verificado.
+- **Plantilla de PR (2026-12-08, solo con tests):** el primer `pull_request_template.md` (o su nombre en mayúsculas) de `.github/`, la raíz o `docs/` de la rama destino es el cuerpo de la PR; un release conserva encima su línea de versión. Una plantilla que no se puede leer detiene el comando antes de escribir nada. No se lee la carpeta `PULL_REQUEST_TEMPLATE/` de varias plantillas.
+- **Base equivocada (2026-12-08, solo con tests):** no se retoma una rama existente que lleva commits de la otra base (`develop` para un hotfix, la rama principal para el resto) que su base no tiene. También se rechaza una feature que haya mergeado la rama principal antes de que la sincronización llegue a `develop`.
+- **Pendiente:** si la label `release-type/*` no existe en el repositorio, el comportamiento de GitHub al añadirla no está verificado.
 
 ### `gh mate status`
 
