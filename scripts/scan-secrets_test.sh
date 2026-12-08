@@ -2,6 +2,11 @@
 # Self-test of scan-secrets.sh. Fake tokens are built at run time so this file
 # never contains one. Exit codes under test: 0 clean, 1 secret found, 2 scan error.
 set -uo pipefail
+# A git hook exports variables that bind git to its repository; the temporary
+# repositories below would read and write that one instead.
+vars="$(git rev-parse --local-env-vars)" || { echo "FAIL: cannot isolate from the surrounding repository" >&2; exit 1; }
+# shellcheck disable=SC2086 # one variable name per word
+unset $vars
 SCAN="$(cd "$(dirname "$0")" && pwd)/scan-secrets.sh"
 TOKEN="ghp_$(printf 'a%.0s' {1..36})"
 fails=0

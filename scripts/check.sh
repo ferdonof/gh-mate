@@ -43,7 +43,7 @@ step "govulncheck (known vulnerabilities in dependencies and the standard librar
 govulncheck ./...
 
 step "secret scanner self-test"
-./scripts/scan-secrets_test.sh
+./scripts/hook-env_test.sh # runs scan-secrets_test.sh
 
 step "release build self-test"
 ./scripts/build-release_test.sh
