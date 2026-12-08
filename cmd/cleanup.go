@@ -15,9 +15,9 @@ import (
 type finished struct{ branch, tip, why string }
 
 func newCleanup(d Deps) *cobra.Command {
-	var yes bool
+	var yes, dry bool
 	c := &cobra.Command{
-		Use:   "cleanup [--yes]",
+		Use:   "cleanup [--yes] [--dry-run]",
 		Short: "Delete local branches whose pull request is merged or closed",
 		Long: "Lists the local branches whose PR is merged or closed and asks before deleting them; --yes answers for you.\n\n" +
 			"A branch is only deleted when every one of its commits is in that PR: work that was never pushed is kept. " +
@@ -102,6 +102,10 @@ func newCleanup(d Deps) *cobra.Command {
 			for _, f := range done {
 				fmt.Fprintf(out, "  %s (%s)\n", f.branch, f.why)
 			}
+			if dry {
+				fmt.Fprintln(out, dryRunDone)
+				return nil
+			}
 			if err := confirm(c, d, yes, fmt.Sprintf("Delete these %d branch(es)?", len(done))); err != nil {
 				return err
 			}
@@ -122,5 +126,6 @@ func newCleanup(d Deps) *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&yes, "yes", false, "do not ask for confirmation")
+	addDryRun(c, &dry)
 	return c
 }

@@ -130,6 +130,9 @@ func NewRoot(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if isDryRun(c) {
+				conn.REST, conn.GraphQL = readOnlyREST{conn.REST}, readOnlyGraphQL{}
+			}
 			ctx := account.WithBinding(c.Context(), b)
 			ctx = context.WithValue(ctx, restKey{}, conn.REST)
 			c.SetContext(context.WithValue(ctx, gqlKey{}, conn.GraphQL))

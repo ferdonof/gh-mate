@@ -14,9 +14,9 @@ import (
 )
 
 func newAbort(d Deps) *cobra.Command {
-	var yes bool
+	var yes, dry bool
 	c := &cobra.Command{
-		Use:   "abort [--yes]",
+		Use:   "abort [--yes] [--dry-run]",
 		Short: "Close the pull request and delete the current branch",
 		Long: "Closes the PR of the current branch, deletes the branch on origin and in the clone, and returns to its base branch. " +
 			"It asks first, because commits that were never pushed are lost; --yes answers for you.\n\n" +
@@ -120,10 +120,22 @@ func newAbort(d Deps) *cobra.Command {
 
 			out := c.OutOrStdout()
 			if open {
-				fmt.Fprintf(out, "PR #%d will be closed: %s\n", pr.Number, Sanitize(pr.URL))
+				closing := "PR #%d will be closed: %s\n"
+				if dry {
+					closing = "Would close PR #%d: %s\n"
+				}
+				fmt.Fprintf(out, closing, pr.Number, Sanitize(pr.URL))
 			}
 			if unpushed > 0 {
 				fmt.Fprintf(out, "%s has %d commit(s) that were never pushed; they will be lost\n", branch, unpushed)
+			}
+			if dry {
+				if remote {
+					fmt.Fprintf(out, "Would delete the remote branch %s\n", branch)
+				}
+				fmt.Fprintf(out, "Would switch to %s and delete the local branch %s\n", base, branch)
+				fmt.Fprintln(out, dryRunDone)
+				return nil
 			}
 			if err := confirm(c, d, yes, fmt.Sprintf("Delete the branch %s?", branch)); err != nil {
 				return err
@@ -170,5 +182,6 @@ func newAbort(d Deps) *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&yes, "yes", false, "do not ask for confirmation")
+	addDryRun(c, &dry)
 	return c
 }

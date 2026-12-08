@@ -18,9 +18,9 @@ import (
 
 func newFinish(d Deps) *cobra.Command {
 	var number int
-	var unreviewed, noChecks bool
+	var unreviewed, noChecks, dry bool
 	c := &cobra.Command{
-		Use:   "finish [--pr <number>] [--unreviewed] [--no-checks]",
+		Use:   "finish [--pr <number>] [--unreviewed] [--no-checks] [--dry-run]",
 		Short: "Merge a ready pull request, delete its branch and tag a release or hotfix",
 		Long: "Checks that the PR follows the Gitflow model, is not a draft, has checks and none failed or is still running, " +
 			"has no conflicts, no requested change and has an approving review of its head commit by an owner, member or collaborator. If anything is missing it stops and lists it; nothing is written.\n\n" +
@@ -127,6 +127,15 @@ func newFinish(d Deps) *cobra.Command {
 				return fmt.Errorf("%d thing(s) stand in the way; nothing was merged", len(violations)+len(missing))
 			}
 
+			landing := pr.Base
+			if parsed.Kind == "hotfix" {
+				landing = model.Develop
+			}
+			tags := parsed.Kind == "release" || parsed.Kind == "hotfix"
+			if dry {
+				return describeFinish(out, d.Dir, pr, parsed.Def.Merge, landing, tags)
+			}
+
 			// The repository's settings choose the squash message otherwise, and
 			// could drop the title that was just checked.
 			title := ""
@@ -147,7 +156,7 @@ func newFinish(d Deps) *cobra.Command {
 				fmt.Fprintf(out, "Remote branch %s deleted\n", pr.Head)
 			}
 
-			if parsed.Kind == "release" || parsed.Kind == "hotfix" {
+			if tags {
 				merged, err := client.PullRequest(pr.Number)
 				if err == nil && !merged.Merged {
 					err = errors.New("the API does not report the PR as merged yet")
@@ -160,10 +169,6 @@ func newFinish(d Deps) *cobra.Command {
 				}
 			}
 
-			landing := pr.Base
-			if parsed.Kind == "hotfix" {
-				landing = model.Develop
-			}
 			landLocally(errOut, out, d.Dir, pr, landing)
 			return nil
 		},
@@ -171,6 +176,7 @@ func newFinish(d Deps) *cobra.Command {
 	c.Flags().IntVar(&number, "pr", 0, "number of the pull request (default: the open PR of the current branch)")
 	c.Flags().BoolVar(&unreviewed, "unreviewed", false, "merge without an approving review (a requested change still stops it)")
 	c.Flags().BoolVar(&noChecks, "no-checks", false, "merge a commit that has no checks (a failed or running check still stops it)")
+	addDryRun(c, &dry)
 	return c
 }
 

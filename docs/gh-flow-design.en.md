@@ -186,7 +186,7 @@ To start a release: `gh flow start release <service> <major|minor|patch>`.
 - **Clean tree:** only changes to **tracked** files count; untracked files do not prevent a branch switch.
 - **Release with no previous tag:** it fails and creates nothing, because the first version is an open decision (§10). Create the first tag by hand.
 - **Credentials:** `gh flow` uses the `gh` token for the API, but `git push` uses git's own credentials. If it fails, run `gh auth setup-git` or use an SSH remote; the command can be repeated.
-- **Pending:** the release `CHANGELOG.md` (T4), the interactive form, `--dry-run`, the PR template, and detecting that an existing branch was created from another base (today it is resumed as is). If the `release-type/*` label does not exist in the repository, what GitHub does when it is added is not verified.
+- **Pending:** the interactive form, the PR template, and detecting that an existing branch was created from another base (today it is resumed as is). If the `release-type/*` label does not exist in the repository, what GitHub does when it is added is not verified.
 
 ### `gh flow status`
 
@@ -233,7 +233,7 @@ Marks the draft PR ready for review. The REST API does not allow it; it uses the
 - **One repository:** every command refuses a clone whose `origin` pushes to another repository.
 - **Once merged, nothing is undone.** The remote branch is deleted with `--force-with-lease` on the merged commit: if somebody pushed to it afterwards it is kept. A failure deleting it is a warning. If `tag` fails, the error says it is merged and to run `gh flow tag --pr <n>`.
 - **Local:** only if the clone is on that branch and clean does it switch to the target (`develop` after a hotfix), fast-forward it with `--ff-only` and delete the local branch, and only if its tip is the one that was merged; with unmerged commits it keeps the branch and warns.
-- **Pending:** `--dry-run`, the list of *required* checks (today it counts all of them), and `--auto` (merge when the checks pass).
+- **Pending:** the list of *required* checks (today it counts all of them), and `--auto` (merge when the checks pass).
 
 ### `gh flow tag [--pr <number>]`
 
@@ -378,7 +378,7 @@ below gets in only if it serves that goal.
 | Capability | Possible use in `gh flow` |
 |---|---|
 | Dashboard | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort`. It is the most expensive part and no requirement (R1–R8) asks for it |
-| Simulation | Show what `start`, `finish`, `abort` and `cleanup` would do without pushing, merging or deleting anything |
+| Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort` and `cleanup` would do without pushing, merging or deleting anything. Same checks as the real run, no prompts, a read-only API client; it may `git fetch` |
 | JSON output | Scripts, CI and the `dashboard` |
 | Create the PR ready for review | Opt out of the draft default when needed |
 | Exact branch name | Override the generated name, still validated against the §4 pattern |

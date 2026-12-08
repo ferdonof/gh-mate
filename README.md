@@ -42,15 +42,15 @@ gh flow finish
 | Command | What it does |
 |---|---|
 | `init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]` | Registers the clone and offers the repository setup |
-| `start <type> <name in words> [--title <title>] [--branch-only]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
+| `start <type> <name in words> [--title <title>] [--branch-only] [--dry-run]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
 | `update [--rebase\|--merge]` | Brings the target branch in: rebase while draft, merge once ready |
 | `status` | Shows the branch, its PR, checks, review and position; read only |
 | `ready [--pr <n>]` | Marks the draft PR ready for review |
 | `check [--pr <n>]` | Validates a PR against the branch model |
-| `finish [--pr <n>] [--unreviewed] [--no-checks]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes |
-| `abort [--yes]` | Closes the PR and deletes the current branch, after asking |
-| `cleanup [--yes]` | Deletes local branches whose PR is merged or closed, after asking |
+| `finish [--pr <n>] [--unreviewed] [--no-checks] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes |
+| `abort [--yes] [--dry-run]` | Closes the PR and deletes the current branch, after asking |
+| `cleanup [--yes] [--dry-run]` | Deletes local branches whose PR is merged or closed, after asking |
 | `tag [--pr <n>]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
 | `commit-msg <file>` | For git's `commit-msg` hook: refuses direct commits on main, master or develop, and applies the commit convention |
 
@@ -58,6 +58,9 @@ Write the name in words: `gh flow start feature/create login system` makes the b
 draft PR titled "Create login system". Accents are dropped from the branch, and a long branch name is cut at a word.
 `--branch-only` creates just the local branch; run the same command without it to open the PR. Quote a name that has
 characters your shell reads. Run `gh flow <command> --help` for the details.
+
+`--dry-run` shows what `start`, `finish`, `abort` or `cleanup` would do, after the same checks as the real run. It writes
+nothing to GitHub or origin and leaves your branches and files as they are; it may `git fetch`. It never asks anything.
 
 ### Repository setup
 

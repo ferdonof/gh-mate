@@ -21,9 +21,9 @@ import (
 
 func newStart(d Deps) *cobra.Command {
 	var title string
-	var branchOnly bool
+	var branchOnly, dry bool
 	c := &cobra.Command{
-		Use:   "start <type> <name in words> | start release [<service>] <major|minor|patch>",
+		Use:   "start <type> <name in words> | start release [<service>] <major|minor|patch> [--dry-run]",
 		Short: "Start a branch of the Gitflow model and open its draft PR",
 		Long: "Starts a feature, bugfix, chore or hotfix branch, or a release. Write the name in words: " +
 			"gh flow start feature/create login system (or: start feature create login system) makes the branch " +
@@ -66,6 +66,9 @@ func newStart(d Deps) *cobra.Command {
 				if p.Def.Kind == "release" {
 					return errors.New("a release needs its changelog and its PR; --branch-only is not for releases")
 				}
+				if dry {
+					return describeStart(c.OutOrStdout(), gitops.Repo{Dir: d.Dir}, p, ghapi.PullRequest{}, true)
+				}
 				created, err := switchToBranch(gitops.Repo{Dir: d.Dir}, p)
 				if err != nil {
 					return err
@@ -89,6 +92,10 @@ func newStart(d Deps) *cobra.Command {
 				existing = ghapi.PullRequest{}
 			default:
 				return err
+			}
+
+			if dry {
+				return describeStart(c.OutOrStdout(), gitops.Repo{Dir: d.Dir}, p, existing, false)
 			}
 
 			created, err := prepareBranch(gitops.Repo{Dir: d.Dir}, p)
@@ -132,6 +139,7 @@ func newStart(d Deps) *cobra.Command {
 	}
 	c.Flags().StringVar(&title, "title", "", "PR title (default: the name as you typed it)")
 	c.Flags().BoolVar(&branchOnly, "branch-only", false, "only create the local branch: no commit, push or PR")
+	addDryRun(c, &dry)
 	return c
 }
 

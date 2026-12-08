@@ -188,7 +188,7 @@ Para iniciar una release: `gh flow start release <servicio> <major|minor|patch>`
 - **Árbol limpio:** solo cuentan los cambios en archivos **versionados**; los archivos sin seguimiento no impiden cambiar de rama.
 - **Release sin tag previo:** falla y no crea nada, porque la primera versión es una decisión abierta (§10). Hay que crear el primer tag a mano.
 - **Credenciales:** `gh flow` usa el token de `gh` para la API, pero `git push` usa las credenciales de `git`. Si falla, ejecuta `gh auth setup-git` o usa un remoto SSH; el comando se puede repetir.
-- **Pendiente:** el `CHANGELOG.md` de la release (T4), el formulario interactivo, `--dry-run`, la plantilla de PR, y detectar que una rama existente se creó desde otra base (hoy se retoma tal cual). Si la label `release-type/*` no existe en el repositorio, el comportamiento de GitHub al añadirla no está verificado.
+- **Pendiente:** el formulario interactivo, la plantilla de PR, y detectar que una rama existente se creó desde otra base (hoy se retoma tal cual). Si la label `release-type/*` no existe en el repositorio, el comportamiento de GitHub al añadirla no está verificado.
 
 ### `gh flow status`
 
@@ -235,7 +235,7 @@ Marca la PR en draft como lista para revisión. La API REST no lo permite; usa l
 - **Un solo repositorio:** todos los comandos rechazan un clon cuyo `origin` haga push a otro repositorio.
 - **Desde el merge nada se deshace.** La rama remota se borra con `--force-with-lease` sobre el commit mergeado: si alguien le pusheó después, se conserva. Si falla el borrado es un aviso. Si falla `tag`, el error dice que ya está mergeada y que hay que ejecutar `gh flow tag --pr <n>`.
 - **Local:** solo si el clon está en esa rama y limpio cambia al destino (`develop` tras un hotfix), lo adelanta con `--ff-only` y borra la rama local, pero únicamente si su punta es la que se mergeó; si tiene commits sin mergear la conserva y avisa.
-- **Pendiente:** `--dry-run`, la lista de checks *requeridos* (hoy cuenta todos), y `--auto` (merge cuando pasen los checks).
+- **Pendiente:** la lista de checks *requeridos* (hoy cuenta todos), y `--auto` (merge cuando pasen los checks).
 
 ### `gh flow tag [--pr <número>]`
 
@@ -379,7 +379,7 @@ de esta lista entra solo si sirve a ese objetivo.
 | Capacidad | Posible uso en `gh flow` |
 |---|---|
 | Dashboard | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort`. Es la parte más cara y ningún requisito (R1–R8) la pide |
-| Simulación | Mostrar qué harían `start`, `finish`, `abort` y `cleanup`, sin pushear, mergear ni borrar nada |
+| Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort` y `cleanup`, sin pushear, mergear ni borrar nada. Mismas comprobaciones que la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch` |
 | Salida JSON | Scripts, CI y el `dashboard` |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
