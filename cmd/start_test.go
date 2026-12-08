@@ -238,6 +238,7 @@ func TestStartStopsWhenThePRTargetsAnotherBranch(t *testing.T) {
 
 func TestStartHotfixBranchesFromMainAndLabelsThePR(t *testing.T) {
 	e := newStartEnv(t)
+	e.pages[cfgMain] = "HTTP 404"
 	e.serve("hotfix/ops-9-crash")
 	e.pages["repos/acme/gh-mate/git/matching-refs/tags/"] = `[]`
 	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(6, "hotfix/ops-9-crash", "main")

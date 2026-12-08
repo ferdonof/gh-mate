@@ -81,6 +81,7 @@ func hotfixEnv(t *testing.T, config, tagPath, tags string) *startEnv {
 	if config != "" {
 		e.pages[cfgDevelop] = base64File(config)
 	}
+	e.pages[cfgMain] = e.pages[cfgDevelop]
 	e.pages[e.prList("hotfix/crash")] = "[]"
 	e.pages[tagPath] = tags
 	e.postPages[pullsPost] = prJSON(6, "hotfix/crash", "main")
@@ -247,4 +248,37 @@ func TestDryRunStartHotfixSaysTheLabelsAndTheSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	wants(t, out, "no tag yet")
+}
+
+// check and tag read the main branch: a hotfix started with other services
+// would carry a label and a version they refuse.
+func TestStartHotfixRefusesServicesThatDifferOnMain(t *testing.T) {
+	e := hotfixEnv(t, "[services]\n    list = billing\n", allTags, "[]")
+	e.pages[cfgMain] = "HTTP 404"
+	before := gitIn(t, e.dir, "for-each-ref")
+	err := e.run(false, "", "start", "hotfix", "crash")
+	if err == nil || !strings.Contains(err.Error(), "same services on main and develop") {
+		t.Errorf("err = %v", err)
+	}
+	if len(e.posts) != 0 || gitIn(t, e.dir, "for-each-ref") != before {
+		t.Errorf("nothing may change: %v", e.posts)
+	}
+}
+
+// Refused before the branch is pushed or the PR opened, dry run included.
+func TestStartHotfixWithAnUntrackedChangelogChangesNothing(t *testing.T) {
+	for _, extra := range [][]string{nil, {"--dry-run"}} {
+		e := hotfixEnv(t, "", allTags, tagRefs("2.0.0", oldSHA))
+		if err := os.WriteFile(filepath.Join(e.dir, "CHANGELOG.md"), []byte("mine\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		before := gitIn(t, e.dir, "for-each-ref", "refs/heads")
+		err := e.run(false, "", append([]string{"start", "hotfix", "crash"}, extra...)...)
+		if err == nil || !strings.Contains(err.Error(), "not tracked") {
+			t.Errorf("%v: err = %v", extra, err)
+		}
+		if len(e.posts) != 0 || gitIn(t, e.dir, "for-each-ref", "refs/heads") != before {
+			t.Errorf("%v: nothing may change: %v", extra, e.posts)
+		}
+	}
 }

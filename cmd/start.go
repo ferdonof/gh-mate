@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -124,7 +125,16 @@ func newStart(d Deps) *cobra.Command {
 			}
 			// Read before anything is written: tags that cannot be read stop here.
 			if p.Def.Kind == "hotfix" {
+				if err := sameServices(client, cfg); err != nil {
+					return err
+				}
 				if err := p.NextPatch(client.Tags); err != nil {
+					return err
+				}
+			}
+			// A changelog that cannot be written stops before the push and the PR.
+			if p.Def.Kind == "release" || (p.Def.Kind == "hotfix" && p.PreviousTag != "") {
+				if err := changelogWritable(gitops.Repo{Dir: d.Dir}); err != nil {
 					return err
 				}
 			}
@@ -268,6 +278,49 @@ func readChangelog(dir string) (path, doc string, err error) {
 	return path, string(data), err
 }
 
+// changelogWritable refuses a CHANGELOG.md git does not track: rolling back
+// removes a file HEAD does not have, and only the user has that one.
+func changelogWritable(r gitops.Repo) error {
+	root, err := r.Root()
+	if err != nil {
+		return err
+	}
+	if _, _, err := readChangelog(root); err != nil {
+		return err // a symlink or an oversized file
+	}
+	switch _, err := os.Lstat(filepath.Join(root, changelogFile)); {
+	case os.IsNotExist(err):
+		return nil
+	case err != nil:
+		return err
+	}
+	tracked, err := (gitops.Repo{Dir: root}).Tracked(changelogFile)
+	if err != nil {
+		return err
+	}
+	if !tracked {
+		return fmt.Errorf("%s is not tracked by git: commit it or move it away first", changelogFile)
+	}
+	return nil
+}
+
+// sameServices refuses to start a hotfix when main, which check and tag read,
+// lists other services than develop, which start reads.
+func sameServices(client *ghapi.Client, develop config.Config) error {
+	data, _, err := client.File(".gh-mate", develop.Main)
+	if err != nil {
+		return err
+	}
+	main, err := config.Parse(data)
+	if err != nil {
+		return err
+	}
+	if !slices.EqualFunc(develop.Services, main.Services, strings.EqualFold) {
+		return fmt.Errorf(".gh-mate must list the same services on %s and %s before a hotfix", develop.Main, model.Develop)
+	}
+	return nil
+}
+
 // commitChangelog adds the section of the version of p to the CHANGELOG.md at
 // the root of the repository, commits it and pushes the branch. It is safe to
 // repeat: a section already there is left as it is, added is false and kept is
@@ -285,18 +338,8 @@ func commitChangelog(r gitops.Repo, p plan.Plan, section func() (string, error))
 	if body, ok := changelog.Extract(doc, p.Service, p.Version.String()); ok {
 		return body, false, nil
 	}
-	// Rolling back removes a file HEAD does not have, so an untracked one,
-	// which only the user has, is never written to.
-	if _, serr := os.Lstat(path); serr == nil {
-		tracked, err := r.Tracked(changelogFile)
-		if err != nil {
-			return "", false, err
-		}
-		if !tracked {
-			return "", false, fmt.Errorf("%s is not tracked by git: commit it or move it away first", changelogFile)
-		}
-	} else if !os.IsNotExist(serr) {
-		return "", false, serr
+	if err := changelogWritable(r); err != nil {
+		return "", false, err
 	}
 	text, err := section()
 	if err != nil {
