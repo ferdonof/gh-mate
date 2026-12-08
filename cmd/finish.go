@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -18,24 +19,34 @@ import (
 
 func newFinish(d Deps) *cobra.Command {
 	var number int
-	var unreviewed, noChecks, dry bool
+	var unreviewed, noChecks, dry, auto bool
+	var timeout time.Duration
 	c := &cobra.Command{
-		Use:   "finish [--pr <number>] [--unreviewed] [--no-checks] [--dry-run]",
+		Use:   "finish [--pr <number>] [--unreviewed] [--no-checks] [--auto [--timeout <duration>]] [--dry-run]",
 		Short: "Merge a ready pull request, delete its branch and tag a release or hotfix",
 		Long: "Checks that the PR follows the Gitflow model, is not a draft, has checks and none failed or is still running, " +
 			"has no conflicts, no requested change and has an approving review of its head commit by an owner, member or collaborator. If anything is missing it stops and lists it; nothing is written.\n\n" +
 			"Every check that the target branch requires (branch protection or rulesets) must also be on the head commit and have passed; " +
-			"if the rules cannot be read, it stops. A required check bound to an app counts only as a check run of that app.\n\n" +
+			"if the rules cannot be read, it stops. A required check bound to an app counts only as a report of that app.\n\n" +
 			"Then it merges the PR with the method of its type (squash, or a merge commit for a release), pinned to the head that was checked, " +
 			"so a branch that moved after the checks is refused. The server's rules still apply. It deletes the remote branch, unless somebody pushed to it after the merge, " +
 			"and for a release or hotfix it runs gh mate tag. Last, if the clone is on the branch and clean, it switches to the target " +
 			"(develop after a hotfix), fast-forwards it and deletes the local branch, unless that branch has commits that were not merged.\n\n" +
 			"Once the merge is done nothing is undone. If a later step fails, the error says which command finishes the job.\n\n" +
 			"--unreviewed allows a merge with no approving review, for repositories that do not require one. It never overrides a requested change.\n\n" +
+			"--auto waits, at most --timeout, while the only things in the way are checks that are running or have not shown up, " +
+			"reading the PR again every 20 seconds, and merges once they have been seen passing twice. Anything else stops it at once, " +
+			"and so does a new commit, a new base or a closed PR. It runs in this terminal: closing it, or Ctrl-C, merges nothing.\n\n" +
 			"--no-checks allows a merge when the head commit has no check at all, for repositories without CI. " +
 			"It never overrides a check that failed or is running, or a required check that is missing.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
+			if c.Flags().Changed("timeout") && !auto {
+				return errors.New("--timeout only goes with --auto")
+			}
+			if timeout <= 0 {
+				return errors.New("--timeout must be longer than zero")
+			}
 			b, ok := account.FromContext(c.Context())
 			rest, okRest := restFrom(c.Context())
 			if !ok || !okRest {
@@ -92,46 +103,17 @@ func newFinish(d Deps) *cobra.Command {
 			}
 
 			out, errOut := c.OutOrStdout(), c.ErrOrStderr()
-			violations, err := check.Validate(check.Input{Head: pr.Head, Base: pr.Base, Labels: pr.Labels, Config: cfg, Tags: client.Tags,
-				Title: pr.Title, Commits: func() ([]string, error) { return client.PullCommits(pr.Number) }})
+			w := &waiter{out: out, sleep: d.Sleep, timeout: timeout, auto: auto && !dry}
+			if w.sleep == nil {
+				w.sleep = sleep
+			}
+			pr, err = awaitReady(c.Context(), w, client, pr, func(pr ghapi.PullRequest) ([]check.Violation, finish.Input, error) {
+				violations, in, err := inspect(client, pr, cfg)
+				in.Unreviewed, in.NoChecks = unreviewed, noChecks
+				return violations, in, err
+			}, auto && dry)
 			if err != nil {
 				return err
-			}
-			checks, err := client.Checks(pr.HeadSHA)
-			if err != nil {
-				return err
-			}
-			required, err := requiredChecks(client, pr.Base)
-			if err != nil {
-				return err
-			}
-			if checks, err = attribute(client, pr.HeadSHA, required, checks); err != nil {
-				return err
-			}
-			reviews, err := client.Reviews(pr.Number)
-			if err != nil {
-				return err
-			}
-			in := finish.Input{Draft: pr.Draft, Head: pr.HeadSHA, Unreviewed: unreviewed, NoChecks: noChecks}
-			in.Checks, in.Required = gateChecks(checks), required
-			for _, r := range reviews {
-				in.Reviews = append(in.Reviews, finish.Review{User: r.User, State: r.State, Commit: r.Commit, Association: r.Association})
-			}
-			// The branch lookup does not say whether the PR conflicts. A failed
-			// read only loses the explanation: GitHub refuses to merge a conflict.
-			if one, err := client.PullRequest(pr.Number); err == nil && one.Conflicts {
-				in.Conflicts = pr.Base
-			}
-			missing := finish.Gate(in)
-			if len(violations)+len(missing) > 0 {
-				fmt.Fprintf(out, "PR #%d is not ready to finish:\n", pr.Number)
-				for _, v := range violations {
-					fmt.Fprintf(out, "  [%s] %s\n", v.Rule, v.Message)
-				}
-				for _, m := range missing {
-					fmt.Fprintf(out, "  %s\n", m)
-				}
-				return fmt.Errorf("%d thing(s) stand in the way; nothing was merged", len(violations)+len(missing))
 			}
 
 			landing := pr.Base
@@ -183,8 +165,45 @@ func newFinish(d Deps) *cobra.Command {
 	c.Flags().IntVar(&number, "pr", 0, "number of the pull request (default: the open PR of the current branch)")
 	c.Flags().BoolVar(&unreviewed, "unreviewed", false, "merge without an approving review (a requested change still stops it)")
 	c.Flags().BoolVar(&noChecks, "no-checks", false, "merge a commit that has no checks (a failed, running or required check still stops it)")
+	c.Flags().BoolVar(&auto, "auto", false, "wait for the checks to pass, then finish")
+	c.Flags().DurationVar(&timeout, "timeout", defaultTimeout, "how long --auto waits before giving up")
 	addDryRun(c, &dry)
 	return c
+}
+
+// inspect reads everything the gate looks at, as it is now.
+func inspect(client *ghapi.Client, pr ghapi.PullRequest, cfg config.Config) ([]check.Violation, finish.Input, error) {
+	in := finish.Input{Draft: pr.Draft, Head: pr.HeadSHA}
+	violations, err := check.Validate(check.Input{Head: pr.Head, Base: pr.Base, Labels: pr.Labels, Config: cfg, Tags: client.Tags,
+		Title: pr.Title, Commits: func() ([]string, error) { return client.PullCommits(pr.Number) }})
+	if err != nil {
+		return nil, in, err
+	}
+	checks, err := client.Checks(pr.HeadSHA)
+	if err != nil {
+		return nil, in, err
+	}
+	required, err := requiredChecks(client, pr.Base)
+	if err != nil {
+		return nil, in, err
+	}
+	if checks, err = attribute(client, pr.HeadSHA, required, checks); err != nil {
+		return nil, in, err
+	}
+	reviews, err := client.Reviews(pr.Number)
+	if err != nil {
+		return nil, in, err
+	}
+	in.Checks, in.Required = gateChecks(checks), required
+	for _, r := range reviews {
+		in.Reviews = append(in.Reviews, finish.Review{User: r.User, State: r.State, Commit: r.Commit, Association: r.Association})
+	}
+	// The branch lookup does not say whether the PR conflicts. A failed
+	// read only loses the explanation: GitHub refuses to merge a conflict.
+	if one, err := client.PullRequest(pr.Number); err == nil && one.Conflicts {
+		in.Conflicts = pr.Base
+	}
+	return violations, in, nil
 }
 
 func gateChecks(checks []ghapi.Check) []finish.Check {

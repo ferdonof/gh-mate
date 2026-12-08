@@ -274,7 +274,11 @@ A screen with the local branches of the model and the registered account's open 
     - **App binding:** a requirement bound to a GitHub App is met by a check run of that App with that name, or by a commit status its bot account posted (`<slug>[bot]` in the list of statuses, matched against `apps/<slug>`). A status posted by anyone else does not count, and a failed read of the poster is an error.
     - **It fails closed:** an error, an answer without the expected fields or 100 or more rules stops the command. The one exception is the 403 "Upgrade to GitHub Pro or make this repository public to enable this feature" of the rulesets read: that plan has no rules. A server without the rulesets endpoint (404) is an error.
     - **Not covered:** rules that require something else than a named status check (required workflows, code scanning, deployments). GitHub enforces them at merge, unless the account bypasses the ruleset.
-- **Pending:** `--auto` (merge when the checks pass).
+- **`--auto`** (2026-12-08, tests only): waits in the terminal and then finishes as usual. It was chosen over GitHub's auto-merge, which only waits for what the branch protection requires, does not tag, and does not exist on private repositories of the Free plan.
+    - **What it waits for:** only checks that are running, a required check that is not there yet, or a commit with no check yet. Anything else (a failed check, a missing approval, a requested change, a draft, conflicts, a broken model rule) stops it at once.
+    - **What it merges:** only the commit it first looked at. A new commit, a new base or a closed PR ends the wait with nothing merged. Every guard is read again each time, every 20 seconds.
+    - **Late jobs:** after waiting, the checks must be seen passing twice before the merge. As without `--auto`, a check that is not required and registers after that is not detected.
+    - **Limits:** `--timeout` (30 minutes by default). A failed API read ends the command; run it again. Closing the terminal or Ctrl-C merges nothing. With `--dry-run` it does not wait.
 
 ### `gh mate tag [--pr <number>]`
 

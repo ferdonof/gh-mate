@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 )
 
 type env struct {
+	sleep    func(context.Context, time.Duration) error
 	revision string
 	dir      string
 	active   string // account the fake gh reports
@@ -158,6 +160,7 @@ func (e *env) run(interactive bool, stdin string, args ...string) error {
 		Revision:    func() string { return e.revision },
 		Interactive: interactive,
 		In:          e.input(stdin),
+		Sleep:       e.sleep,
 	})
 	root.AddCommand(&cobra.Command{Use: "probe", RunE: func(c *cobra.Command, _ []string) error {
 		e.ran = true

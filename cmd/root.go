@@ -33,6 +33,8 @@ type Deps struct {
 	ConnectToken func(host, token string) (Conn, error) // a client for a token given by CI
 	Revision     func() string                          // the commit gh mate was built from; "" when unknown
 
+	// Sleep pauses between two reads of finish --auto; a timer when nil.
+	Sleep func(context.Context, time.Duration) error
 	// Screen shows the dashboard until the user chooses; dashboard.Run when nil.
 	Screen func(context.Context, dashboard.Model) (dashboard.Model, error)
 }

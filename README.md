@@ -50,7 +50,7 @@ gh mate finish
 | `ready [--pr <n>]` | Marks the draft PR ready for review |
 | `dashboard` | Lists your branches and PRs with state, checks and review, and runs `ready`, `update`, `finish` or `abort` on them |
 | `check [--pr <n>]` | Validates a PR against the branch model |
-| `finish [--pr <n>] [--unreviewed] [--no-checks] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes |
+| `finish [--pr <n>] [--unreviewed] [--no-checks] [--auto [--timeout <d>]] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes; `--auto` waits for them first |
 | `abort [--yes] [--dry-run]` | Closes the PR and deletes the current branch, after asking |
 | `cleanup [--yes] [--dry-run]` | Deletes local branches whose PR is merged or closed, after asking |
 | `tag [--pr <n>]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
@@ -174,10 +174,14 @@ or is still running, it has conflicts with its target (solve them with `gh mate 
   last push, or by anyone else, does not count. Pass `--unreviewed` if the repository does not require one.
 
 Every check that the target branch requires, by branch protection or by a repository or organization ruleset, must
-also be on the head commit and have passed. A required check bound to a GitHub App counts only as a check run of that
-app. If the rules cannot be read, nothing is merged; a private repository whose plan has no branch rules has none.
+also be on the head commit and have passed. A required check bound to a GitHub App counts only when that app reports
+it, as a check run or as a commit status. If the rules cannot be read, nothing is merged; a private repository whose plan has no branch rules has none.
 Required *workflows* of a ruleset are not matched by name: GitHub enforces them. `status` lists the required checks
 that are missing or have not passed.
+
+`finish --auto` waits while the only things in the way are checks that are running or have not shown up, then finishes
+as usual. It stops at once for anything else, and merges nothing if the PR gets a new commit, changes its base or is
+closed. It waits in your terminal, at most `--timeout` (30 minutes by default).
 
 Neither flag skips a failed, running or required check, or a requested change.
 

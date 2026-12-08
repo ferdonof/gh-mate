@@ -277,7 +277,11 @@ Una pantalla con las ramas locales del modelo y las PRs abiertas de la cuenta re
     - **Ligados a una App:** un requisito ligado a una GitHub App lo cumple un check run de esa App con ese nombre, o un estado de commit publicado por su cuenta bot (`<slug>[bot]` en la lista de estados, contrastado con `apps/<slug>`). Un estado publicado por cualquier otro no cuenta, y no poder leer quién lo publicó es un error.
     - **Falla en cerrado:** un error, una respuesta sin los campos esperados o 100 reglas o más detienen el comando. La única excepción es el 403 "Upgrade to GitHub Pro or make this repository public to enable this feature" de la lectura de rulesets: ese plan no tiene reglas. Un servidor sin el endpoint de rulesets (404) es un error.
     - **Fuera de alcance:** las reglas que exigen otra cosa que un status check con nombre (workflows obligatorios, code scanning, despliegues). GitHub las aplica al mergear, salvo que la cuenta se salte el ruleset.
-- **Pendiente:** `--auto` (merge cuando pasen los checks).
+- **`--auto`** (2026-12-08, solo con tests): espera en la terminal y luego termina como siempre. Se eligió frente al auto-merge de GitHub, que solo espera lo que exige la protección de la rama, no crea el tag y no existe en repositorios privados del plan Free.
+    - **Qué espera:** solo checks en ejecución, un check requerido que aún no está o un commit que todavía no tiene checks. Todo lo demás (un check fallido, falta de aprobación, cambios pedidos, un draft, conflictos, una regla del modelo incumplida) lo detiene en el acto.
+    - **Qué mergea:** solo el commit que miró al principio. Un commit nuevo, otra base o una PR cerrada terminan la espera sin mergear nada. Todas las guardas se vuelven a leer cada vez, cada 20 segundos.
+    - **Jobs tardíos:** después de esperar, los checks tienen que verse en verde dos veces antes del merge. Como sin `--auto`, un check no requerido que se registre después no se detecta.
+    - **Límites:** `--timeout` (30 minutos por defecto). Una lectura fallida de la API termina el comando; ejecútalo de nuevo. Cerrar la terminal o Ctrl-C no mergea nada. Con `--dry-run` no espera.
 
 ### `gh mate tag [--pr <número>]`
 
