@@ -282,3 +282,12 @@ func TestStartHotfixWithAnUntrackedChangelogChangesNothing(t *testing.T) {
 		}
 	}
 }
+
+// The order of a service list means nothing.
+func TestStartHotfixAcceptsTheSameServicesInAnotherOrder(t *testing.T) {
+	e := hotfixEnv(t, "[services]\n    list = billing mail\n", "repos/acme/gh-mate/git/matching-refs/tags/mail/", "[]")
+	e.pages[cfgMain] = base64File("[services]\n    list = Mail billing\n")
+	if err := e.run(false, "", "start", "hotfix", "mail", "crash"); err != nil {
+		t.Fatal(err)
+	}
+}

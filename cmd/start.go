@@ -304,6 +304,16 @@ func changelogWritable(r gitops.Repo) error {
 	return nil
 }
 
+// serviceSet is a service list as compared: neither order nor case means anything.
+func serviceSet(names []string) []string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = strings.ToLower(n)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // sameServices refuses to start a hotfix when main, which check and tag read,
 // lists other services than develop, which start reads.
 func sameServices(client *ghapi.Client, develop config.Config) error {
@@ -315,7 +325,7 @@ func sameServices(client *ghapi.Client, develop config.Config) error {
 	if err != nil {
 		return err
 	}
-	if !slices.EqualFunc(develop.Services, main.Services, strings.EqualFold) {
+	if !slices.Equal(serviceSet(develop.Services), serviceSet(main.Services)) {
 		return fmt.Errorf(".gh-mate must list the same services on %s and %s before a hotfix", develop.Main, model.Develop)
 	}
 	return nil
