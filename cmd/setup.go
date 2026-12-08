@@ -326,7 +326,7 @@ func (i installer) protect(flag bool, main string) error {
 			return err
 		}
 		if check == "" {
-			fmt.Fprintf(i.out, "%s is protected without the check, because %s; require the check \"check\" in its rule once it is no longer so\n", branch, missing)
+			fmt.Fprintf(i.out, "%s is protected without the check, because %s; once it %s, add the check \"check\" to its rule\n", branch, missing.reason, missing.until)
 			continue
 		}
 		fmt.Fprintf(i.out, "%s is protected: pull request and check required\n", branch)
@@ -334,28 +334,32 @@ func (i installer) protect(flag bool, main string) error {
 	return nil
 }
 
-// requirableCheck is the check to require on the branch, or "" and the reason.
+// gap is why the check cannot be required yet, and how the sentence "once it
+// ..." ends for it.
+type gap struct{ reason, until string }
+
+// requirableCheck is the check to require on the branch, or "" and the gap.
 // A required check that never reports blocks every pull request, so two things
 // must hold: the branch carries the workflow exactly as gh flow writes it, and
 // that workflow has already passed here. The file alone does not prove it can
 // run: a private action does not resolve from a public repository.
-func (i installer) requirableCheck(branch string) (check, missing string, err error) {
+func (i installer) requirableCheck(branch string) (check string, missing gap, err error) {
 	data, found, err := i.api.File(workflowPath, branch)
 	if err != nil {
-		return "", "", err
+		return "", gap{}, err
 	}
 	rest, ok := strings.CutPrefix(string(data), workflowBefore)
 	if !found || !ok || !revisionPattern.MatchString(strings.TrimSuffix(rest, "\n")) {
-		return "", "the CI workflow is not on it yet", nil
+		return "", gap{"the CI workflow is not on it yet", "is"}, nil
 	}
 	passed, err := i.api.Passed(path.Base(workflowPath))
 	if err != nil {
-		return "", "", err
+		return "", gap{}, err
 	}
 	if !passed {
-		return "", "it has never passed in this repository", nil
+		return "", gap{"the CI workflow has never passed in this repository", "has"}, nil
 	}
-	return "check", "", nil
+	return "check", gap{}, nil
 }
 
 // createNew writes a file only if nothing has that name.

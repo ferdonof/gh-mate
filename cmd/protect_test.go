@@ -135,7 +135,7 @@ func TestInitProtectDoesNotRequireACheckThatNeverPassed(t *testing.T) {
 			if strings.Contains(strings.Join(e.puts, "\n"), `"contexts"`) {
 				t.Errorf("no check may be required: %v", e.puts)
 			}
-			if !strings.Contains(e.out.String(), "develop is protected without the check, because it has never passed in this repository") {
+			if !strings.Contains(e.out.String(), "develop is protected without the check, because the CI workflow has never passed in this repository; once it has, add the check \"check\" to its rule") {
 				t.Errorf("must say why: %s", e.out)
 			}
 		})
