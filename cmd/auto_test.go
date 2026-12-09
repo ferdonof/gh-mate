@@ -202,3 +202,49 @@ func TestFinishAutoSaysWhenSomebodyElseMergedThePR(t *testing.T) {
 		t.Errorf("err=%v puts=%v", err, e.puts)
 	}
 }
+
+// A release merged by somebody else while finish --auto waits was never tagged
+// by this command: the error says which command does it. A feature has no tag
+// to give, so it gets no hint.
+func TestFinishAutoTellsHowToTagAReleaseMergedByOthersWhileWaiting(t *testing.T) {
+	for _, tag := range []bool{true, false} {
+		var e *startEnv
+		var head, base, labels string
+		if tag {
+			var branch string
+			e, branch = releaseFinish(t)
+			head, base, labels = branch, "main", "release-type/minor"
+		} else {
+			e, _, _ = autoEnv(t, runningRuns, nil)
+			head, base = featBranch, "develop"
+		}
+		tip := strings.Repeat("a", 40)
+		if tag {
+			tip = gitIn(t, e.dir, "rev-parse", head)
+			e.serveGate(tip, runningRuns, `{"total_count":0,"statuses":[]}`, approval(tip))
+		}
+		var ls []string
+		if labels != "" {
+			ls = append(ls, labels)
+		}
+		if tag {
+			e.pages[prPath] = openPR(head, base, tip, false, ls...)
+		}
+		e.now = func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
+		e.sleep = func(context.Context, time.Duration) error {
+			e.pages[prPath] = strings.Replace(openPR(head, base, tip, false, ls...), `"state":"open"`, `"state":"closed","merged":true`, 1)
+			return nil
+		}
+		err := e.run(false, "", "finish", "--auto", "--pr", "7")
+		if err == nil || !strings.Contains(err.Error(), "merged by someone else") {
+			t.Errorf("tag=%v: err=%v", tag, err)
+			continue
+		}
+		if has := strings.Contains(err.Error(), "gh mate tag --pr 7"); has != tag {
+			t.Errorf("tag=%v: the hint is %v: %v", tag, has, err)
+		}
+		if len(e.puts) != 0 {
+			t.Errorf("tag=%v: nothing may be merged: %v", tag, e.puts)
+		}
+	}
+}
