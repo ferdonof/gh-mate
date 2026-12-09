@@ -21,7 +21,7 @@ func newCleanup(d Deps) *cobra.Command {
 		Short: "Delete local branches whose pull request is merged or closed",
 		Long: "Lists the local branches whose PR is merged or closed and asks before deleting them; --yes answers for you.\n\n" +
 			"A branch is only deleted when every one of its commits is in that PR: work that was never pushed is kept. " +
-			"The current branch, shared branches and branches outside the model are never touched, and nothing on origin is changed.",
+			"The current branch, shared branches and branches outside the model are never touched, and so is a branch that another worktree has checked out; nothing on origin is changed.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, ok := account.FromContext(c.Context())
@@ -85,14 +85,22 @@ func newCleanup(d Deps) *cobra.Command {
 				switch {
 				case open || len(prs) == 0:
 				case why == "":
-					kept = append(kept, branch)
+					kept = append(kept, branch+": it has commits that are not in its finished PR")
 				default:
+					held, err := heldNote(repo, branch)
+					if err != nil {
+						return err
+					}
+					if held != "" {
+						kept = append(kept, branch+": "+held)
+						continue
+					}
 					done = append(done, finished{branch, tip, why})
 				}
 			}
 
 			for _, k := range kept {
-				fmt.Fprintf(out, "Kept %s: it has commits that are not in its finished PR\n", k)
+				fmt.Fprintf(out, "Kept %s\n", k)
 			}
 			if len(done) == 0 {
 				fmt.Fprintln(out, "Nothing to clean up")

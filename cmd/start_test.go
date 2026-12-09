@@ -475,3 +475,39 @@ func TestStartBranchOnlyStaysLocalAndALaterStartOpensThePR(t *testing.T) {
 		t.Errorf("posts = %v", e.posts)
 	}
 }
+
+func TestStartRefusesABranchHeldByAnotherWorktreeBeforeChangingAnything(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("feature/create-login")
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, e.dir, "worktree", "add", "-q", "-b", "feature/create-login", other, "origin/develop")
+
+	err := e.run(false, "", "start", "feature", "create login")
+	if err == nil || !strings.Contains(err.Error(), "another worktree") || !strings.Contains(err.Error(), other) {
+		t.Fatalf("it must name the branch's worktree %s: %v", other, err)
+	}
+	if strings.Contains(err.Error(), "fatal:") {
+		t.Errorf("git's own message must not leak: %v", err)
+	}
+	if e.remoteHas(t, "feature/create-login") || len(e.posts) != 0 || gitIn(t, e.dir, "branch", "--show-current") != "develop" {
+		t.Error("nothing may change when the branch is held elsewhere")
+	}
+}
+
+// A new branch starts from origin's base, not from a local copy that is behind
+// and held by another worktree.
+func TestStartBranchesFromOriginsBaseEvenWhenTheLocalOneIsBehindAndHeldElsewhere(t *testing.T) {
+	e := newStartEnv(t)
+	e.serve("chore/x")
+	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(9, "chore/x", "develop")
+	theirs := e.serverCommit(t, "develop", "theirs.txt", "theirs")
+	gitIn(t, e.dir, "switch", "-q", "-c", "scratch")
+	gitIn(t, e.dir, "worktree", "add", "-q", filepath.Join(t.TempDir(), "other"), "develop")
+
+	if err := e.run(false, "", "start", "chore", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitIn(t, e.dir, "rev-parse", "chore/x~1"); got != theirs {
+		t.Errorf("the branch starts from %s, want origin's develop %s", got, theirs)
+	}
+}

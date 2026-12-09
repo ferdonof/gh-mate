@@ -311,3 +311,19 @@ func TestUpdateDryRunSaysWhatItWouldDoAndChangesNothing(t *testing.T) {
 		}
 	}
 }
+
+// The base is origin's, never the local copy: a local develop that is behind
+// and held by another worktree must change nothing.
+func TestUpdateUsesOriginsBaseEvenWhenTheLocalOneIsBehindAndHeldElsewhere(t *testing.T) {
+	e := updateEnv(t, true)
+	gitIn(t, e.dir, "worktree", "add", "-q", filepath.Join(t.TempDir(), "other"), "develop")
+	if err := e.run(false, "", "update"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := subjects(t, e.bare, "develop.."+featBranch), "work | chore: start "+featBranch; got != want {
+		t.Errorf("origin's branch = %q, want %q", got, want)
+	}
+	if gitIn(t, e.dir, "rev-parse", "develop") == e.originTip(t, "develop") {
+		t.Error("the local develop is another worktree's and must not move")
+	}
+}

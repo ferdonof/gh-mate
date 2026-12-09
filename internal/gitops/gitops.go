@@ -590,15 +590,26 @@ func (r Repo) DeleteRemote(branch, seen string) error {
 	return err
 }
 
-// BusyElsewhere reports whether another worktree has the branch checked out, so
-// this one cannot switch to it. It is not for the current branch.
-func (r Repo) BusyElsewhere(branch string) (bool, error) {
+// HeldBy returns the path of the worktree that has the branch checked out, or
+// "" when none does, so a command can say where the branch is. It does not tell
+// the current worktree from the others: callers ask only about a branch this one
+// is not on.
+func (r Repo) HeldBy(branch string) (string, error) {
 	if err := validBranch(branch); err != nil {
-		return false, err
+		return "", err
 	}
 	out, err := r.run("worktree", "list", "--porcelain")
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	return strings.Contains(out, "\nbranch refs/heads/"+branch+"\n"), nil
+	path := ""
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			path = strings.TrimPrefix(line, "worktree ")
+		case line == "branch refs/heads/"+branch:
+			return path, nil
+		}
+	}
+	return "", nil
 }

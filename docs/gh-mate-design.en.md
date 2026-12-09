@@ -319,6 +319,8 @@ Deletes local branches whose PR is merged or closed. It lists them first and ask
 
 **Implementation status (tested):** it only deletes a branch whose PR is merged or closed, with no other one open and with all its commits in that PR; the others are kept, and it says why. It never deletes the current branch, `develop`, the main one or branches outside the model. It confirms with `y/N` or `--yes`; the multi-select of the TUI is not implemented.
 
+**Worktrees (tested):** a branch that another worktree has checked out cannot be switched to or deleted. `start` and `abort` refuse before they change anything, naming the branch and the worktree; `cleanup` keeps such a branch (`Kept <branch>: checked out in another worktree (<path>)`) and deletes the rest without failing; `finish`, once the merge is done, leaves the clone where it is or keeps the local branch and says which worktree holds it. `start` and `update` always take the base from `origin/<base>`, never from a local copy that is behind.
+
 ### `gh mate check [--pr <number>]`
 
 Validates a PR against the model in §4: the branch type exists, the target matches that type, the name

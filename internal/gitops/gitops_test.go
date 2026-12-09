@@ -394,3 +394,28 @@ func TestAheadBehind(t *testing.T) {
 		t.Error("a bad name")
 	}
 }
+
+func TestHeldByNamesTheWorktreeThatHasTheBranch(t *testing.T) {
+	clone, _ := newRepos(t)
+	r := Repo{Dir: clone}
+	other := filepath.Join(t.TempDir(), "other")
+	git(t, clone, "worktree", "add", "-q", "-b", "feature/held", other, "develop")
+
+	got, err := r.HeldBy("feature/held")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotReal, _ := filepath.EvalSymlinks(got); gotReal != want {
+		t.Errorf("HeldBy = %q, want the worktree %q", got, want)
+	}
+	if free, err := r.HeldBy("feature/free"); err != nil || free != "" {
+		t.Errorf("a branch no worktree has: %q, %v", free, err)
+	}
+	if _, err := r.HeldBy("--x"); err == nil {
+		t.Error("a bad branch name")
+	}
+}

@@ -67,12 +67,8 @@ func newAbort(d Deps) *cobra.Command {
 			if err := repo.Fetch(base); err != nil {
 				return err
 			}
-			busy, err := repo.BusyElsewhere(base)
-			if err != nil {
+			if err := refuseIfHeldElsewhere(repo, base, "return to it"); err != nil {
 				return err
-			}
-			if busy {
-				return fmt.Errorf("%s is checked out in another worktree, so this clone cannot return to it; nothing was changed", base)
 			}
 			head, err := repo.Tip(branch)
 			if err != nil {

@@ -69,12 +69,8 @@ func describeStart(out io.Writer, r gitops.Repo, p plan.Plan, open ghapi.PullReq
 			return err
 		}
 		if cur != p.Branch {
-			busy, err := r.BusyElsewhere(p.Branch)
-			if err != nil {
+			if err := refuseIfHeldElsewhere(r, p.Branch, "switch to it"); err != nil {
 				return err
-			}
-			if busy {
-				return fmt.Errorf("%s is checked out in another worktree, so this clone cannot switch to it", p.Branch)
 			}
 		}
 		fmt.Fprintf(out, "Would switch to the local branch %s\n", p.Branch)
@@ -163,7 +159,20 @@ func describeFinish(out io.Writer, dir string, pr ghapi.PullRequest, method, lan
 				fmt.Fprintln(out, dryRunDone)
 				return nil
 			}
+			if held, err := heldNote(r, landing); err != nil {
+				return err
+			} else if held != "" {
+				fmt.Fprintf(out, "Would leave the clone on %s: %s is %s\n", pr.Head, landing, held)
+				fmt.Fprintln(out, dryRunDone)
+				return nil
+			}
 			fmt.Fprintf(out, "Would switch the clone to %s and update it\n", landing)
+		} else if held, err := heldNote(r, pr.Head); err != nil {
+			return err
+		} else if held != "" {
+			fmt.Fprintf(out, "Would keep the local branch %s: it is %s\n", pr.Head, held)
+			fmt.Fprintln(out, dryRunDone)
+			return nil
 		}
 		if tip == pr.HeadSHA {
 			fmt.Fprintf(out, "Would delete the local branch %s\n", pr.Head)

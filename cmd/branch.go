@@ -75,3 +75,23 @@ func confirm(c *cobra.Command, d Deps, yes bool, question string) error {
 	}
 	return nil
 }
+
+// refuseIfHeldElsewhere stops a command that must switch to branch when another
+// worktree has it checked out, saying where, before anything is written. The path
+// comes from git, so it is cleaned before it reaches the terminal.
+func refuseIfHeldElsewhere(r gitops.Repo, branch, why string) error {
+	held, err := heldNote(r, branch)
+	if err != nil || held == "" {
+		return err
+	}
+	return fmt.Errorf("%s is %s, so this clone cannot %s; nothing was changed", branch, held, why)
+}
+
+// heldNote says where another worktree has the branch, or is "" when none does.
+func heldNote(r gitops.Repo, branch string) (string, error) {
+	path, err := r.HeldBy(branch)
+	if err != nil || path == "" {
+		return "", err
+	}
+	return fmt.Sprintf("checked out in another worktree (%s)", Sanitize(path)), nil
+}

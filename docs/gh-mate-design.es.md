@@ -321,6 +321,8 @@ Borra las ramas locales cuya PR está mergeada o cerrada. Primero las lista y pi
 
 **Estado de la implementación (probado con tests):** solo borra una rama si su PR está mergeada o cerrada, no tiene otra abierta y todos sus commits están en esa PR; las demás se conservan y se dice por qué. Nunca borra la rama actual, `develop`, la principal ni ramas fuera del modelo. Confirma con `y/N` o `--yes`; la selección múltiple de la TUI no está implementada.
 
+**Worktrees (probado con tests):** una rama que otra worktree tiene en checkout no se puede cambiar ni borrar. `start` y `abort` se rechazan antes de cambiar nada, indicando la rama y la worktree; `cleanup` conserva esa rama (`Kept <rama>: checked out in another worktree (<ruta>)`) y borra las demás sin fallar; `finish`, una vez hecho el merge, deja el clon donde está o conserva la rama local y dice qué worktree la tiene. `start` y `update` toman siempre la base de `origin/<base>`, nunca de una copia local atrasada.
+
 ### `gh mate check [--pr <número>]`
 
 Valida una PR contra el modelo de §4: que el tipo de rama exista, que el destino corresponda a ese tipo, que

@@ -31,7 +31,7 @@ func newFinish(d Deps) *cobra.Command {
 			"Then it merges the PR with the method of its type (squash, or a merge commit for a release), pinned to the head that was checked, " +
 			"so a branch that moved after the checks is refused. The server's rules still apply. It deletes the remote branch, unless somebody pushed to it after the merge, " +
 			"and for a release or hotfix it runs gh mate tag. Last, if the clone is on the branch and clean, it switches to the target " +
-			"(develop after a hotfix), fast-forwards it and deletes the local branch, unless that branch has commits that were not merged.\n\n" +
+			"(develop after a hotfix), fast-forwards it and deletes the local branch, unless that branch has commits that were not merged or another worktree has it checked out, which it says.\n\n" +
 			"Once the merge is done nothing is undone. If a later step fails, the error says which command finishes the job.\n\n" +
 			"--unreviewed allows a merge with no approving review, for repositories that do not require one. It never overrides a requested change.\n\n" +
 			"--auto waits, at most --timeout, while the only things in the way are checks that are running or have not shown up, " +
@@ -258,6 +258,10 @@ func landLocally(warn, out io.Writer, dir string, pr ghapi.PullRequest, landing 
 		fmt.Fprintf(warn, "warning: could not fetch %s: %s\n", landing, SanitizeError(err.Error()))
 		return
 	}
+	if held, herr := heldNote(r, landing); herr == nil && held != "" {
+		fmt.Fprintf(warn, "warning: the clone was left on %s because %s is %s; switch to %s and update it there\n", pr.Head, landing, held, landing)
+		return
+	}
 	exists, err := r.LocalExists(landing)
 	if err == nil {
 		if exists {
@@ -278,6 +282,10 @@ func landLocally(warn, out io.Writer, dir string, pr ghapi.PullRequest, landing 
 }
 
 func deleteLocal(warn, out io.Writer, r gitops.Repo, pr ghapi.PullRequest) {
+	if held, err := heldNote(r, pr.Head); err == nil && held != "" {
+		fmt.Fprintf(warn, "warning: local branch %s was kept: it is %s\n", pr.Head, held)
+		return
+	}
 	if err := r.DeleteLocal(pr.Head, pr.HeadSHA); err != nil {
 		fmt.Fprintf(warn, "warning: %s\n", SanitizeError(err.Error()))
 		return

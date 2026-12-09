@@ -177,3 +177,48 @@ func TestDryRunGivesTheCommandReadOnlyClients(t *testing.T) {
 		t.Errorf("%d writes reached the API", n)
 	}
 }
+
+func TestDryRunFinishSaysWhenAnotherWorktreeHoldsTheLandingBranch(t *testing.T) {
+	e, _ := finishEnv(t)
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, e.dir, "worktree", "add", "-q", other, "develop")
+	out, err := dryRun(t, e, "finish")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, out, "Would leave the clone on "+featBranch, "another worktree", other)
+	if strings.Contains(out, "Would switch the clone to develop") {
+		t.Errorf("the real run would not switch:\n%s", out)
+	}
+}
+
+func TestDryRunFinishSaysWhenAnotherWorktreeHoldsTheLocalBranch(t *testing.T) {
+	e, _ := finishEnv(t)
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, e.dir, "switch", "-q", "develop")
+	gitIn(t, e.dir, "worktree", "add", "-q", other, featBranch)
+	e.pages[prPath] = e.pages[e.prList(featBranch)]
+	e.pages[prPath] = strings.TrimSuffix(strings.TrimPrefix(e.pages[prPath], "["), "]")
+	out, err := dryRun(t, e, "finish", "--pr", "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, out, "Would keep the local branch "+featBranch, "another worktree", other)
+	if strings.Contains(out, "Would delete the local branch") {
+		t.Errorf("the real run keeps it:\n%s", out)
+	}
+}
+
+func TestDryRunCleanupKeepsABranchAnotherWorktreeHas(t *testing.T) {
+	e := cleanupEnv(t)
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, e.dir, "worktree", "add", "-q", other, "chore/merged")
+	out, err := dryRun(t, e, "cleanup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, out, "Kept chore/merged", "another worktree", other, "chore/closed (PR #7 closed)")
+	if strings.Contains(out, "chore/merged (PR #7 merged)") {
+		t.Errorf("the real run does not delete it:\n%s", out)
+	}
+}

@@ -473,3 +473,38 @@ func TestFinishDoesNotCallAnUnknownStateAConflict(t *testing.T) {
 		t.Errorf("output: %s", out)
 	}
 }
+
+func TestFinishSaysWhichWorktreeHoldsTheLandingBranch(t *testing.T) {
+	e, _ := finishEnv(t)
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, e.dir, "worktree", "add", "-q", other, "develop")
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatalf("the merge is done: %v", err)
+	}
+	warn := e.errOut.String()
+	if !strings.Contains(warn, "another worktree") || !strings.Contains(warn, other) || strings.Contains(warn, "fatal:") {
+		t.Errorf("the warning must name the worktree of develop, not git's text: %q", warn)
+	}
+}
+
+func TestFinishKeepsTheLocalBranchAnotherWorktreeHasAndSaysSo(t *testing.T) {
+	e, tip := finishEnv(t)
+	e.pages[prPath] = openPR(featBranch, "develop", tip, false)
+	e.onPut = func(string) {
+		sha := e.serverMerge(t, featBranch, "develop", "squash")
+		e.pages[prPath] = strings.Replace(mergedPR(featBranch), mergeSHA, sha, 1)
+	}
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, e.dir, "switch", "-q", "develop")
+	gitIn(t, e.dir, "worktree", "add", "-q", other, featBranch)
+	if err := e.run(false, "", "finish", "--pr", "7"); err != nil {
+		t.Fatalf("the merge is done: %v", err)
+	}
+	if gitIn(t, e.dir, "branch", "--list", featBranch) == "" {
+		t.Error("a branch checked out elsewhere must stay")
+	}
+	warn := e.errOut.String()
+	if !strings.Contains(warn, "another worktree") || !strings.Contains(warn, other) || strings.Contains(warn, "cannot delete branch") {
+		t.Errorf("the warning must name the worktree: %q", warn)
+	}
+}

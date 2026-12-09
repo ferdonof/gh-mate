@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -105,5 +106,27 @@ func TestCleanupWithNothingToDeleteDoesNotAsk(t *testing.T) {
 	}
 	if !strings.Contains(e.out.String(), "Nothing to clean up") {
 		t.Errorf("out = %q", e.out)
+	}
+}
+
+func TestCleanupKeepsABranchAnotherWorktreeHasAndDeletesTheRest(t *testing.T) {
+	e := cleanupEnv(t)
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, e.dir, "worktree", "add", "-q", other, "chore/merged")
+	if err := e.run(true, "y\n", "cleanup"); err != nil {
+		t.Fatalf("a branch kept for a worktree is not a failure: %v", err)
+	}
+	if gitIn(t, e.dir, "branch", "--list", "chore/merged") == "" {
+		t.Error("chore/merged is checked out elsewhere, so it must stay")
+	}
+	if gitIn(t, e.dir, "branch", "--list", "chore/closed") != "" {
+		t.Error("the rest must still be deleted")
+	}
+	out := e.out.String()
+	if !strings.Contains(out, "Kept chore/merged") || !strings.Contains(out, "another worktree") || !strings.Contains(out, other) {
+		t.Errorf("it must say which worktree holds the branch:\n%s", out)
+	}
+	if strings.Contains(e.errOut.String(), "cannot delete branch") {
+		t.Errorf("git's own message must not leak: %q", e.errOut)
 	}
 }

@@ -303,6 +303,11 @@ func switchToBranch(r gitops.Repo, p plan.Plan) (created bool, err error) {
 	}
 	switch {
 	case local:
+		if cur, cerr := r.Current(); cerr != nil || cur != p.Branch {
+			if err := refuseIfHeldElsewhere(r, p.Branch, "switch to it"); err != nil {
+				return false, err
+			}
+		}
 		err = r.Switch(p.Branch)
 	case remote:
 		if err = r.Fetch(p.Branch); err == nil {

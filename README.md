@@ -67,6 +67,10 @@ release, the service and the increment (showing the version). For a hotfix in a 
 name. Esc or Ctrl-C cancels and changes nothing. With `--no-interactive`, or outside a terminal, a missing argument is
 an error.
 
+A branch that another git worktree has checked out cannot be switched to or deleted. `start` and `abort` refuse before
+they change anything and say which worktree holds the branch; `cleanup` keeps such a branch and deletes the rest; `finish`
+leaves the clone where it is, or keeps the local branch, and says why. A new branch always starts from `origin/<base>`.
+
 `--dry-run` shows what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` or `tag` would do. It writes nothing to GitHub or origin and leaves
 your branches and files as they are; it may `git fetch`. It stops where the real run would refuse up front, but it never
 asks for confirmation, and what only shows while writing is not simulated (building the changelog).
