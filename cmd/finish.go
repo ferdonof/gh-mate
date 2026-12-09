@@ -20,11 +20,11 @@ import (
 
 func newFinish(d Deps) *cobra.Command {
 	var number int
-	var unreviewed, noChecks, dry, auto bool
+	var unreviewed, noChecks, dry, auto, asJSON bool
 	var major, minor, patch, noBump bool
 	var timeout time.Duration
 	c := &cobra.Command{
-		Use:   "finish [--pr <number>] [--unreviewed] [--no-checks] [--auto [--timeout <duration>]] [--major|--minor|--patch|--no-bump] [--dry-run]",
+		Use:   "finish [--pr <number>] [--unreviewed] [--no-checks] [--auto [--timeout <duration>]] [--major|--minor|--patch|--no-bump] [--dry-run] [--json]",
 		Short: "Merge a ready pull request, delete its branch and tag a release or hotfix",
 		Long: "Checks that the PR follows the Gitflow model, is not a draft, has checks and none failed or is still running, " +
 			"has no conflicts, no requested change and has an approving review of its head commit by an owner, member or collaborator. If anything is missing it stops and lists it; nothing is written.\n\n" +
@@ -43,7 +43,11 @@ func newFinish(d Deps) *cobra.Command {
 			"It never overrides a check that failed or is running, or a required check that is missing.\n\n" +
 			"--major, --minor, --patch and --no-bump say how much the merge moves the version of the next release (gh mate start release ... auto takes the highest of the PRs it contains). " +
 			"At most one, and only for a feature, bugfix or chore PR. Without one, a feature counts as minor, a bugfix as patch and a chore as nothing, and nothing is written: " +
-			"with one, the PR gets the label bump/<level> before it is merged, and nothing is merged if the label cannot be written. A flag that contradicts a bump/* label the PR already has is refused: remove that label first.",
+			"with one, the PR gets the label bump/<level> before it is merged, and nothing is merged if the label cannot be written. A flag that contradicts a bump/* label the PR already has is refused: remove that label first.\n\n" +
+			"With --json stdout holds one JSON document and the progress text goes to stderr: schema (1), pull_request (number, head, base, url), merged, dry_run, merge_method, " +
+			"release_impact (level, label_written), remote_branch_deleted, tag, local (on_target, branch_deleted) and warnings. " +
+			"Nothing is printed on stdout when it stops before the merge, and the exit code says it failed. Once the merge is done the document is printed even if a later step fails, " +
+			"and then warnings says what is left; a failed tag is also an error.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if c.Flags().Changed("timeout") && !auto {
@@ -106,6 +110,11 @@ func newFinish(d Deps) *cobra.Command {
 			}
 
 			out, errOut := c.OutOrStdout(), c.ErrOrStderr()
+			doc, warned := newFinishJSON(pr, parsed.Def.Merge), &warningLog{to: errOut}
+			if asJSON {
+				// The document is the only thing on stdout.
+				out, errOut = errOut, warned
+			}
 			w := &waiter{out: out, sleep: d.Sleep, timeout: timeout, auto: auto && !dry}
 			if w.sleep == nil {
 				w.sleep = sleep
@@ -140,14 +149,26 @@ func newFinish(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if impact.level != nil {
+				level := impact.level.String()
+				doc.ReleaseImpact.Level = &level
+			}
 			if dry {
-				return describeFinish(out, d.Dir, pr, parsed.Def.Merge, landing, tags, impact.dry)
+				if err := describeFinish(out, d.Dir, pr, parsed.Def.Merge, landing, tags, impact.dry); err != nil {
+					return err
+				}
+				if asJSON {
+					doc.DryRun = true
+					return renderFinishJSON(c.OutOrStdout(), doc)
+				}
+				return nil
 			}
 			if impact.label != "" {
 				// Before the merge: a decision that is not recorded must not be followed by one.
 				if err := client.AddLabels(pr.Number, impact.label); err != nil {
 					return fmt.Errorf("%w; nothing was merged", err)
 				}
+				doc.ReleaseImpact.LabelWritten = true
 			}
 			if impact.line != "" {
 				fmt.Fprintln(out, impact.line)
@@ -163,6 +184,7 @@ func newFinish(d Deps) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(out, "PR #%d merged into %s (%s)\n", pr.Number, pr.Base, parsed.Def.Merge)
+			doc.Merged = true
 
 			// From here the merge is done and is never undone: every failure
 			// is reported with the command that finishes the job.
@@ -171,6 +193,7 @@ func newFinish(d Deps) *cobra.Command {
 				fmt.Fprintf(errOut, "warning: the remote branch %s was kept, because it moved after the merge or the push was refused; look at it and delete it yourself if nothing there is needed: %s\n", pr.Head, SanitizeError(err.Error()))
 			} else {
 				fmt.Fprintf(out, "Remote branch %s deleted\n", pr.Head)
+				doc.RemoteBranchDeleted = true
 			}
 
 			if tags {
@@ -178,15 +201,31 @@ func newFinish(d Deps) *cobra.Command {
 				if err == nil && !merged.Merged {
 					err = errors.New("the API does not report the PR as merged yet")
 				}
+				var tag string
 				if err == nil {
-					err = tagMerged(out, errOut, client, merged, false)
+					tag, err = tagRelease(out, errOut, client, merged, false)
+				}
+				if tag != "" {
+					doc.Tag = &tag
 				}
 				if err != nil {
-					return fmt.Errorf("PR #%d is merged, but tagging failed: %w; run: gh mate tag --pr %d", pr.Number, err, pr.Number)
+					err = fmt.Errorf("PR #%d is merged, but tagging failed: %w; run: gh mate tag --pr %d", pr.Number, err, pr.Number)
+					if asJSON {
+						// What was done is still worth knowing, and what is left is in warnings.
+						doc.Warnings = append(warned.lines, SanitizeError(err.Error()))
+						if rerr := renderFinishJSON(c.OutOrStdout(), doc); rerr != nil {
+							return rerr
+						}
+					}
+					return err
 				}
 			}
 
-			landLocally(errOut, out, d.Dir, pr, landing)
+			doc.Local = landLocally(errOut, out, d.Dir, pr, landing)
+			if asJSON {
+				doc.Warnings = append(doc.Warnings, warned.lines...)
+				return renderFinishJSON(c.OutOrStdout(), doc)
+			}
 			return nil
 		},
 	}
@@ -199,6 +238,7 @@ func newFinish(d Deps) *cobra.Command {
 	c.Flags().BoolVar(&minor, "minor", false, "the merge moves the minor version of the next release")
 	c.Flags().BoolVar(&patch, "patch", false, "the merge moves the patch version of the next release")
 	c.Flags().BoolVar(&noBump, "no-bump", false, "the merge does not move the version of the next release")
+	c.Flags().BoolVar(&asJSON, "json", false, "print the result as one JSON document on stdout, and the progress on stderr, for scripts, CI and agents")
 	addDryRun(c, &dry)
 	return c
 }
@@ -270,26 +310,25 @@ func requiredChecks(client *ghapi.Client, branch string) ([]finish.Required, err
 // landLocally switches the clone to the branch the work landed on, fast-forwards
 // it and deletes the merged local branch. The merge is already done, so nothing
 // here fails the command: each problem is a warning that says what is left.
-func landLocally(warn, out io.Writer, dir string, pr ghapi.PullRequest, landing string) {
+func landLocally(warn, out io.Writer, dir string, pr ghapi.PullRequest, landing string) finishJSONLocal {
 	r := gitops.Repo{Dir: dir}
 	cur, err := currentBranch(dir)
 	if err != nil || cur != pr.Head {
 		// Not on the branch: there is nothing to leave. A stale local copy
 		// is still removed, if it has nothing unmerged.
-		deleteLocal(warn, out, r, pr)
-		return
+		return finishJSONLocal{BranchDeleted: deleteLocal(warn, out, r, pr)}
 	}
 	if err := r.Clean(); err != nil {
 		fmt.Fprintf(warn, "warning: the clone has uncommitted changes, so it was left on %s; switch to %s and update it yourself\n", pr.Head, landing)
-		return
+		return finishJSONLocal{}
 	}
 	if err := r.Fetch(landing); err != nil {
 		fmt.Fprintf(warn, "warning: could not fetch %s: %s\n", landing, SanitizeError(err.Error()))
-		return
+		return finishJSONLocal{}
 	}
 	if held, herr := heldNote(r, landing); herr == nil && held != "" {
 		fmt.Fprintf(warn, "warning: the clone was left on %s because %s is %s; switch to %s and update it there\n", pr.Head, landing, held, landing)
-		return
+		return finishJSONLocal{}
 	}
 	exists, err := r.LocalExists(landing)
 	if err == nil {
@@ -304,22 +343,23 @@ func landLocally(warn, out io.Writer, dir string, pr ghapi.PullRequest, landing 
 	}
 	if err != nil {
 		fmt.Fprintf(warn, "warning: could not bring the clone to %s: %s\n", landing, SanitizeError(err.Error()))
-		return
+		return finishJSONLocal{}
 	}
 	fmt.Fprintf(out, "Clone is on %s, up to date\n", landing)
-	deleteLocal(warn, out, r, pr)
+	return finishJSONLocal{OnTarget: true, BranchDeleted: deleteLocal(warn, out, r, pr)}
 }
 
-func deleteLocal(warn, out io.Writer, r gitops.Repo, pr ghapi.PullRequest) {
+func deleteLocal(warn, out io.Writer, r gitops.Repo, pr ghapi.PullRequest) bool {
 	if held, err := heldNote(r, pr.Head); err == nil && held != "" {
 		fmt.Fprintf(warn, "warning: local branch %s was kept: it is %s\n", pr.Head, held)
-		return
+		return false
 	}
 	if err := r.DeleteLocal(pr.Head, pr.HeadSHA); err != nil {
 		fmt.Fprintf(warn, "warning: %s\n", SanitizeError(err.Error()))
-		return
+		return false
 	}
 	fmt.Fprintf(out, "Local branch %s deleted\n", pr.Head)
+	return true
 }
 
 // bumpFlag is the level the user asked for, if any. Two at once is an error, said
@@ -356,9 +396,10 @@ func countsForRelease(kind string) bool {
 // bumpPlan is what finish does about the version: the label to write before it
 // merges (none when nothing is to be written) and what it says.
 type bumpPlan struct {
-	label string // written before the merge; "" when there is nothing to write
-	line  string // said before the merge
-	dry   string // said by --dry-run
+	label string      // written before the merge; "" when there is nothing to write
+	line  string      // said before the merge
+	dry   string      // said by --dry-run
+	level *bump.Level // what the merge moves; nil when the PR is not part of the decision
 }
 
 // planBump decides what to write and say. A label the PR already has is its
@@ -375,14 +416,15 @@ func planBump(chosen *bump.Level, pr ghapi.PullRequest, kind string) (bumpPlan, 
 			pr.Number, bump.Label(existing), flagOf(*chosen))
 	case chosen != nil && has:
 		line := fmt.Sprintf("PR #%d already has %s", pr.Number, bump.Label(existing))
-		return bumpPlan{line: line, dry: line}, nil
+		return bumpPlan{line: line, dry: line, level: &existing}, nil
 	case chosen != nil:
 		label := bump.Label(*chosen)
-		return bumpPlan{label: label, line: fmt.Sprintf("Labelled PR #%d %s", pr.Number, label), dry: fmt.Sprintf("Would label PR #%d %s", pr.Number, label)}, nil
+		return bumpPlan{label: label, line: fmt.Sprintf("Labelled PR #%d %s", pr.Number, label), dry: fmt.Sprintf("Would label PR #%d %s", pr.Number, label), level: chosen}, nil
 	case has:
 		line := fmt.Sprintf("Release impact: %s (label %s)", existing, bump.Label(existing))
-		return bumpPlan{line: line, dry: line}, nil
+		return bumpPlan{line: line, dry: line, level: &existing}, nil
 	}
-	line := fmt.Sprintf("Release impact: %s (the default of a %s branch; --major, --minor, --patch or --no-bump change it)", bump.Default(pr.Head), kind)
-	return bumpPlan{line: line, dry: line}, nil
+	def := bump.Default(pr.Head)
+	line := fmt.Sprintf("Release impact: %s (the default of a %s branch; --major, --minor, --patch or --no-bump change it)", def, kind)
+	return bumpPlan{line: line, dry: line, level: &def}, nil
 }

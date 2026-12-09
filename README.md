@@ -50,7 +50,7 @@ gh mate finish
 | `ready [--pr <n>] [--dry-run] [--json]` | Marks the draft PR ready for review; `--json` prints the result as one JSON document |
 | `dashboard` | Lists your branches and PRs with state, checks and review, and runs `ready`, `update`, `finish` or `abort` on them |
 | `check [--pr <n>] [--json]` | Validates a PR against the branch model; `--json` prints the result as one JSON document |
-| `finish [--pr <n>] [--unreviewed] [--no-checks] [--auto [--timeout <d>]] [--major\|--minor\|--patch\|--no-bump] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes; `--auto` waits for them first; the other flags say how much the merge moves the version |
+| `finish [--pr <n>] [--unreviewed] [--no-checks] [--auto [--timeout <d>]] [--major\|--minor\|--patch\|--no-bump] [--dry-run] [--json]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes; `--auto` waits for them first; the other flags say how much the merge moves the version; `--json` prints what was done as one JSON document |
 | `abort [--yes] [--dry-run]` | Closes the PR and deletes the current branch, after asking |
 | `cleanup [--yes] [--dry-run]` | Deletes local branches whose PR is merged or closed, after asking |
 | `tag [--pr <n>] [--dry-run]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
@@ -77,7 +77,7 @@ asks for confirmation, and what only shows while writing is not simulated (build
 
 ### JSON for scripts, CI and agents
 
-`gh mate status --json`, `gh mate check --json` and `gh mate ready --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
+`gh mate status --json`, `gh mate check --json`, `gh mate ready --json` and `gh mate finish --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
 with an error, so a half document never passes for a whole one; notes go to stderr. The text of `gh mate status` is the
 same as ever.
 
@@ -121,6 +121,29 @@ empty and the command fails, so an empty stdout is never an `ok`.
 `ready --json` says what it did: `{"schema": 1, "pull_request": {"number", "head", "base", "url"}, "action": "marked_ready", "ready": true}`.
 `action` is `marked_ready`, `already_ready` or, with `--dry-run`, `would_mark_ready` (and then `ready` is `false`, because nothing
 was changed).
+
+`finish --json` keeps stdout for the document and sends the progress text to stderr:
+
+```json
+{
+  "schema": 1,
+  "pull_request": { "number": 7, "head": "release/billing-1.5.0", "base": "main", "url": "https://github.com/..." },
+  "merged": true,
+  "dry_run": false,
+  "merge_method": "merge",
+  "release_impact": { "level": null, "label_written": false },
+  "remote_branch_deleted": true,
+  "tag": "billing/1.5.0",
+  "local": { "on_target": true, "branch_deleted": true },
+  "warnings": []
+}
+```
+
+If `finish` stops before the merge (a check is missing, the PR is a draft, a flag contradicts a label) stdout stays empty and
+it exits with an error; what is missing is on stderr. Once the PR is merged the document is always printed, because the
+merge is never undone: `warnings` says what is left (a remote branch that was kept, for example), and a tag that failed is
+also an error, with `tag` as `null` and the command to run in `warnings`. `release_impact.level` is `null` for a release or a hotfix.
+With `--dry-run`, `merged` is `false` and `dry_run` is `true`.
 
 ### Dashboard
 

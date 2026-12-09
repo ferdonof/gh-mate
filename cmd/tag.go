@@ -70,14 +70,21 @@ func newTag(d Deps) *cobra.Command {
 // GitHub Release and opens the sync PR. Both gh mate tag and gh mate finish use
 // it, so a finish that stops after the merge is finished by gh mate tag.
 func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest, dry bool) error {
+	_, err := tagRelease(out, errOut, client, pr, dry)
+	return err
+}
+
+// tagRelease is tagMerged that also says which tag exists by now: "" until the
+// tag has been created or found, and for a dry run.
+func tagRelease(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest, dry bool) (string, error) {
 	// The parameters come from the branch the PR was merged into.
 	data, _, err := client.File(".gh-mate", pr.Base)
 	if err != nil {
-		return err
+		return "", err
 	}
 	cfg, err := config.Parse(data)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	res, err := release.Decide(release.Input{
@@ -96,21 +103,21 @@ func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest
 		},
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	again := func(err error) error {
-		return fmt.Errorf("%w (what was created stays; run gh mate tag again to finish)", err)
+	again := func(err error) (string, error) {
+		return res.Tag, fmt.Errorf("%w (what was created stays; run gh mate tag again to finish)", err)
 	}
 
 	if dry {
-		return describeTag(out, client, res, cfg.Main)
+		return "", describeTag(out, client, res, cfg.Main)
 	}
 	if res.AlreadyTagged {
 		fmt.Fprintf(out, "Tag %s already exists on the merge commit\n", res.Tag)
 	} else {
 		if err := client.CreateTag(res.Tag, res.Commit); err != nil {
-			return err
+			return "", err
 		}
 		fmt.Fprintf(out, "Tag %s created on %s\n", res.Tag, res.Commit[:12])
 	}
@@ -141,7 +148,7 @@ func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest
 		state = " is already merged"
 	}
 	fmt.Fprintf(out, "Sync PR #%d (%s -> %s)%s: %s\n", syncPR.Number, cfg.Main, model.Develop, state, Sanitize(syncPR.URL))
-	return nil
+	return res.Tag, nil
 }
 
 // releaseNotes is the CHANGELOG.md section of the version, read at the merge

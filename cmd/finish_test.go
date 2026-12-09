@@ -259,12 +259,18 @@ func TestFinishAcceptsARemoteBranchTheRepositoryAlreadyDeleted(t *testing.T) {
 	}
 }
 
-func TestFinishDoesNotFailWhenTheRemoteDeleteIsRefused(t *testing.T) {
-	e, _ := finishEnv(t)
+// refuseRemoteDelete makes the bare repository refuse the deletion of any branch.
+func refuseRemoteDelete(t *testing.T, e *startEnv) {
+	t.Helper()
 	hook := "#!/bin/sh\nwhile read old new ref; do case $new in 0000000000000000000000000000000000000000) exit 1;; esac; done\n"
 	if err := os.WriteFile(filepath.Join(e.bare, "hooks", "pre-receive"), []byte(hook), 0o700); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestFinishDoesNotFailWhenTheRemoteDeleteIsRefused(t *testing.T) {
+	e, _ := finishEnv(t)
+	refuseRemoteDelete(t, e)
 	if err := e.run(false, "", "finish"); err != nil {
 		t.Fatalf("the merge is done: %v", err)
 	}
