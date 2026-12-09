@@ -132,8 +132,11 @@ func describeStart(out io.Writer, r gitops.Repo, p plan.Plan, open ghapi.PullReq
 }
 
 // describeFinish says what finish would do with a PR that passed the gate.
-func describeFinish(out io.Writer, dir string, pr ghapi.PullRequest, method, landing string, tags bool) error {
+func describeFinish(out io.Writer, dir string, pr ghapi.PullRequest, method, landing string, tags bool, impact string) error {
 	fmt.Fprintf(out, "PR #%d is ready to finish\n", pr.Number)
+	if impact != "" {
+		fmt.Fprintln(out, impact)
+	}
 	fmt.Fprintf(out, "Would merge PR #%d into %s (%s)\n", pr.Number, pr.Base, method)
 	fmt.Fprintf(out, "Would delete the remote branch %s\n", pr.Head)
 	if tags {

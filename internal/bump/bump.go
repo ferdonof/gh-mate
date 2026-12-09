@@ -67,10 +67,10 @@ func Default(head string) Level {
 	return Patch // bugfix, hotfix and what the model does not know
 }
 
-// Of is the decision of a PR: its bump/* labels, or the default of its branch.
-// The labels come from outside, so only the four exact spellings count; any
-// other label is not a decision and is ignored. Of several, the highest wins.
-func Of(labels []string, head string) Level {
+// Explicit is the decision the labels of a PR carry, if they carry one. The
+// labels come from outside, so only the four exact spellings count; any other
+// label is not a decision and is ignored. Of several, the highest wins.
+func Explicit(labels []string) (Level, bool) {
 	found, level := false, None
 	for _, label := range labels {
 		name, ok := strings.CutPrefix(label, LabelPrefix)
@@ -85,7 +85,12 @@ func Of(labels []string, head string) Level {
 			found, level = true, l
 		}
 	}
-	if found {
+	return level, found
+}
+
+// Of is the decision of a PR: its labels, or else the default of its branch.
+func Of(labels []string, head string) Level {
+	if level, ok := Explicit(labels); ok {
 		return level
 	}
 	return Default(head)

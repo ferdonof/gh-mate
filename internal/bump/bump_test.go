@@ -125,3 +125,21 @@ func TestParseAcceptsTheFourNamesOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitSaysWhetherALabelDecidedIt(t *testing.T) {
+	for _, c := range []struct {
+		labels []string
+		want   Level
+		ok     bool
+	}{
+		{nil, None, false},
+		{[]string{"bug", "bump/huge", "bump/MAJOR"}, None, false},
+		{[]string{"bump/minor"}, Minor, true},
+		{[]string{"bump/none"}, None, true}, // a decision of none is still a decision
+		{[]string{"bump/patch", "bump/major"}, Major, true},
+	} {
+		if got, ok := Explicit(c.labels); got != c.want || ok != c.ok {
+			t.Errorf("Explicit(%q) = %v, %v; want %v, %v", c.labels, got, ok, c.want, c.ok)
+		}
+	}
+}

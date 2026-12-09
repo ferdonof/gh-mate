@@ -508,3 +508,130 @@ func TestFinishKeepsTheLocalBranchAnotherWorktreeHasAndSaysSo(t *testing.T) {
 		t.Errorf("the warning must name the worktree: %q", warn)
 	}
 }
+
+// bumpEnv is finishEnv with the answer to the label write, and the number of
+// writes that had been made when the merge happened.
+func bumpEnv(t *testing.T, labels ...string) (*startEnv, *int) {
+	t.Helper()
+	e, tip := finishEnv(t)
+	e.pages[e.prList(featBranch)] = "[" + openPR(featBranch, "develop", tip, false, labels...) + "]"
+	e.postPages["repos/acme/gh-mate/issues/7/labels"] = `[]`
+	before := -1
+	e.onPut = func(string) {
+		before = len(e.posts)
+		e.serverMerge(t, featBranch, "develop", "squash")
+	}
+	return e, &before
+}
+
+const bumpPost = "repos/acme/gh-mate/issues/7/labels "
+
+func TestFinishRecordsEachBumpFlagAsALabelBeforeMerging(t *testing.T) {
+	for flag, label := range map[string]string{"--major": "bump/major", "--minor": "bump/minor", "--patch": "bump/patch", "--no-bump": "bump/none"} {
+		e, before := bumpEnv(t)
+		if err := e.run(false, "", "finish", flag); err != nil {
+			t.Fatalf("%s: %v", flag, err)
+		}
+		if len(e.posts) != 1 || e.posts[0] != bumpPost+`{"labels":["`+label+`"]}` {
+			t.Errorf("%s: posts = %v", flag, e.posts)
+		}
+		if *before != 1 {
+			t.Errorf("%s: the label must be there before the merge (writes at the merge: %d)", flag, *before)
+		}
+		if !strings.Contains(e.out.String(), "Labelled PR #7 "+label) {
+			t.Errorf("%s: it must say what it did:\n%s", flag, e.out)
+		}
+	}
+}
+
+func TestFinishWithoutAFlagWritesNothingAndSaysTheDefault(t *testing.T) {
+	e, _ := bumpEnv(t)
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("the default is taken when the release is made, so nothing is written: %v", e.posts)
+	}
+	out := e.out.String()
+	if !strings.Contains(out, "Release impact: minor (the default of a feature branch") || !strings.Contains(out, "--no-bump") {
+		t.Errorf("it must say what the merge will count for and how to change it:\n%s", out)
+	}
+}
+
+func TestFinishKeepsALabelThatAlreadyDecidedIt(t *testing.T) {
+	e, _ := bumpEnv(t, "bump/major")
+	if err := e.run(false, "", "finish"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 0 || !strings.Contains(e.out.String(), "Release impact: major (label bump/major)") {
+		t.Errorf("posts = %v\n%s", e.posts, e.out)
+	}
+	// the same flag again is harmless and writes nothing
+	e, _ = bumpEnv(t, "bump/major")
+	if err := e.run(false, "", "finish", "--major"); err != nil || len(e.posts) != 0 {
+		t.Errorf("err = %v, posts = %v", err, e.posts)
+	}
+}
+
+func TestFinishRefusesAFlagThatContradictsALabelAndMergesNothing(t *testing.T) {
+	e, _ := bumpEnv(t, "bump/major")
+	err := e.run(false, "", "finish", "--patch")
+	if err == nil || !strings.Contains(err.Error(), "bump/major") || strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("a stale label would win over the flag: err = %v", err)
+	}
+	if len(e.puts) != 0 || len(e.posts) != 0 {
+		t.Errorf("nothing may change: puts %v, posts %v", e.puts, e.posts)
+	}
+}
+
+func TestFinishTakesOneBumpFlagAtMostAndAsksNothingFirst(t *testing.T) {
+	e, _ := bumpEnv(t)
+	err := e.run(false, "", "finish", "--major", "--minor")
+	if err == nil || !strings.Contains(err.Error(), "one of") || strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(e.calls) != 0 {
+		t.Errorf("a bad call must not reach the API: %v", e.calls)
+	}
+}
+
+func TestFinishMergesNothingWhenTheLabelCannotBeWritten(t *testing.T) {
+	e, _ := bumpEnv(t)
+	e.postPages["repos/acme/gh-mate/issues/7/labels"] = "HTTP 500"
+	err := e.run(false, "", "finish", "--minor")
+	if err == nil || strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(e.puts) != 0 {
+		t.Errorf("a decision that could not be recorded must not be followed by a merge: %v", e.puts)
+	}
+}
+
+func TestFinishRefusesABumpFlagOnAReleaseOrAHotfix(t *testing.T) {
+	e, _ := releaseFinish(t)
+	err := e.run(false, "", "finish", "--pr", "7", "--minor")
+	if err == nil || !strings.Contains(err.Error(), "feature, bugfix or chore") || strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(e.puts) != 0 || len(e.posts) != 0 {
+		t.Errorf("nothing may change: puts %v, posts %v", e.puts, e.posts)
+	}
+}
+
+func TestDryRunFinishSaysTheLabelItWouldWriteAndWritesNothing(t *testing.T) {
+	e, _ := bumpEnv(t)
+	out, err := dryRun(t, e, "finish", "--major")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, out, "Would label PR #7 bump/major")
+	if len(e.posts) != 0 || len(e.puts) != 0 {
+		t.Errorf("a dry run writes nothing: %v %v", e.posts, e.puts)
+	}
+	e, _ = bumpEnv(t)
+	out, err = dryRun(t, e, "finish")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, out, "Release impact: minor (the default of a feature branch")
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"gh-mate/internal/account"
+	"gh-mate/internal/bump"
 	"gh-mate/internal/check"
 	"gh-mate/internal/config"
 	"gh-mate/internal/finish"
@@ -20,9 +21,10 @@ import (
 func newFinish(d Deps) *cobra.Command {
 	var number int
 	var unreviewed, noChecks, dry, auto bool
+	var major, minor, patch, noBump bool
 	var timeout time.Duration
 	c := &cobra.Command{
-		Use:   "finish [--pr <number>] [--unreviewed] [--no-checks] [--auto [--timeout <duration>]] [--dry-run]",
+		Use:   "finish [--pr <number>] [--unreviewed] [--no-checks] [--auto [--timeout <duration>]] [--major|--minor|--patch|--no-bump] [--dry-run]",
 		Short: "Merge a ready pull request, delete its branch and tag a release or hotfix",
 		Long: "Checks that the PR follows the Gitflow model, is not a draft, has checks and none failed or is still running, " +
 			"has no conflicts, no requested change and has an approving review of its head commit by an owner, member or collaborator. If anything is missing it stops and lists it; nothing is written.\n\n" +
@@ -38,7 +40,10 @@ func newFinish(d Deps) *cobra.Command {
 			"reading the PR again every 20 seconds, and merges once they have been seen passing twice. Anything else stops it at once, " +
 			"and so does a new commit, a new base or a closed PR. It runs in this terminal: closing it, or Ctrl-C, merges nothing.\n\n" +
 			"--no-checks allows a merge when the head commit has no check at all, for repositories without CI. " +
-			"It never overrides a check that failed or is running, or a required check that is missing.",
+			"It never overrides a check that failed or is running, or a required check that is missing.\n\n" +
+			"--major, --minor, --patch and --no-bump say how much the merge moves the version of the next release (gh mate start release ... auto takes the highest of the PRs it contains). " +
+			"At most one, and only for a feature, bugfix or chore PR. Without one, a feature counts as minor, a bugfix as patch and a chore as nothing, and nothing is written: " +
+			"with one, the PR gets the label bump/<level> before it is merged, and nothing is merged if the label cannot be written. A flag that contradicts a bump/* label the PR already has is refused: remove that label first.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if c.Flags().Changed("timeout") && !auto {
@@ -46,6 +51,10 @@ func newFinish(d Deps) *cobra.Command {
 			}
 			if timeout <= 0 {
 				return errors.New("--timeout must be longer than zero")
+			}
+			chosen, err := bumpFlag(major, minor, patch, noBump)
+			if err != nil {
+				return err
 			}
 			b, ok := account.FromContext(c.Context())
 			rest, okRest := restFrom(c.Context())
@@ -83,6 +92,9 @@ func newFinish(d Deps) *cobra.Command {
 			}
 			if parsed.Kind == model.Develop || parsed.Def.Merge == "" {
 				return fmt.Errorf("gh mate finish does not merge %s PRs", parsed.Kind)
+			}
+			if chosen != nil && !countsForRelease(parsed.Kind) {
+				return fmt.Errorf("%s only goes with a feature, bugfix or chore PR, not a %s one", flagOf(*chosen), parsed.Kind)
 			}
 			// A fork's branch is not ours to delete, and its head is not code
 			// this repository's checks ran on.
@@ -124,8 +136,21 @@ func newFinish(d Deps) *cobra.Command {
 				landing = model.Develop
 			}
 			tags := parsed.Kind == "release" || parsed.Kind == "hotfix"
+			impact, err := planBump(chosen, pr, parsed.Kind)
+			if err != nil {
+				return err
+			}
 			if dry {
-				return describeFinish(out, d.Dir, pr, parsed.Def.Merge, landing, tags)
+				return describeFinish(out, d.Dir, pr, parsed.Def.Merge, landing, tags, impact.dry)
+			}
+			if impact.label != "" {
+				// Before the merge: a decision that is not recorded must not be followed by one.
+				if err := client.AddLabels(pr.Number, impact.label); err != nil {
+					return fmt.Errorf("%w; nothing was merged", err)
+				}
+			}
+			if impact.line != "" {
+				fmt.Fprintln(out, impact.line)
 			}
 
 			// The repository's settings choose the squash message otherwise, and
@@ -170,6 +195,10 @@ func newFinish(d Deps) *cobra.Command {
 	c.Flags().BoolVar(&noChecks, "no-checks", false, "merge a commit that has no checks (a failed, running or required check still stops it)")
 	c.Flags().BoolVar(&auto, "auto", false, "wait for the checks to pass, then finish")
 	c.Flags().DurationVar(&timeout, "timeout", defaultTimeout, "how long --auto waits before giving up")
+	c.Flags().BoolVar(&major, "major", false, "the merge moves the major version of the next release")
+	c.Flags().BoolVar(&minor, "minor", false, "the merge moves the minor version of the next release")
+	c.Flags().BoolVar(&patch, "patch", false, "the merge moves the patch version of the next release")
+	c.Flags().BoolVar(&noBump, "no-bump", false, "the merge does not move the version of the next release")
 	addDryRun(c, &dry)
 	return c
 }
@@ -291,4 +320,69 @@ func deleteLocal(warn, out io.Writer, r gitops.Repo, pr ghapi.PullRequest) {
 		return
 	}
 	fmt.Fprintf(out, "Local branch %s deleted\n", pr.Head)
+}
+
+// bumpFlag is the level the user asked for, if any. Two at once is an error, said
+// before anything is read.
+func bumpFlag(major, minor, patch, none bool) (*bump.Level, error) {
+	var chosen []bump.Level
+	for flag, level := range map[*bool]bump.Level{&major: bump.Major, &minor: bump.Minor, &patch: bump.Patch, &none: bump.None} {
+		if *flag {
+			chosen = append(chosen, level)
+		}
+	}
+	switch len(chosen) {
+	case 0:
+		return nil, nil
+	case 1:
+		return &chosen[0], nil
+	}
+	return nil, errors.New("choose one of --major, --minor, --patch and --no-bump")
+}
+
+func flagOf(l bump.Level) string {
+	if l == bump.None {
+		return "--no-bump"
+	}
+	return "--" + l.String()
+}
+
+// countsForRelease says whether the PRs of this kind are part of what a release
+// takes its version from: the ones merged into develop.
+func countsForRelease(kind string) bool {
+	return kind == "feature" || kind == "bugfix" || kind == "chore"
+}
+
+// bumpPlan is what finish does about the version: the label to write before it
+// merges (none when nothing is to be written) and what it says.
+type bumpPlan struct {
+	label string // written before the merge; "" when there is nothing to write
+	line  string // said before the merge
+	dry   string // said by --dry-run
+}
+
+// planBump decides what to write and say. A label the PR already has is its
+// decision and is left alone; a flag that contradicts it is refused, because
+// the higher of the two would win and the flag would lie.
+func planBump(chosen *bump.Level, pr ghapi.PullRequest, kind string) (bumpPlan, error) {
+	if !countsForRelease(kind) {
+		return bumpPlan{}, nil
+	}
+	existing, has := bump.Explicit(pr.Labels)
+	switch {
+	case chosen != nil && has && existing != *chosen:
+		return bumpPlan{}, fmt.Errorf("PR #%d already has the label %s, which does not agree with %s; remove that label on GitHub first, or leave the flag out",
+			pr.Number, bump.Label(existing), flagOf(*chosen))
+	case chosen != nil && has:
+		line := fmt.Sprintf("PR #%d already has %s", pr.Number, bump.Label(existing))
+		return bumpPlan{line: line, dry: line}, nil
+	case chosen != nil:
+		label := bump.Label(*chosen)
+		return bumpPlan{label: label, line: fmt.Sprintf("Labelled PR #%d %s", pr.Number, label), dry: fmt.Sprintf("Would label PR #%d %s", pr.Number, label)}, nil
+	case has:
+		line := fmt.Sprintf("Release impact: %s (label %s)", existing, bump.Label(existing))
+		return bumpPlan{line: line, dry: line}, nil
+	}
+	line := fmt.Sprintf("Release impact: %s (the default of a %s branch; --major, --minor, --patch or --no-bump change it)", bump.Default(pr.Head), kind)
+	return bumpPlan{line: line, dry: line}, nil
 }
