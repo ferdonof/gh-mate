@@ -548,21 +548,50 @@ func releaseSection(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo
 	if err != nil {
 		return "", err
 	}
-	_, scoped := paths[p.Service] // only then do the files of each PR matter
-	var entries []changelog.Entry
-	seen := map[int]bool{}
-	without := 0
-	for _, sha := range commits {
-		prs, err := client.PullsOfCommit(sha)
-		if err != nil {
-			return "", err
+	prs, without, err := releasePulls(client, commits, p.Base, p.Service, paths)
+	if err != nil {
+		var files *pullFilesError
+		if errors.As(err, &files) {
+			return "", fmt.Errorf("%w; nothing was added to %s (a section you write and commit yourself is kept)", err, changelogFile)
 		}
-		found := false
-		for _, pr := range prs {
-			if !pr.Merged || pr.Base != p.Base || strings.HasPrefix(pr.Head, "automated/") {
+		return "", err
+	}
+	if without > 0 {
+		fmt.Fprintf(notes, "note: %d commit(s) in this release have no pull request and are not in the changelog\n", without)
+	}
+	var entries []changelog.Entry
+	for _, pr := range prs {
+		entries = append(entries, changelog.Entry{Number: pr.Number, Head: pr.Head})
+	}
+	return changelog.Section(p.Service, p.Version.String(), today(d), p.PreviousTag, entries), nil
+}
+
+// pullFilesError is a failed read of the files of a PR, which the changelog
+// explains in its own words.
+type pullFilesError struct{ err error }
+
+func (e *pullFilesError) Error() string { return e.err.Error() }
+func (e *pullFilesError) Unwrap() error { return e.err }
+
+// releasePulls finds the pull requests merged into base that the commits came
+// from, each one once, in the order of the commits. It is the set a release
+// lists in its changelog and the one its increment is decided from. In a
+// monorepo only the PRs that concern the service stay. without counts the
+// commits that came from no pull request.
+func releasePulls(client *ghapi.Client, commits []string, base, service string, paths map[string]string) (prs []ghapi.PullRequest, without int, err error) {
+	_, scoped := paths[service] // only then do the files of each PR matter
+	seen := map[int]bool{}
+	for _, sha := range commits {
+		found, err := client.PullsOfCommit(sha)
+		if err != nil {
+			return nil, 0, err
+		}
+		has := false
+		for _, pr := range found {
+			if !pr.Merged || pr.Base != base || strings.HasPrefix(pr.Head, "automated/") {
 				continue
 			}
-			found = true
+			has = true
 			if seen[pr.Number] {
 				continue
 			}
@@ -570,21 +599,17 @@ func releaseSection(notes io.Writer, d Deps, client *ghapi.Client, r gitops.Repo
 			if scoped {
 				files, err := client.PullFiles(pr.Number)
 				if err != nil {
-					return "", fmt.Errorf("%w; nothing was added to %s (a section you write and commit yourself is kept)", err, changelogFile)
+					return nil, 0, &pullFilesError{err}
 				}
-				if !changelog.Concerns(paths, p.Service, files) {
+				if !changelog.Concerns(paths, service, files) {
 					continue
 				}
 			}
-			entries = append(entries, changelog.Entry{Number: pr.Number, Head: pr.Head})
+			prs = append(prs, pr)
 		}
-		if !found && len(prs) == 0 {
+		if !has && len(found) == 0 {
 			without++
 		}
 	}
-	if without > 0 {
-		fmt.Fprintf(notes, "note: %d commit(s) in this release have no pull request and are not in the changelog\n", without)
-	}
-
-	return changelog.Section(p.Service, p.Version.String(), today(d), p.PreviousTag, entries), nil
+	return prs, without, nil
 }

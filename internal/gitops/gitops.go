@@ -275,8 +275,21 @@ func (r Repo) CommitsSince(tag, branch string, max int) ([]string, error) {
 	if err := validBranches(tag, branch); err != nil {
 		return nil, err
 	}
+	return r.commitsBetween(tag, "refs/heads/"+branch, max)
+}
+
+// CommitsSinceOrigin is CommitsSince for origin's copy of the branch, so a local
+// one that is behind, or that another worktree holds, changes nothing.
+func (r Repo) CommitsSinceOrigin(tag, branch string, max int) ([]string, error) {
+	if err := validBranches(tag, branch); err != nil {
+		return nil, err
+	}
+	return r.commitsBetween(tag, "refs/remotes/origin/"+branch, max)
+}
+
+func (r Repo) commitsBetween(tag, ref string, max int) ([]string, error) {
 	out, err := r.run("rev-list", "--grep=^chore: start ", "--invert-grep", "--max-count="+strconv.Itoa(max+1),
-		"refs/tags/"+tag+"..refs/heads/"+branch)
+		"refs/tags/"+tag+".."+ref)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +301,7 @@ func (r Repo) CommitsSince(tag, branch string, max int) ([]string, error) {
 		commits = append(commits, l)
 	}
 	if len(commits) > max {
-		return nil, fmt.Errorf("more than %d commits between %s and %s; gh mate will not guess a partial changelog", max, tag, branch)
+		return nil, fmt.Errorf("more than %d commits between %s and %s; gh mate will not guess a partial changelog", max, tag, strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/origin/"))
 	}
 	return commits, nil
 }

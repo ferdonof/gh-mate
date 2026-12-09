@@ -419,3 +419,35 @@ func TestHeldByNamesTheWorktreeThatHasTheBranch(t *testing.T) {
 		t.Error("a bad branch name")
 	}
 }
+
+// The release reads origin's base, never a local copy that is behind (or that
+// another worktree holds).
+func TestCommitsSinceOriginIgnoresALocalBaseThatIsBehind(t *testing.T) {
+	clone, _ := newRepos(t)
+	r := Repo{Dir: clone}
+	git(t, clone, "tag", "svc/1.0.0")
+	git(t, clone, "push", "-q", "origin", "svc/1.0.0")
+	git(t, clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "feat: one")
+	one := git(t, clone, "rev-parse", "HEAD")
+	git(t, clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "chore: start release/svc-1.1.0")
+	git(t, clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "fix: two")
+	two := git(t, clone, "rev-parse", "HEAD")
+	git(t, clone, "push", "-q", "origin", "develop")
+	git(t, clone, "reset", "-q", "--hard", "svc/1.0.0") // the local develop is behind
+
+	got, err := r.CommitsSinceOrigin("svc/1.0.0", "develop", 10)
+	if err != nil || strings.Join(got, ",") != two+","+one {
+		t.Errorf("got %v, %v; want origin's commits %s, %s (the start commit aside)", got, err, two, one)
+	}
+	if local, _ := r.CommitsSince("svc/1.0.0", "develop", 10); len(local) != 0 {
+		t.Errorf("the fixture must have a local develop that is behind: %v", local)
+	}
+	if _, err := r.CommitsSinceOrigin("svc/1.0.0", "develop", 1); err == nil {
+		t.Error("more commits than the limit must be an error, never a truncated list")
+	}
+	for _, bad := range [][2]string{{"--x", "develop"}, {"svc/1.0.0", "--x"}, {"svc/9.9.9", "develop"}} {
+		if _, err := r.CommitsSinceOrigin(bad[0], bad[1], 10); err == nil {
+			t.Errorf("%v: expected an error", bad)
+		}
+	}
+}

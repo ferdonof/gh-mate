@@ -45,7 +45,8 @@ func TestStartReleaseListsThePRsOfTheServiceFolderAndThoseOfNoFolder(t *testing.
 func TestStartReleaseWritesNoChangelogWhenTheFilesOfAPRCannotBeRead(t *testing.T) {
 	e := monorepoRelease(t)
 	e.pages[prFiles(14)] = "HTTP 500"
-	if err := e.run(false, "", "start", "release", "billing", "minor"); err == nil || !strings.Contains(err.Error(), "#14") {
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err == nil || !strings.Contains(err.Error(), "#14") ||
+		!strings.Contains(err.Error(), "nothing was added to CHANGELOG.md") {
 		t.Fatalf("err = %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(e.dir, "CHANGELOG.md")); !os.IsNotExist(err) {
@@ -55,6 +56,17 @@ func TestStartReleaseWritesNoChangelogWhenTheFilesOfAPRCannotBeRead(t *testing.T
 		if strings.HasPrefix(p, pullsPost+" ") {
 			t.Errorf("posts = %v", e.posts)
 		}
+	}
+}
+
+// Only the files of a PR get the explanation about the changelog; a failed
+// search of the PRs of a commit is reported as it is.
+func TestStartReleaseReportsAFailedSearchOfTheCommitsPRsAsItIs(t *testing.T) {
+	e, shas := releaseWithHistory(t)
+	e.pages["repos/acme/gh-mate/commits/"+shas[0]+"/pulls?per_page=100"] = "HTTP 500"
+	err := e.run(false, "", "start", "release", "billing", "minor")
+	if err == nil || !strings.Contains(err.Error(), "looking for the pull requests of commit") || strings.Contains(err.Error(), "nothing was added") {
+		t.Fatalf("err = %v", err)
 	}
 }
 
