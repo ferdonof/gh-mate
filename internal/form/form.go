@@ -152,6 +152,23 @@ func (s *state) build() (plan.Plan, error) {
 // never kept: the next key asks again and gets the answer if it came.
 var errReading = errors.New("still reading the tags, wait a moment")
 
+// titleFits refuses a --title that no name can satisfy. With the type typed,
+// the form has nothing to change but the name, and a title that contradicts the
+// type (a "fix:" title on a feature) would make every name wrong with no way
+// out but Esc. With the type asked, the preview shows it and the type can change.
+func (s *state) titleFits() error {
+	if s.o.Title == "" || s.askKind || s.askService || s.askBump || !s.askName {
+		return nil
+	}
+	probe := *s
+	probe.name = "name"
+	_, err := probe.build()
+	if err != nil {
+		return errors.New(s.safe(err.Error()))
+	}
+	return nil
+}
+
 // readTags reads each prefix once: the preview is rebuilt on every key. The
 // read runs on its own goroutine and a key waits for it only a moment, so a
 // slow API never holds the keys of the form, Esc included.
@@ -235,6 +252,9 @@ func Run(ctx context.Context, o Options) ([]string, error) {
 		}
 	}
 	s := newState(o)
+	if err := s.titleFits(); err != nil {
+		return nil, err
+	}
 
 	kinds := slices.Clone(workKinds)
 	if !o.BranchOnly {

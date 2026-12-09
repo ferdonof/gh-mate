@@ -1,6 +1,7 @@
 package form
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -133,5 +134,41 @@ func TestASlowTagReadNeverHoldsTheForm(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Errorf("the tags were read %d times", calls.Load())
+	}
+}
+
+// A --title whose prefix is not the one of the branch type makes every name
+// wrong; with the type fixed there is nothing to change in the form, so the
+// command must say it before asking anything.
+func TestATitleThatContradictsTheFixedTypeIsRefusedBeforeTheForm(t *testing.T) {
+	o := Options{Args: []string{"feature"}, Title: "fix: crash on login", Config: config.Config{Convention: "conventional"}}
+	if !Missing(o) {
+		t.Fatal("the name is missing, so the form would open")
+	}
+	done := make(chan error, 1)
+	go func() { _, err := Run(context.Background(), o); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), `starts with "feat:"`) {
+			t.Errorf("err = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the form opened with a title that no name can satisfy")
+	}
+}
+
+// What was already accepted stays accepted: a title that fits the type, one
+// with no prefix, and a type that is still to be chosen.
+func TestTitleFitsKeepsWhatWasAccepted(t *testing.T) {
+	conventional := config.Config{Convention: "conventional"}
+	for name, o := range map[string]Options{
+		"prefix of the type":   {Args: []string{"feature"}, Title: "feat: login", Config: conventional},
+		"no prefix":            {Args: []string{"feature"}, Title: "login", Config: conventional},
+		"type still to choose": {Title: "fix: login", Config: conventional},
+		"no title":             {Args: []string{"feature"}, Config: conventional},
+	} {
+		if err := newState(o).titleFits(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
