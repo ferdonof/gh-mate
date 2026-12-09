@@ -236,6 +236,8 @@ Trae a la rama lo último de `origin/<destino>`.
 
 Marca la PR en draft como lista para revisión. La API REST no lo permite; usa la mutación GraphQL `markPullRequestReadyForReview`.
 
+**Salida JSON (probada con tests):** `--json` imprime `schema` (`1`), `pull_request` (`number`, `head`, `base`, `url`), `action` (`marked_ready`, `already_ready` o, con `--dry-run`, `would_mark_ready`) y `ready` (`false` tras un dry run). Como en `check`, una lectura fallida no imprime nada en stdout y sale con error, y el texto que viene de fuera pasa por `Sanitize`.
+
 ### `gh mate dashboard`
 
 Una pantalla con las ramas locales del modelo y las PRs abiertas de la cuenta registrada en este repositorio: para cada una, su estado (sin PR abierta, draft o lista), sus checks, con los requeridos que no se cumplen, y su revisión. Con teclas ejecuta `ready`, `update`, `finish` y `abort`.
@@ -446,7 +448,7 @@ de esta lista entra solo si sirve a ese objetivo.
 |---|---|
 | Dashboard (**construido**: `gh mate dashboard`, §5) | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort` |
 | Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort`, `cleanup`, `ready`, `update` y `tag`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
-| Salida JSON (**iniciada**: `status --json`, `check --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
+| Salida JSON (**iniciada**: `status --json`, `check --json`, `ready --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
 | Texto de la PR | Reemplazar el título y el cuerpo generados |

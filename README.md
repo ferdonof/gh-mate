@@ -47,7 +47,7 @@ gh mate finish
 | `start release [<service>] <major\|minor\|patch\|auto>` | Starts a release, computing the version and the changelog; `auto` takes the increment from the merged PRs |
 | `update [--rebase\|--merge] [--dry-run]` | Brings the target branch in: rebase while draft, merge once ready; a conflict only in the changelog section of a release or hotfix is resolved by writing the section again |
 | `status [--json]` | Shows the branch, its PR, checks, missing required checks, review and position; read only; `--json` prints it as one JSON document |
-| `ready [--pr <n>] [--dry-run]` | Marks the draft PR ready for review |
+| `ready [--pr <n>] [--dry-run] [--json]` | Marks the draft PR ready for review; `--json` prints the result as one JSON document |
 | `dashboard` | Lists your branches and PRs with state, checks and review, and runs `ready`, `update`, `finish` or `abort` on them |
 | `check [--pr <n>] [--json]` | Validates a PR against the branch model; `--json` prints the result as one JSON document |
 | `finish [--pr <n>] [--unreviewed] [--no-checks] [--auto [--timeout <d>]] [--major\|--minor\|--patch\|--no-bump] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes; `--auto` waits for them first; the other flags say how much the merge moves the version |
@@ -77,7 +77,7 @@ asks for confirmation, and what only shows while writing is not simulated (build
 
 ### JSON for scripts, CI and agents
 
-`gh mate status --json` and `gh mate check --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
+`gh mate status --json`, `gh mate check --json` and `gh mate ready --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
 with an error, so a half document never passes for a whole one; notes go to stderr. The text of `gh mate status` is the
 same as ever.
 
@@ -117,6 +117,10 @@ empty and the command fails, so an empty stdout is never an `ok`.
 ```
 
 `violations` is `[]` when `ok` is true, and each `rule` is the name `gh mate check` prints in brackets.
+
+`ready --json` says what it did: `{"schema": 1, "pull_request": {"number", "head", "base", "url"}, "action": "marked_ready", "ready": true}`.
+`action` is `marked_ready`, `already_ready` or, with `--dry-run`, `would_mark_ready` (and then `ready` is `false`, because nothing
+was changed).
 
 ### Dashboard
 

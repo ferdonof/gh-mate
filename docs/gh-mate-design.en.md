@@ -233,6 +233,8 @@ Brings the latest `origin/<target>` into the branch.
 
 Marks the draft PR ready for review. The REST API does not allow it; it uses the GraphQL mutation `markPullRequestReadyForReview`.
 
+**JSON output (tested):** `--json` prints `schema` (`1`), `pull_request` (`number`, `head`, `base`, `url`), `action` (`marked_ready`, `already_ready` or, with `--dry-run`, `would_mark_ready`) and `ready` (`false` after a dry run). As in `check`, a failed read prints nothing on stdout and exits with an error, and text that comes from outside goes through `Sanitize`.
+
 ### `gh mate dashboard`
 
 A screen with the local branches of the model and the registered account's open PRs in this repository: for each one, its state (no open PR, draft or ready), its checks, with the required ones that are not met, and its review. Keys run `ready`, `update`, `finish` and `abort`.
@@ -444,7 +446,7 @@ below gets in only if it serves that goal.
 |---|---|
 | Dashboard (**built**: `gh mate dashboard`, §5) | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort` |
 | Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` and `tag` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The changelog is not built; for a hotfix it says which version it would add |
-| JSON output (**started**: `status --json`, `check --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
+| JSON output (**started**: `status --json`, `check --json`, `ready --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
 | Create the PR ready for review | Opt out of the draft default when needed |
 | Exact branch name | Override the generated name, still validated against the §4 pattern |
 | PR text | Override the generated title and body |
