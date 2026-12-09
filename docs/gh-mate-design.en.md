@@ -212,6 +212,8 @@ Shows, for the current branch:
 - the commits ahead and behind `origin/<target>`;
 - a warning if the PR is an already-merged `release/*` or `hotfix/*` whose tag does not exist yet.
 
+**JSON output (tested):** `--json` prints the same facts as one document on stdout. `schema` is `1`; the keys are `branch`, `pull_request`, `checks`, `review`, `position`, `tag` and `warnings`. A key never disappears (an unknown part is `null`, the lists are empty), and adding a key does not change `schema`; renaming or removing one does. If anything cannot be read, stdout stays empty and the command fails. Text from outside goes through the same cleaning as the text output before it is encoded, because `encoding/json` leaves some control characters (U+0080 to U+009F) as they are. The other commands do not have `--json` yet.
+
 **Implementation status of `status` and `ready` (2026-12-06, tested on real GitHub):**
 - **`status`** only reads. It shows the type, base and target; the PR (draft, ready or merged) with its URL; the checks (`N passed, N failed, N running`, counting check runs and commit statuses) and, below, each required check of the PR's target that is missing or has not passed (as in `finish`); the review decision; and the commits ahead of and behind `origin/<target>` (it fetches the target; if that fails it says so and goes on). The commits are also shown for a merged PR, and when the checks, rules or review queries fail (it then exits with an error). On a branch outside the model it explains the `<type>/<name>` form. If the PR is an already merged `release/*` or `hotfix/*`, it warns while the tag does not exist and says what to run.
 - **`ready`** uses the GraphQL mutation with the same token that proved the account; the PR id travels as a variable, never inside the query text. A PR that is already ready is left alone. The draft hint of `gh mate finish` now says to mark it ready, not to run a command that did not exist.
@@ -439,7 +441,7 @@ below gets in only if it serves that goal.
 |---|---|
 | Dashboard (**built**: `gh mate dashboard`, §5) | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort` |
 | Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` and `tag` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The changelog is not built; for a hotfix it says which version it would add |
-| JSON output | Scripts, CI and the `dashboard` |
+| JSON output (**started**: `status --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
 | Create the PR ready for review | Opt out of the draft default when needed |
 | Exact branch name | Override the generated name, still validated against the §4 pattern |
 | PR text | Override the generated title and body |

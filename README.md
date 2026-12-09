@@ -46,7 +46,7 @@ gh mate finish
 | `start hotfix [<service>] <name in words>` | Starts a hotfix and writes its changelog section; the service is for monorepos |
 | `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
 | `update [--rebase\|--merge] [--dry-run]` | Brings the target branch in: rebase while draft, merge once ready; a conflict only in the changelog section of a release or hotfix is resolved by writing the section again |
-| `status` | Shows the branch, its PR, checks, missing required checks, review and position; read only |
+| `status [--json]` | Shows the branch, its PR, checks, missing required checks, review and position; read only; `--json` prints it as one JSON document |
 | `ready [--pr <n>] [--dry-run]` | Marks the draft PR ready for review |
 | `dashboard` | Lists your branches and PRs with state, checks and review, and runs `ready`, `update`, `finish` or `abort` on them |
 | `check [--pr <n>]` | Validates a PR against the branch model |
@@ -74,6 +74,33 @@ leaves the clone where it is, or keeps the local branch, and says why. A new bra
 `--dry-run` shows what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` or `tag` would do. It writes nothing to GitHub or origin and leaves
 your branches and files as they are; it may `git fetch`. It stops where the real run would refuse up front, but it never
 asks for confirmation, and what only shows while writing is not simulated (building the changelog).
+
+### JSON for scripts, CI and agents
+
+`gh mate status --json` prints one JSON document on stdout. If anything cannot be read it prints nothing there and exits
+with an error, so a half document never passes for a whole one; notes go to stderr. The text of `gh mate status` is the
+same as ever.
+
+```json
+{
+  "schema": 1,
+  "branch": { "name": "feature/create-login", "type": "feature", "base": "develop", "target": "develop" },
+  "pull_request": { "number": 7, "state": "ready", "url": "https://github.com/acme/demo/pull/7", "base": "develop" },
+  "checks": { "passed": 1, "failed": 0, "running": 0, "items": [{ "name": "build", "state": "passed" }], "missing": [] },
+  "review": { "approvals": 1, "changes_requested_by": [] },
+  "position": { "ahead": 1, "behind": 0 },
+  "tag": null,
+  "warnings": []
+}
+```
+
+- `pull_request.state` is `draft`, `ready` or `merged`. `branch.base` is `null` when CI creates the branch.
+- A key never disappears: a part that is unknown is `null` (no PR, no fetch, a merged PR has no checks), and the lists are
+  empty, never `null`. `tag` is only set for a merged release or hotfix.
+- A check's `state` is `passed`, `running` or the conclusion GitHub reported (`failure`, `cancelled`...).
+- Text that comes from outside (branch, check names, logins) has its control characters replaced by `?`.
+- `schema` changes only when a key is renamed or removed. Adding a key does not change it, so read the keys you need and
+  ignore the rest.
 
 ### Dashboard
 

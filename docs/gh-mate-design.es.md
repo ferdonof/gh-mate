@@ -215,6 +215,8 @@ Muestra, para la rama actual:
 - los commits adelante y atrás respecto de `origin/<destino>`;
 - un aviso si la PR es una `release/*` o `hotfix/*` ya mergeada y su tag todavía no existe.
 
+**Salida JSON (probada con tests):** `--json` imprime los mismos datos como un solo documento en stdout. `schema` vale `1`; las claves son `branch`, `pull_request`, `checks`, `review`, `position`, `tag` y `warnings`. Una clave nunca desaparece (lo desconocido es `null`, las listas van vacías) y agregar una clave no cambia `schema`; renombrar o quitar una sí. Si algo no se puede leer, stdout queda vacío y el comando falla. El texto que viene de afuera pasa por la misma limpieza que la salida de texto antes de codificarse, porque `encoding/json` deja pasar algunos caracteres de control (U+0080 a U+009F). Los demás comandos todavía no tienen `--json`.
+
 **Estado de la implementación de `status` y `ready` (2026-12-06, probado en GitHub real):**
 - **`status`** solo lee. Muestra el tipo, la base y el destino; la PR (draft, lista o mergeada) con su URL; los checks (`N passed, N failed, N running`, contando check runs y estados de commit) y, debajo, cada check requerido del destino de la PR que falta o no pasó (como en `finish`); la decisión de revisión; y los commits por delante y por detrás de `origin/<destino>` (hace un `fetch` del destino; si falla lo dice y sigue). Los commits se muestran también con la PR mergeada, y aunque fallen las consultas de checks, reglas o revisiones (en ese caso termina con error). En una rama fuera del modelo explica la forma `<tipo>/<nombre>`. Si la PR es un `release/*` o `hotfix/*` ya mergeado, avisa mientras el tag no exista y dice qué ejecutar.
 - **`ready`** usa la mutación GraphQL con el mismo token que verificó la cuenta; el id de la PR viaja como variable, nunca dentro del texto de la consulta. Una PR que ya está lista no se toca. `gh mate finish` ya no remite a este comando por error: el aviso de draft ahora dice "márcala como lista".
@@ -441,7 +443,7 @@ de esta lista entra solo si sirve a ese objetivo.
 |---|---|
 | Dashboard (**construido**: `gh mate dashboard`, §5) | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort` |
 | Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort`, `cleanup`, `ready`, `update` y `tag`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
-| Salida JSON | Scripts, CI y el `dashboard` |
+| Salida JSON (**iniciada**: `status --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
 | Texto de la PR | Reemplazar el título y el cuerpo generados |
