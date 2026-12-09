@@ -53,6 +53,9 @@ func TestStartRefusesToResumeABranchCreatedFromTheOtherBase(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "was not created from") {
 				t.Errorf("err=%v\n%s", err, e.out)
 			}
+			if err != nil && !strings.Contains(err.Error(), "the local copy") {
+				t.Errorf("the error does not say that the local copy is the one: %v", err)
+			}
 			if got := gitIn(t, e.dir, "rev-parse", "--abbrev-ref", "HEAD"); got != "develop" {
 				t.Errorf("on %s: nothing may change", got)
 			}
@@ -99,5 +102,9 @@ func TestStartLooksAtTheCopyOnOriginTooForTheWrongBase(t *testing.T) {
 	err := e.run(false, "", "start", "hotfix", "crash", "--branch-only")
 	if err == nil || !strings.Contains(err.Error(), "was not created from") {
 		t.Errorf("err = %v", err)
+	}
+	// It says which copy carries them, so it is clear what to recreate.
+	if err != nil && !strings.Contains(err.Error(), "the copy on origin") {
+		t.Errorf("the error does not say that origin's copy is the one: %v", err)
 	}
 }

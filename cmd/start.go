@@ -273,8 +273,12 @@ func fromItsBase(r gitops.Repo, p plan.Plan, other string) error {
 			return err
 		}
 		if n > 0 {
-			return fmt.Errorf("%s carries %d commit(s) of %s that %s does not have, so it was not created from %s; nothing was changed: recreate it from %s, or use another name",
-				p.Branch, n, other, p.Base, p.Base, p.Base)
+			copyName := "the local copy"
+			if onOrigin {
+				copyName = "the copy on origin"
+			}
+			return fmt.Errorf("%s (%s) carries %d commit(s) of %s that %s does not have, so it was not created from %s; nothing was changed: recreate it from %s, or use another name",
+				p.Branch, copyName, n, other, p.Base, p.Base, p.Base)
 		}
 	}
 	return nil
