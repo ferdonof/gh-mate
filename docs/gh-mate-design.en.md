@@ -192,6 +192,8 @@ In a monorepo (several services), a hotfix names its service first: `gh mate sta
 - With zero or one service it takes no service argument. With several, the PR gets the label `service/<name>` next to `release-type/patch`; the branch name does not carry the service. If the open PR of that branch names another service, `start` stops.
 - Once the PR exists, it commits and pushes the `CHANGELOG.md` section of the next patch version (see *Changelog* below).
 
+**JSON output (tested):** `--json` keeps stdout for one document and sends the progress to stderr: `schema` (`1`), `dry_run`, `kind`, `branch`, `base`, `target`, `branch_only`, `resumed` (the branch already existed; `null` in a dry run), `pull_request` (`number`, `url`, `draft`, `created`; `null` with `--branch-only`, in a dry run and when the PR could not be opened), `version`, `previous_tag`, `service` and `auto_reason` (for a release or a hotfix, else `null`) and `warnings` (the notes about the changelog). A stop before the branch exists prints nothing on stdout; after that the document is printed even if a later step fails, with the exit code and the error saying which command finishes the job.
+
 **Implementation status of `start` (2026-12-06, verified on `github.com`):**
 - **Done:** steps 1 to 8 for `feature`, `bugfix`, `chore`, `hotfix` and `release`, idempotent (it resumes a local branch, a remote-only branch, a failed push, a failed PR and a branch without the empty commit). The title is the name the user types (`Create login system`) and `release: <service> <version>`. The PR is always created as a draft, with the type's label.
 - **Where it reads `.gh-mate`:** from the `develop` branch, because it is needed before the main branch is known. `check` reads it from the PR's **target** branch; the two copies converge through the `automated/sync-*` PRs.
@@ -453,7 +455,7 @@ below gets in only if it serves that goal.
 |---|---|
 | Dashboard (**built**: `gh mate dashboard`, §5) | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort` |
 | Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` and `tag` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The changelog is not built; for a hotfix it says which version it would add |
-| JSON output (**started**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`, `tag --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
+| JSON output (**started**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`, `tag --json`, `start --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
 | Create the PR ready for review | Opt out of the draft default when needed |
 | Exact branch name | Override the generated name, still validated against the §4 pattern |
 | PR text | Override the generated title and body |

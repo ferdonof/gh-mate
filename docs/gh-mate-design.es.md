@@ -195,6 +195,8 @@ En un monorepo (varios servicios), un hotfix nombra primero su servicio: `gh mat
 - Con cero o un servicio no lleva argumento de servicio. Con varios, la PR recibe la label `service/<nombre>` además de `release-type/patch`; el nombre de la rama no lleva el servicio. Si la PR abierta de esa rama nombra otro servicio, `start` se detiene.
 - Cuando la PR ya existe, commitea y pushea la sección del `CHANGELOG.md` de la siguiente versión patch (ver *Registro de cambios* más abajo).
 
+**Salida JSON (probada con tests):** `--json` deja stdout para un solo documento y manda el progreso a stderr: `schema` (`1`), `dry_run`, `kind`, `branch`, `base`, `target`, `branch_only`, `resumed` (la rama ya existía; `null` en un dry run), `pull_request` (`number`, `url`, `draft`, `created`; `null` con `--branch-only`, en un dry run y cuando no se pudo abrir la PR), `version`, `previous_tag`, `service` y `auto_reason` (de una release o un hotfix, si no `null`) y `warnings` (las notas sobre el changelog). Una parada antes de que exista la rama no imprime nada en stdout; después, el documento se imprime aunque falle un paso posterior, y el código de salida y el error dicen qué comando termina el trabajo.
+
 **Estado de la implementación de `start` (2026-12-06, verificado en `github.com`):**
 - **Hecho:** los pasos 1 a 8 para `feature`, `bugfix`, `chore`, `hotfix` y `release`, idempotentes (retoma una rama local, una rama solo remota, un push que falló, una PR que falló y una rama sin el commit vacío). El título es el nombre que escribe el usuario (`Crear sistema login`) y `release: <servicio> <versión>`. La PR siempre se crea en draft, con la label del tipo.
 - **Dónde lee `.gh-mate`:** de la rama `develop`, porque hace falta antes de saber cuál es la rama principal. `check` lo lee de la rama **destino** de la PR; las dos copias convergen con las PRs `automated/sync-*`.
@@ -455,7 +457,7 @@ de esta lista entra solo si sirve a ese objetivo.
 |---|---|
 | Dashboard (**construido**: `gh mate dashboard`, §5) | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort` |
 | Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort`, `cleanup`, `ready`, `update` y `tag`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
-| Salida JSON (**iniciada**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`, `tag --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
+| Salida JSON (**iniciada**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`, `tag --json`, `start --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
 | Texto de la PR | Reemplazar el título y el cuerpo generados |

@@ -25,9 +25,9 @@ import (
 
 func newStart(d Deps) *cobra.Command {
 	var title string
-	var branchOnly, dry, noInteractive bool
+	var branchOnly, dry, noInteractive, asJSON bool
 	c := &cobra.Command{
-		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] hotfix [<service>] <name in words> | start [--dry-run] release [<service>] <major|minor|patch|auto>",
+		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] hotfix [<service>] <name in words> | start [--dry-run] release [<service>] <major|minor|patch|auto> [--json]",
 		Short: "Start a branch of the Gitflow model and open its draft PR",
 		Long: "Starts a feature, bugfix, chore or hotfix branch, or a release. Write the name in words: " +
 			"gh mate start feature/create login system (or: start feature create login system) makes the branch " +
@@ -38,6 +38,10 @@ func newStart(d Deps) *cobra.Command {
 			"unless gh mate finish recorded another level in the label bump/<level> of the PR. It says what it decided and why before it creates anything, and creates nothing when no PR moves the version. " +
 			"A release PR is titled RELEASE vX.Y.Z (RELEASE <service> vX.Y.Z in a monorepo) unless --title says otherwise.\n\n" +
 			"When .gh-mate lists several services, a hotfix names its service first (gh mate start hotfix billing fix totals) and its PR gets the label service/<name>, which gh mate tag reads.\n\n" +
+			"With --json stdout holds one JSON document and the progress text goes to stderr: schema (1), dry_run, kind, branch, base, target, branch_only, " +
+			"resumed (the branch already existed), pull_request (number, url, draft, created, or null), version, previous_tag, service and auto_reason (of a release or a hotfix, else null) and warnings (the notes about the changelog). " +
+			"Nothing is printed on stdout when it stops before changing anything. Once the branch exists the document is printed even if a later step fails, " +
+			"and then the exit code says it failed and the error says which command finishes the job.\n\n" +
 			"A release and a hotfix get their section in the CHANGELOG.md at the repository root, committed and pushed on their branch. " +
 			"A release lists the PRs that are in it; with [service \"<name>\"] path = <folder> in .gh-mate, those that touch the folder of the service or no declared folder. " +
 			"A hotfix lists its own PR under the next patch version, once the PR is open; without a tag yet it gets no section.\n\n" +
@@ -65,6 +69,12 @@ func newStart(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			out, errOut := c.OutOrStdout(), c.ErrOrStderr()
+			warned := &warningLog{to: errOut}
+			if asJSON {
+				// The document is the only thing on stdout.
+				out, errOut = errOut, warned
+			}
 
 			// Everything that can be decided without touching the clone is
 			// decided first, so bad input changes nothing.
@@ -77,7 +87,7 @@ func newStart(d Deps) *cobra.Command {
 				return err
 			}
 			ask := form.Options{Args: args, Title: title, BranchOnly: branchOnly, Config: cfg, Tags: client.Tags,
-				Clean: Sanitize, In: d.In, Out: c.OutOrStdout()}
+				Clean: Sanitize, In: d.In, Out: out}
 			if d.Interactive && !noInteractive && form.Missing(ask) {
 				if args, err = form.Run(c.Context(), ask); err != nil {
 					return err
@@ -92,7 +102,32 @@ func newStart(d Deps) *cobra.Command {
 				return err
 			}
 			if p.AutoReason != "" {
-				fmt.Fprintln(c.OutOrStdout(), p.AutoReason)
+				fmt.Fprintln(out, p.AutoReason)
+			}
+			doc := newStartJSON(p.Def.Kind, p.Branch, p.Base, p.Target)
+			doc.BranchOnly = branchOnly
+			doc.Version, doc.PreviousTag, doc.Service, doc.AutoReason = nullable(versionText(p)), nullable(p.PreviousTag), nullable(p.Service), nullable(p.AutoReason)
+			changed := false
+			emit := func(dryRun bool) error {
+				if !asJSON {
+					return nil
+				}
+				doc.DryRun = dryRun
+				doc.Version, doc.PreviousTag = nullable(versionText(p)), nullable(p.PreviousTag)
+				doc.Warnings = append(doc.Warnings, warned.lines...)
+				return renderStartJSON(c.OutOrStdout(), doc)
+			}
+			// Once the branch exists the document is still worth printing, with
+			// what is left to do.
+			failed := func(err error) error {
+				if asJSON && changed {
+					doc.Version, doc.PreviousTag = nullable(versionText(p)), nullable(p.PreviousTag)
+					doc.Warnings = append(warned.lines, oneLine(err))
+					if rerr := renderStartJSON(c.OutOrStdout(), doc); rerr != nil {
+						return rerr
+					}
+				}
+				return err
 			}
 			other := model.Develop
 			if p.Base == model.Develop {
@@ -110,7 +145,10 @@ func newStart(d Deps) *cobra.Command {
 					return errors.New("a release needs its changelog and its PR; --branch-only is not for releases")
 				}
 				if dry {
-					return describeStart(c.OutOrStdout(), gitops.Repo{Dir: d.Dir}, p, ghapi.PullRequest{}, true)
+					if err := describeStart(out, gitops.Repo{Dir: d.Dir}, p, ghapi.PullRequest{}, true); err != nil {
+						return err
+					}
+					return emit(true)
 				}
 				created, err := switchToBranch(gitops.Repo{Dir: d.Dir}, p)
 				if err != nil {
@@ -120,8 +158,10 @@ func newStart(d Deps) *cobra.Command {
 				if created {
 					how = "created from " + p.Base
 				}
-				fmt.Fprintf(c.OutOrStdout(), "Branch %s (%s), local only\nNext: do your work, then open the PR with the same command without --branch-only\n", p.Branch, how)
-				return nil
+				resumed := !created
+				doc.Resumed = &resumed
+				fmt.Fprintf(out, "Branch %s (%s), local only\nNext: do your work, then open the PR with the same command without --branch-only\n", p.Branch, how)
+				return emit(false)
 			}
 
 			existing, err := client.PullRequestForBranch(p.Branch)
@@ -176,17 +216,23 @@ func newStart(d Deps) *cobra.Command {
 			}
 
 			if dry {
-				return describeStart(c.OutOrStdout(), gitops.Repo{Dir: d.Dir}, p, existing, false)
+				if err := describeStart(out, gitops.Repo{Dir: d.Dir}, p, existing, false); err != nil {
+					return err
+				}
+				return emit(true)
 			}
 
 			created, err := prepareBranch(gitops.Repo{Dir: d.Dir}, p)
 			if err != nil {
 				return err
 			}
+			changed = true
+			resumed := !created
+			doc.Resumed = &resumed
 
 			if p.Def.Kind == "release" {
-				if err := writeChangelog(c.ErrOrStderr(), d, client, gitops.Repo{Dir: d.Dir}, p, cfg.Paths); err != nil {
-					return fmt.Errorf("%w (the branch is pushed; run the same command again to finish)", err)
+				if err := writeChangelog(errOut, d, client, gitops.Repo{Dir: d.Dir}, p, cfg.Paths); err != nil {
+					return failed(fmt.Errorf("%w (the branch is pushed; run the same command again to finish)", err))
 				}
 			}
 
@@ -194,22 +240,22 @@ func newStart(d Deps) *cobra.Command {
 			if pr.Number == 0 {
 				pr, err = client.CreatePullRequest(ghapi.NewPullRequest{Title: p.Title, Body: p.Body, Head: p.Branch, Base: p.Target})
 				if err != nil {
-					return fmt.Errorf("%w (the branch is pushed; run the same command again to open only the PR)", err)
+					return failed(fmt.Errorf("%w (the branch is pushed; run the same command again to open only the PR)", err))
 				}
 			}
+			doc.PullRequest = &startJSONPR{Number: pr.Number, URL: pr.URL, Draft: existing.Number == 0 || pr.Draft, Created: existing.Number == 0}
 			if labels := p.Labels(); len(labels) > 0 {
 				if err := client.AddLabels(pr.Number, labels...); err != nil {
-					return fmt.Errorf("%w (the PR exists; run the same command again to add the label)", err)
+					return failed(fmt.Errorf("%w (the PR exists; run the same command again to add the label)", err))
 				}
 			}
 			// After the PR exists, so the section can list it.
 			if p.Def.Kind == "hotfix" {
-				if err := writeHotfixChangelog(c.ErrOrStderr(), d, client, gitops.Repo{Dir: d.Dir}, p, pr.Number); err != nil {
-					return fmt.Errorf("%w (PR #%d is open; run the same command again to finish)", err, pr.Number)
+				if err := writeHotfixChangelog(errOut, d, client, gitops.Repo{Dir: d.Dir}, p, pr.Number); err != nil {
+					return failed(fmt.Errorf("%w (PR #%d is open; run the same command again to finish)", err, pr.Number))
 				}
 			}
 
-			out := c.OutOrStdout()
 			how := "resumed"
 			if created {
 				how = "created from " + p.Base
@@ -221,11 +267,12 @@ func newStart(d Deps) *cobra.Command {
 			}
 			fmt.Fprintf(out, "PR #%d (%s): %s\n", pr.Number, state, Sanitize(pr.URL))
 			fmt.Fprintf(out, "Next: do your work, push, and validate it with: gh mate check\n")
-			return nil
+			return emit(false)
 		},
 	}
 	c.Flags().StringVar(&title, "title", "", "PR title (default: the name as you typed it)")
 	c.Flags().BoolVar(&branchOnly, "branch-only", false, "only create the local branch: no commit, push or PR")
+	c.Flags().BoolVar(&asJSON, "json", false, "print the result as one JSON document on stdout, and the progress on stderr, for scripts, CI and agents")
 	c.Flags().BoolVar(&noInteractive, "no-interactive", false, "never ask: fail when an argument is missing")
 	addDryRun(c, &dry)
 	return c
@@ -665,4 +712,13 @@ func decideRelease(client *ghapi.Client, r gitops.Repo, cfg config.Config, servi
 		Reason: fmt.Sprintf("auto: %s (%d %s since %s: %d major, %d minor, %d patch, %d none)",
 			got.Level, got.PRs, noun, previousTag, got.Counts[bump.Major], got.Counts[bump.Minor], got.Counts[bump.Patch], got.Counts[bump.None]),
 	}, nil
+}
+
+// versionText is the version a release or a hotfix is going to make, "" for the
+// other kinds.
+func versionText(p plan.Plan) string {
+	if v := p.Version; v.Major == 0 && v.Minor == 0 && v.Patch == 0 {
+		return ""
+	}
+	return p.Version.String()
 }

@@ -42,7 +42,7 @@ gh mate finish
 | Command | What it does |
 |---|---|
 | `init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]` | Registers the clone and offers the repository setup |
-| `start [<type> <name in words>] [--title <title>] [--branch-only] [--no-interactive] [--dry-run]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
+| `start [<type> <name in words>] [--title <title>] [--branch-only] [--no-interactive] [--dry-run] [--json]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start hotfix [<service>] <name in words>` | Starts a hotfix and writes its changelog section; the service is for monorepos |
 | `start release [<service>] <major\|minor\|patch\|auto>` | Starts a release, computing the version and the changelog; `auto` takes the increment from the merged PRs |
 | `update [--rebase\|--merge] [--dry-run] [--json]` | Brings the target branch in: rebase while draft, merge once ready; a conflict only in the changelog section of a release or hotfix is resolved by writing the section again |
@@ -77,7 +77,7 @@ asks for confirmation, and what only shows while writing is not simulated (build
 
 ### JSON for scripts, CI and agents
 
-`gh mate status --json`, `gh mate check --json`, `gh mate ready --json`, `gh mate finish --json`, `gh mate abort --json`, `gh mate update --json` and `gh mate tag --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
+`gh mate status --json`, `gh mate check --json`, `gh mate ready --json`, `gh mate finish --json`, `gh mate abort --json`, `gh mate update --json`, `gh mate tag --json` and `gh mate start --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
 with an error, so a half document never passes for a whole one; notes go to stderr. The text of `gh mate status` is the
 same as ever.
 
@@ -166,6 +166,14 @@ does not. A conflict is an error that says how to go on, with nothing on stdout.
 (`tag`, `github_release`, `sync_pr`), and nothing is written; after a real run it is `[]`. A step that fails after the tag or the
 release was created still prints the document, with the exit code and `warnings` saying how to finish (run `gh mate tag` again).
 A PR that is not merged, a stale version and the like print nothing on stdout.
+
+`start --json` prints `{"schema": 1, "dry_run", "kind", "branch", "base", "target", "branch_only", "resumed", "pull_request":
+{"number", "url", "draft", "created"}, "version", "previous_tag", "service", "auto_reason", "warnings"}`. `resumed` says that
+the branch already existed and `pull_request.created` that this run opened the PR; `pull_request` is `null` with `--branch-only`,
+in a dry run (where `resumed` is `null` too) and when the PR could not be opened. `version`, `previous_tag`, `service` and
+`auto_reason` are for a release or a hotfix and `null` otherwise; `warnings` holds the notes about the changelog. Once the branch
+exists the document is printed even if a later step fails, with the exit code saying it failed and `warnings` saying how to
+finish (run the same command again); a stop before that prints nothing on stdout. The interactive form, if it asks, asks on stderr.
 
 ### Dashboard
 
