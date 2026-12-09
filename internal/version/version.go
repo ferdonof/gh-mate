@@ -76,3 +76,50 @@ func Latest(prefix string, tags []string) (Version, bool) {
 	}
 	return best, found
 }
+
+// Line is the MAJOR.MINOR of a maintenance line: every version 1.2.x belongs to
+// the line 1.2.
+type Line struct{ Major, Minor int }
+
+var linePattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// ParseLine reads a strict MAJOR.MINOR.
+func ParseLine(s string) (Line, error) {
+	m := linePattern.FindStringSubmatch(s)
+	if m == nil {
+		return Line{}, fmt.Errorf("%q is not a MAJOR.MINOR line", s)
+	}
+	major, err := strconv.Atoi(m[1])
+	if err != nil {
+		return Line{}, fmt.Errorf("%q: number out of range", s)
+	}
+	minor, err := strconv.Atoi(m[2])
+	if err != nil {
+		return Line{}, fmt.Errorf("%q: number out of range", s)
+	}
+	return Line{major, minor}, nil
+}
+
+func (l Line) String() string { return fmt.Sprintf("%d.%d", l.Major, l.Minor) }
+
+// In says whether the version belongs to the line.
+func (v Version) In(l Line) bool { return v.Major == l.Major && v.Minor == l.Minor }
+
+// LatestIn is Latest restricted to the versions of one line.
+func LatestIn(prefix string, l Line, tags []string) (Version, bool) {
+	var best Version
+	found := false
+	for _, tag := range tags {
+		if !strings.HasPrefix(tag, prefix) {
+			continue
+		}
+		v, err := Parse(tag[len(prefix):])
+		if err != nil || !v.In(l) {
+			continue
+		}
+		if !found || best.Less(v) {
+			best, found = v, true
+		}
+	}
+	return best, found
+}

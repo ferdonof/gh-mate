@@ -27,7 +27,7 @@ var (
 	kebabWord   = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)+$`)
 	notInBranch = regexp.MustCompile(`[^a-z0-9.]+`)
 	dots        = regexp.MustCompile(`\.{2,}`)
-	startable   = map[string]bool{"feature": true, "bugfix": true, "chore": true, "release": true, "hotfix": true}
+	startable   = map[string]bool{"feature": true, "bugfix": true, "chore": true, "release": true, "hotfix": true, "support": true}
 	increments  = map[string]bool{"major": true, "minor": true, "patch": true}
 	errNoTagYet = "%s has no tag yet, so there is no version to increment; the first version is still an open decision (design §10): create the first tag by hand"
 )
@@ -98,15 +98,18 @@ func Split(kind string, args []string) (string, []string) {
 func Build(in Input) (Plan, error) {
 	in.Kind, in.Args = Split(in.Kind, in.Args)
 	if !startable[in.Kind] {
-		return Plan{}, fmt.Errorf("%q cannot be started: use feature, bugfix, chore, release or hotfix", in.Kind)
+		return Plan{}, fmt.Errorf("%q cannot be started: use feature, bugfix, chore, release, hotfix or support", in.Kind)
 	}
 	def, _ := model.Lookup(in.Kind)
 	p := Plan{Def: def, Base: model.ResolveBranch(def.Base, in.Config.Main), Target: model.ResolveBranch(def.Target, in.Config.Main)}
 
 	var err error
-	if in.Kind == "release" {
+	switch in.Kind {
+	case "release":
 		err = p.release(in)
-	} else {
+	case "support":
+		err = p.support(in)
+	default:
 		err = p.work(in)
 	}
 	if err != nil {
@@ -204,6 +207,52 @@ func slug(words string, max int) string {
 		s = rest + "-lock"
 	}
 	return s
+}
+
+// support plans support/<service>-<line>, a maintenance branch cut from the latest
+// tag of the line: PreviousTag is that tag, and the base. It has no PR, so it has
+// no title either.
+func (p *Plan) support(in Input) error {
+	if in.Title != "" {
+		return errors.New("a support branch has no PR, so --title does not apply to it")
+	}
+	var service, raw string
+	switch {
+	case len(in.Config.Services) > 0 && len(in.Args) == 2:
+		var ok bool
+		if service, ok = findService(in.Config.Services, in.Args[0]); !ok {
+			return fmt.Errorf("%q is not a service listed in .gh-mate (%s)", in.Args[0], strings.Join(in.Config.Services, ", "))
+		}
+		raw = in.Args[1]
+	case len(in.Config.Services) == 0 && len(in.Args) == 1:
+		raw = in.Args[0]
+	case len(in.Config.Services) > 0:
+		return fmt.Errorf("usage: gh mate start support <service> <line> (the line is MAJOR.MINOR, like 1.2; services: %s)", strings.Join(in.Config.Services, ", "))
+	default:
+		return errors.New("usage: gh mate start support <line> (the line is MAJOR.MINOR, like 1.2; .gh-mate lists no services)")
+	}
+	line, err := version.ParseLine(raw)
+	if err != nil {
+		return fmt.Errorf("%w: the line of a support branch is MAJOR.MINOR, like 1.2", err)
+	}
+
+	prefix, name, label := "", line.String(), "the repository"
+	if service != "" {
+		prefix, name, label = service+"/", strings.ToLower(service)+"-"+line.String(), service
+	}
+	tags, err := in.Tags(prefix)
+	if err != nil {
+		return fmt.Errorf("reading the tags of %s: %w", label, err)
+	}
+	latest, found := version.LatestIn(prefix, line, tags)
+	if !found {
+		return fmt.Errorf("there is no tag of the line %s for %s (%s%s.*): a support branch is cut from the latest tag of its line", line, label, prefix, line)
+	}
+	p.Branch, p.Service, p.PreviousTag = "support/"+name, service, prefix+latest.String()
+	if _, err := model.Parse(p.Branch); err != nil {
+		return err
+	}
+	return nil
 }
 
 // release plans release/<service>-<version> from the latest tag.

@@ -44,6 +44,7 @@ gh mate finish
 | `init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]` | Registers the clone and offers the repository setup |
 | `start [<type> <name in words>] [--title <title>] [--branch-only] [--no-interactive] [--dry-run] [--json]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start hotfix [<service>] <name in words>` | Starts a hotfix and writes its changelog section; the service is for monorepos |
+| `start support [<service>] <line>` | Publishes `support/<line>` (a maintenance line, like `1.2`) from the latest tag of that line; it opens no PR and does not touch your clone |
 | `start release [<service>] <major\|minor\|patch\|auto>` | Starts a release, computing the version and the changelog; `auto` takes the increment from the merged PRs |
 | `update [--rebase\|--merge] [--dry-run] [--json]` | Brings the target branch in: rebase while draft, merge once ready; a conflict only in the changelog section of a release or hotfix is resolved by writing the section again |
 | `status [--json]` | Shows the branch, its PR, checks, missing required checks, review and position; read only; `--json` prints it as one JSON document |
@@ -216,6 +217,13 @@ Each PR says, when it is merged, how much it moves the version of the next relea
 - A release is a PR: if the increment is not the one you meant, `gh mate abort` closes it and deletes its branch, and you
   run `gh mate start release` again.
 - A release PR is titled `RELEASE v1.5.0`, or `RELEASE billing v1.5.0` in a monorepo, unless you pass `--title`.
+
+### Support lines
+
+A `support/<line>` branch (`support/1.2`, or `support/billing-1.2` in a monorepo) keeps an old version alive. `gh mate start support 1.2`
+publishes it on origin at the commit of the latest tag `1.2.*` (`billing/1.2.*` for a service) and nothing else: no PR, no local
+branch, your clone is not touched. Running it again keeps the branch as it is, as long as it holds that tag. The line is `MAJOR.MINOR`;
+without a tag of that line there is nothing to cut it from, and it stops.
 
 ### Changelog and monorepos
 

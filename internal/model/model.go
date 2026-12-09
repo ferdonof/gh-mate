@@ -42,6 +42,7 @@ var table = []Def{
 	{Kind: "hotfix", Base: Main, Target: Main, Merge: "squash", TitlePrefix: "fix", Label: "release-type/patch"},
 	{Kind: "automated", Target: Develop, Merge: "merge"},
 	{Kind: "develop"}, // shared: it reaches main only through a release/*
+	{Kind: "support"}, // a maintenance line of an old version, support/<line>: long-lived like develop, never the head of a PR
 }
 
 // Lookup returns the definition of a branch type.

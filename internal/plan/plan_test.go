@@ -298,3 +298,55 @@ func TestReleaseTitleIsRELEASEAndTheVersionUnlessItIsChangedOnPurpose(t *testing
 		t.Errorf("--title must still win, and a release is not given a Conventional Commits prefix: %+v %v", p, err)
 	}
 }
+
+func TestSupportIsCutFromTheLatestTagOfItsLine(t *testing.T) {
+	single := config.Config{Main: "main"}
+	p, err := Build(Input{Kind: "support", Args: []string{"1.2"}, Config: single, Tags: tags("1.1.0", "1.2.0", "1.2.3", "1.2.x", "1.3.0", "2.2.9", "billing/1.2.8")})
+	if err != nil || p.Def.Kind != "support" || p.Branch != "support/1.2" || p.PreviousTag != "1.2.3" || p.Service != "" || p.Title != "" {
+		t.Errorf("%+v %v", p, err)
+	}
+	// "support/1.2" names the type and the line at once, as feature/<words> does.
+	if p, err = Build(Input{Kind: "support/1.2", Config: single, Tags: tags("1.2.0")}); err != nil || p.Branch != "support/1.2" || p.PreviousTag != "1.2.0" {
+		t.Errorf("%+v %v", p, err)
+	}
+	for _, service := range []string{"billing", "Billing"} {
+		p, err = Build(Input{Kind: "support", Args: []string{service, "1.2"}, Config: cfg, Tags: tags("billing/1.2.0", "billing/1.2.7", "billing/1.3.0", "mailController/1.2.9")})
+		if err != nil || p.Branch != "support/billing-1.2" || p.PreviousTag != "billing/1.2.7" || p.Service != "billing" {
+			t.Errorf("%s: %+v %v", service, p, err)
+		}
+	}
+	p, err = Build(Input{Kind: "support", Args: []string{"mailController", "1.2"}, Config: cfg, Tags: tags("mailController/1.2.9")})
+	if err != nil || p.Branch != "support/mailcontroller-1.2" || p.Service != "mailController" {
+		t.Errorf("the branch is in lowercase, the service as written in .gh-mate: %+v %v", p, err)
+	}
+}
+
+func TestSupportRefusesWhatItCannotCutAndSaysWhy(t *testing.T) {
+	single := config.Config{Main: "main"}
+	for _, c := range []struct {
+		args  []string
+		cfg   config.Config
+		title string
+		want  string
+	}{
+		{[]string{"4.0"}, single, "", "no tag"},
+		{[]string{"1"}, single, "", "MAJOR.MINOR"},
+		{[]string{"1.2.3"}, single, "", "MAJOR.MINOR"},
+		{[]string{"1.x"}, single, "", "MAJOR.MINOR"},
+		{nil, single, "", "line"},
+		{[]string{"1.2", "extra"}, single, "", "line"},
+		{[]string{"billing", "1.2"}, single, "", "MAJOR.MINOR"},
+		{[]string{"1.2"}, cfg, "", "service"},
+		{[]string{"other", "1.2"}, cfg, "", "service"},
+		{[]string{"billing"}, cfg, "", "line"},
+		{[]string{"1.2"}, single, "A title", "--title"},
+	} {
+		_, err := Build(Input{Kind: "support", Args: c.args, Config: c.cfg, Title: c.title, Tags: tags("1.2.0", "billing/1.2.0")})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v (title %q): err = %v, want %q", c.args, c.title, err, c.want)
+		}
+	}
+	if _, err := Build(Input{Kind: "support", Args: []string{"1.2"}, Config: single, Tags: func(string) ([]string, error) { return nil, errors.New("boom") }}); err == nil {
+		t.Error("tags that cannot be read stop it: it fails closed")
+	}
+}

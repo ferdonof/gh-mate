@@ -95,6 +95,21 @@ func (r Repo) CreateRemote(branch, from string) error {
 	return err
 }
 
+// CreateRemoteAt creates the branch on origin at the given commit, without
+// touching the clone: no switch, no local branch. The empty lease makes git refuse
+// if the branch exists, so it is never moved.
+func (r Repo) CreateRemoteAt(branch, sha string) error {
+	if err := validBranch(branch); err != nil {
+		return err
+	}
+	if !hexPattern.MatchString(sha) {
+		return fmt.Errorf("%q is not a full commit hash", sha)
+	}
+	ref := "refs/heads/" + branch
+	_, err := r.run("push", "--no-follow-tags", "--force-with-lease="+ref+":", "--", "origin", sha+":"+ref)
+	return err
+}
+
 // SetFileConfig sets a key in a git config file of the repository root.
 func (r Repo) SetFileConfig(file, key, value string) error {
 	if file != ".gh-mate" {
@@ -264,6 +279,15 @@ func (r Repo) FetchTag(tag string) error {
 		return fmt.Errorf("%w\n(if a local tag %s points at another commit than origin's, git refuses to move it; compare with: git ls-remote --tags origin %s, and if origin is right run: git tag -d %s)", err, tag, tag, tag)
 	}
 	return nil
+}
+
+// TagCommit brings the tag from origin and returns the commit it points to: for an
+// annotated tag the commit, not the tag object, which a branch cannot point to.
+func (r Repo) TagCommit(tag string) (string, error) {
+	if err := r.FetchTag(tag); err != nil {
+		return "", err
+	}
+	return r.commit("refs/tags/" + tag)
 }
 
 var hexPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)

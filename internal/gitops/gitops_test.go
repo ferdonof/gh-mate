@@ -451,3 +451,54 @@ func TestCommitsSinceOriginIgnoresALocalBaseThatIsBehind(t *testing.T) {
 		}
 	}
 }
+
+func TestTagCommitReadsTheCommitOfAnAnnotatedTagFromOrigin(t *testing.T) {
+	clone, _ := newRepos(t)
+	r := Repo{Dir: clone}
+	base := git(t, clone, "rev-parse", "HEAD")
+	git(t, clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "tag", "-a", "-m", "release", "svc/1.2.3", base)
+	git(t, clone, "push", "-q", "origin", "svc/1.2.3")
+	git(t, clone, "tag", "-d", "svc/1.2.3")
+
+	got, err := r.TagCommit("svc/1.2.3")
+	if err != nil || got != base {
+		t.Errorf("the commit, not the tag object: %q %v (want %s)", got, err, base)
+	}
+	if _, err := r.TagCommit("svc/9.9.9"); err == nil {
+		t.Error("a tag origin does not have is an error")
+	}
+	if _, err := r.TagCommit("--upload-pack=x"); err == nil {
+		t.Error("an argument that looks like an option must be refused")
+	}
+}
+
+func TestCreateRemoteAtPublishesTheCommitAndNeverMovesAnExistingBranch(t *testing.T) {
+	clone, bare := newRepos(t)
+	r := Repo{Dir: clone}
+	base := git(t, clone, "rev-parse", "HEAD")
+	before := git(t, clone, "branch", "--show-current")
+	if err := r.CreateRemoteAt("support/1.2", base); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, bare, "rev-parse", "refs/heads/support/1.2"); got != base {
+		t.Errorf("origin's branch = %s, want %s", got, base)
+	}
+	if git(t, clone, "branch", "--show-current") != before || git(t, clone, "branch", "--list", "support/1.2") != "" || git(t, clone, "status", "--porcelain") != "" {
+		t.Error("the clone must not be touched: no switch, no local branch")
+	}
+	git(t, clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "later")
+	if err := r.CreateRemoteAt("support/1.2", git(t, clone, "rev-parse", "HEAD")); err == nil {
+		t.Error("a branch that exists is never moved")
+	}
+	if got := git(t, bare, "rev-parse", "refs/heads/support/1.2"); got != base {
+		t.Error("the existing branch must stay where it was")
+	}
+	for _, bad := range []string{"--delete", "support/..", "not a sha"} {
+		if err := r.CreateRemoteAt("support/1.3", bad); err == nil {
+			t.Errorf("sha %q must be refused", bad)
+		}
+	}
+	if err := r.CreateRemoteAt("--force", base); err == nil {
+		t.Error("a branch that looks like an option must be refused")
+	}
+}

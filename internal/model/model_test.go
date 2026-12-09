@@ -108,3 +108,23 @@ func TestParseLengthBoundary(t *testing.T) {
 		t.Errorf("63 chars must be valid: %v", err)
 	}
 }
+
+// A support branch is a long-lived line, like develop: it has no base or target
+// of its own and is never the head of a PR.
+func TestSupportIsALongLivedBranchWithNoDefaults(t *testing.T) {
+	d, ok := Lookup("support")
+	if !ok || d.Base != "" || d.Target != "" || d.Merge != "" || d.Label != "" || d.TitlePrefix != "" {
+		t.Errorf("support: got %+v ok=%v", d, ok)
+	}
+	for _, b := range []string{"support/1.2", "support/billing-1.2"} {
+		p, err := Parse(b)
+		if err != nil || p.Kind != "support" {
+			t.Errorf("%s: %+v %v", b, p, err)
+		}
+	}
+	for _, b := range []string{"support", "support/", "support/1.2/x", "support/-1", "Support/1.2"} {
+		if _, err := Parse(b); err == nil {
+			t.Errorf("%q must be refused", b)
+		}
+	}
+}

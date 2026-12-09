@@ -322,3 +322,40 @@ func TestAHotfixOfAMonorepoNeedsExactlyOneServiceLabel(t *testing.T) {
 		t.Errorf("%v", vs)
 	}
 }
+
+func TestSplitSupportReadsTheLineAndTheService(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		services []string
+		service  string
+		ok       bool
+	}{
+		{"1.2", nil, "", true},
+		{"billing-1.2", []string{"billing"}, "billing", true},
+		{"billing-1.2", []string{"Billing"}, "Billing", true}, // the name as written in .gh-mate
+		{"mail-controller-3.0", []string{"mail-controller", "billing"}, "mail-controller", true},
+		{"billing-1.2", nil, "", false},               // there are no services
+		{"1.2", []string{"billing"}, "", false},       // a monorepo names the service
+		{"other-1.2", []string{"billing"}, "", false}, // unknown service
+		{"1.2.3", nil, "", false},                     // a version is not a line
+		{"billing-1.2.3", []string{"billing"}, "", false},
+		{"billing-", []string{"billing"}, "", false},
+	} {
+		service, line, ok := SplitSupport(c.name, c.services)
+		if ok != c.ok || service != c.service || (ok && line.String() == "") {
+			t.Errorf("%q %v: got %q %v %v", c.name, c.services, service, line, ok)
+		}
+	}
+	if _, line, _ := SplitSupport("billing-1.2", []string{"billing"}); line.String() != "1.2" {
+		t.Errorf("line = %v", line)
+	}
+}
+
+func TestASupportBranchIsNeverTheHeadOfAPR(t *testing.T) {
+	for _, base := range []string{"main", "develop", "support/1.3"} {
+		vs := run(t, Input{Head: "support/1.2", Base: base, Config: single})
+		if rules(vs) != "target" || !strings.Contains(vs[0].Message, "never the head of a pull request") || !strings.Contains(vs[0].Message, "gh mate start hotfix --on support/1.2") {
+			t.Errorf("support/1.2 -> %s: got %v", base, vs)
+		}
+	}
+}

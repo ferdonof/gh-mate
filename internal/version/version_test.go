@@ -72,3 +72,36 @@ func TestLatest(t *testing.T) {
 		t.Error("no tags")
 	}
 }
+
+func TestParseLineAcceptsOnlyMajorDotMinor(t *testing.T) {
+	if l, err := ParseLine("1.2"); err != nil || l != (Line{1, 2}) || l.String() != "1.2" {
+		t.Errorf("1.2: %v %v", l, err)
+	}
+	for _, bad := range []string{"", "1", "1.2.3", "01.2", "1.02", "a.b", "1.", ".2", "1.2 ", "-1.2", "1.x", "99999999999999999999.1"} {
+		if _, err := ParseLine(bad); err == nil {
+			t.Errorf("%q must not be a line", bad)
+		}
+	}
+}
+
+func TestAVersionBelongsToALineByItsMajorAndMinor(t *testing.T) {
+	line := Line{1, 2}
+	for v, want := range map[Version]bool{{1, 2, 0}: true, {1, 2, 9}: true, {1, 3, 0}: false, {2, 2, 0}: false, {0, 2, 0}: false} {
+		if v.In(line) != want {
+			t.Errorf("%v in 1.2 = %v", v, !want)
+		}
+	}
+}
+
+func TestLatestInTheLineIgnoresOtherLinesOtherServicesAndNoise(t *testing.T) {
+	tags := []string{"billing/1.2.0", "billing/1.2.3", "billing/1.2.10", "billing/1.3.0", "billing/2.2.9", "1.2.99", "billing/1.2.x", "billing/v1.2.50"}
+	if v, ok := LatestIn("billing/", Line{1, 2}, tags); !ok || v != (Version{1, 2, 10}) {
+		t.Errorf("got %v %v", v, ok)
+	}
+	if _, ok := LatestIn("billing/", Line{4, 0}, tags); ok {
+		t.Error("a line without tags has no latest")
+	}
+	if v, ok := LatestIn("", Line{1, 2}, []string{"1.2.99", "billing/1.2.5"}); !ok || v != (Version{1, 2, 99}) {
+		t.Errorf("without a prefix only plain versions count: %v %v", v, ok)
+	}
+}

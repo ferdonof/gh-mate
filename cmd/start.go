@@ -27,8 +27,8 @@ func newStart(d Deps) *cobra.Command {
 	var title string
 	var branchOnly, dry, noInteractive, asJSON bool
 	c := &cobra.Command{
-		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] hotfix [<service>] <name in words> | start [--dry-run] release [<service>] <major|minor|patch|auto> [--json]",
-		Short: "Start a branch of the Gitflow model and open its draft PR",
+		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] hotfix [<service>] <name in words> | start [--dry-run] release [<service>] <major|minor|patch|auto> | start [--dry-run] support [<service>] <line> [--json]",
+		Short: "Start a branch of the Gitflow model and open its draft PR (or a support line)",
 		Long: "Starts a feature, bugfix, chore or hotfix branch, or a release. Write the name in words: " +
 			"gh mate start feature/create login system (or: start feature create login system) makes the branch " +
 			"feature/create-login-system and a PR titled \"Create login system\". Quote the name if it has characters your shell reads. " +
@@ -38,6 +38,9 @@ func newStart(d Deps) *cobra.Command {
 			"unless gh mate finish recorded another level in the label bump/<level> of the PR. It says what it decided and why before it creates anything, and creates nothing when no PR moves the version. " +
 			"A release PR is titled RELEASE vX.Y.Z (RELEASE <service> vX.Y.Z in a monorepo) unless --title says otherwise.\n\n" +
 			"When .gh-mate lists several services, a hotfix names its service first (gh mate start hotfix billing fix totals) and its PR gets the label service/<name>, which gh mate tag reads.\n\n" +
+			"A support branch is the maintenance line of an old version: gh mate start support 1.2 (gh mate start support billing 1.2 with services) publishes support/1.2 on origin " +
+			"at the commit of the latest tag 1.2.* (<service>/1.2.* with services). It has no PR, never touches your clone, and is kept as it is if it exists and holds that tag. " +
+			"A fix for it is a hotfix started with --on support/1.2.\n\n" +
 			"With --json stdout holds one JSON document and the progress text goes to stderr: schema (1), dry_run, kind, branch, base, target, branch_only, " +
 			"resumed (the branch already existed), pull_request (number, url, draft, created, or null), version, previous_tag, service and auto_reason (of a release or a hotfix, else null) and warnings (the notes about the changelog). " +
 			"Nothing is printed on stdout when it stops before changing anything. Once the branch exists the document is printed even if a later step fails, " +
@@ -128,6 +131,18 @@ func newStart(d Deps) *cobra.Command {
 					}
 				}
 				return err
+			}
+			if p.Def.Kind == "support" {
+				if branchOnly {
+					return errors.New("a support branch has no PR, so --branch-only does not apply to it")
+				}
+				existed, err := startSupport(out, gitops.Repo{Dir: d.Dir}, p, dry)
+				if err != nil {
+					return err
+				}
+				doc.Resumed = &existed
+				changed = !existed && !dry
+				return emit(dry)
 			}
 			other := model.Develop
 			if p.Base == model.Develop {

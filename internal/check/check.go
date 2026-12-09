@@ -52,6 +52,9 @@ func Validate(in Input) ([]Violation, error) {
 	if p.Kind == model.Develop {
 		return []Violation{{"target", model.Develop + " is never the head of a pull request: it reaches " + in.Config.Main + " through a release, started with gh mate start release"}}, nil
 	}
+	if p.Kind == "support" {
+		return []Violation{{"target", fmt.Sprintf("%s is a maintenance branch: it is never the head of a pull request; a fix for it is a hotfix started with gh mate start hotfix --on %s", in.Head, in.Head)}}, nil
+	}
 	var vs []Violation
 
 	want := model.ResolveBranch(p.Def.Target, in.Config.Main)
@@ -272,6 +275,30 @@ func checkRelease(p model.Parsed, in Input, bump string, labelOK bool) ([]Violat
 			in.Head, announced, name, current, labelPrefix, bump, next)}}, nil
 	}
 	return nil, nil
+}
+
+// SplitSupport reads the name of a support branch, the part after "support/":
+// <line> without services, <service>-<line> with them (the service as written in
+// .gh-mate, matched without regard to case). The line is MAJOR.MINOR.
+func SplitSupport(name string, services []string) (service string, line version.Line, ok bool) {
+	if len(services) == 0 {
+		line, err := version.ParseLine(name)
+		return "", line, err == nil
+	}
+	i := strings.LastIndex(name, "-")
+	if i <= 0 {
+		return "", version.Line{}, false
+	}
+	line, err := version.ParseLine(name[i+1:])
+	if err != nil {
+		return "", version.Line{}, false
+	}
+	for _, s := range services {
+		if strings.EqualFold(s, name[:i]) {
+			return s, line, true
+		}
+	}
+	return "", version.Line{}, false
 }
 
 // SplitRelease reads the name of a release branch. With services configured it
