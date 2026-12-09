@@ -2,6 +2,7 @@ package changelog
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -50,5 +51,30 @@ func TestInsertPutsTheSectionBelowTheIntroduction(t *testing.T) {
 	got := Insert("# Changelog\n\nAll notable changes.\n\n## 1.0.0 - x\n", "## 1.0.1 - y\n")
 	if want := "# Changelog\n\nAll notable changes.\n\n## 1.0.1 - y\n\n## 1.0.0 - x\n"; got != want {
 		t.Errorf("got %q", got)
+	}
+}
+
+// A section whose layout was changed by hand still goes whole when taking the
+// PR out leaves nothing but headings; any text left in it stays.
+func TestDropLeavesNoEmptyHeadingsBehind(t *testing.T) {
+	const old = "## billing 2.0.0 - 2025-12-01\n\n### Fixes\n- bugfix/x (#2)\n"
+	for name, in := range map[string]string{
+		"no blank line after the heading": "## billing 2.0.1 - d\n### Fixes\n- hotfix/crash (#6)\n\n" + old,
+		"a blank line before the entry":   "## billing 2.0.1 - d\n\n### Fixes\n\n- hotfix/crash (#6)\n\n" + old,
+		"last in the file":                old + "\n## billing 2.0.1 - d\n### Fixes\n- hotfix/crash (#6)\n",
+	} {
+		got := Drop(in, "billing", "2.0.1", crash)
+		if strings.Contains(got, "2.0.1") || strings.Count(got, "### Fixes") != 1 {
+			t.Errorf("%s: got %q", name, got)
+		}
+		if !strings.Contains(got, "- bugfix/x (#2)") {
+			t.Errorf("%s: lost the other version: %q", name, got)
+		}
+	}
+	for _, text := range []string{"restart it first", "#12 was fixed by hand", "####"} {
+		kept := "## billing 2.0.1 - d\n### Fixes\n- hotfix/crash (#6)\n\n" + text + "\n"
+		if got := Drop(kept, "billing", "2.0.1", crash); !strings.Contains(got, text) || !strings.Contains(got, "## billing 2.0.1") {
+			t.Errorf("text added by hand must stay under its version: %q", got)
+		}
 	}
 }
