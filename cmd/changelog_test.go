@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gh-mate/internal/gitops"
 )
 
 const monorepoConfig = "[services]\n    list = billing mail\n[service \"billing\"]\n    path = services/billing\n[service \"mail\"]\n    path = services/mail\n"
@@ -342,5 +344,99 @@ func TestStartHotfixAcceptsTheSameServicesInAnotherOrder(t *testing.T) {
 	e.pages[cfgMain] = base64File("[services]\n    list = Mail billing\n")
 	if err := e.run(false, "", "start", "hotfix", "mail", "crash"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Two hotfixes in flight write their section at the same place of CHANGELOG.md.
+// When the other one lands first, update must not leave a conflict in a file the
+// tool wrote itself: it takes the target's copy and writes this PR's section
+// again, under the next version.
+func TestUpdateOfAHotfixResolvesTheConflictOfItsOwnChangelogSection(t *testing.T) {
+	for _, draft := range []bool{false, true} {
+		e := hotfixEnv(t, "", allTags, tagRefs("2.0.0", oldSHA))
+		if err := e.run(false, "", "start", "hotfix", "crash"); err != nil {
+			t.Fatal(err)
+		}
+		e.openHotfix("release-type/patch")
+		if draft {
+			e.pages[e.prList("hotfix/crash")] = strings.Replace(e.pages[e.prList("hotfix/crash")], `"state":"open"`, `"state":"open","draft":true`, 1)
+		}
+		e.serverCommit(t, "main", "CHANGELOG.md", "# Changelog\n\n## 2.0.1 - 2026-12-06\n\n### Fixes\n- hotfix/other (#9)\n")
+		e.pages[allTags] = tagRefs("2.0.0", oldSHA, "2.0.1", oldSHA)
+
+		if err := e.run(false, "", "update"); err != nil {
+			t.Fatalf("draft=%v: %v", draft, err)
+		}
+		doc := gitIn(t, e.bare, "show", "hotfix/crash:CHANGELOG.md")
+		mine, other := strings.Index(doc, "## 2.0.2"), strings.Index(doc, "## 2.0.1")
+		if mine < 0 || other < 0 || mine > other || strings.Contains(doc, "<<<<") || strings.Contains(doc, ">>>>") ||
+			!strings.Contains(doc[mine:other], "(#6)") || !strings.Contains(doc[other:], "(#9)") || strings.Count(doc, "(#6)") != 1 {
+			t.Errorf("draft=%v: CHANGELOG.md = %q", draft, doc)
+		}
+		if gitIn(t, e.bare, "merge-base", "--is-ancestor", "main", "hotfix/crash") != "" {
+			t.Errorf("draft=%v: the branch must carry the target", draft)
+		}
+		if busy, _ := (gitops.Repo{Dir: e.dir}).InProgress(); busy != "" || gitIn(t, e.dir, "status", "--porcelain") != "" {
+			t.Errorf("draft=%v: nothing may be left half done (%q)", draft, busy)
+		}
+	}
+}
+
+// Any other conflict is not the tool's to resolve: it stops as before, with the
+// branch untouched.
+func TestUpdateOfAHotfixStopsWhenMoreThanItsChangelogConflicts(t *testing.T) {
+	e := hotfixEnv(t, "", allTags, tagRefs("2.0.0", oldSHA))
+	if err := e.run(false, "", "start", "hotfix", "crash"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, "app.txt"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, e.dir, "add", "app.txt")
+	gitIn(t, e.dir, "commit", "-q", "-m", "fix: my change")
+	gitIn(t, e.dir, "push", "-q", "origin", "hotfix/crash")
+	e.openHotfix("release-type/patch")
+	e.serverCommit(t, "main", "app.txt", "theirs")
+	e.serverCommit(t, "main", "CHANGELOG.md", "# Changelog\n\n## 2.0.1 - 2026-12-06\n\n### Fixes\n- hotfix/other (#9)\n")
+	e.pages[allTags] = tagRefs("2.0.0", oldSHA, "2.0.1", oldSHA)
+	before := e.originTip(t, "hotfix/crash")
+
+	err := e.run(false, "", "update")
+	if err == nil || !strings.Contains(err.Error(), "git merge --abort") {
+		t.Fatalf("err = %v", err)
+	}
+	if e.originTip(t, "hotfix/crash") != before {
+		t.Error("nothing is pushed on a conflict a person has to solve")
+	}
+	if busy, _ := (gitops.Repo{Dir: e.dir}).InProgress(); busy != "merge" {
+		t.Errorf("the merge must be left in progress for the person to finish, got %q", busy)
+	}
+}
+
+// Two releases of different services in flight write at the same place too.
+func TestUpdateOfAReleaseResolvesTheConflictOfItsOwnChangelogSection(t *testing.T) {
+	e, _ := releaseWithHistory(t)
+	e.pages[cfgMain] = e.pages[cfgDevelop]
+	if err := e.run(false, "", "start", "release", "billing", "minor"); err != nil {
+		t.Fatal(err)
+	}
+	e.pages[e.prList("release/billing-1.1.0")] = "[" + openPR("release/billing-1.1.0", "main", e.originTip(t, "release/billing-1.1.0"), false, "release-type/minor") + "]"
+	e.serverCommit(t, "main", "CHANGELOG.md", "# Changelog\n\n## mail 1.0.1 - 2026-12-06\n\n### Features\n- feature/other (#9)\n")
+	e.noPRs = true // the commit of the other service's release and the merge commit that update makes
+
+	if err := e.run(false, "", "update"); err != nil {
+		t.Fatal(err)
+	}
+	doc := gitIn(t, e.bare, "show", "release/billing-1.1.0:CHANGELOG.md")
+	for _, want := range []string{"## billing 1.1.0 - 2026-12-06", "- feature/proj-31-login (#12)", "## mail 1.0.1 - 2026-12-06", "- feature/other (#9)"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("CHANGELOG.md lacks %q:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "<<<<") || strings.Count(doc, "## billing 1.1.0") != 1 {
+		t.Errorf("CHANGELOG.md = %q", doc)
+	}
+	if busy, _ := (gitops.Repo{Dir: e.dir}).InProgress(); busy != "" || gitIn(t, e.dir, "status", "--porcelain") != "" {
+		t.Errorf("nothing may be left half done (%q)", busy)
 	}
 }

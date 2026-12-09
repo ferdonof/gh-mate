@@ -106,3 +106,21 @@ func TestStatusKeepsTheLocalPositionWhenTheAPIFails(t *testing.T) {
 		t.Errorf("the position does not depend on the API:\n%s", e.out)
 	}
 }
+
+// check and finish refuse a PR that goes to the wrong branch; status must say so
+// too, instead of describing the route the branch should have.
+func TestStatusFlagsAPullRequestThatGoesToTheWrongBranch(t *testing.T) {
+	e, _ := finishEnv(t)
+	key := e.prList(featBranch)
+	e.pages[key] = strings.Replace(e.pages[key], `"base":{"ref":"develop"`, `"base":{"ref":"main"`, 1)
+	if !strings.Contains(e.pages[key], `"ref":"main"`) {
+		t.Skip("fixture shape changed")
+	}
+	if err := e.run(false, "", "status"); err != nil {
+		t.Fatal(err)
+	}
+	out := e.out.String()
+	if !strings.Contains(out, `PR #7 goes into "main", but a feature branch goes into develop`) {
+		t.Errorf("status does not flag the wrong target:\n%s", out)
+	}
+}

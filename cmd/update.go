@@ -14,9 +14,9 @@ import (
 )
 
 func newUpdate(d Deps) *cobra.Command {
-	var rebase, merge bool
+	var rebase, merge, dry bool
 	c := &cobra.Command{
-		Use:   "update [--rebase|--merge]",
+		Use:   "update [--rebase|--merge] [--dry-run]",
 		Short: "Bring the latest of the target branch into the current branch",
 		Long: "Brings the latest origin/<target> into the current branch and pushes it: a rebase while its PR is a draft, " +
 			"a merge once it is ready for review, so the reviewers' context is not rewritten. --rebase or --merge choose one. " +
@@ -109,8 +109,15 @@ func newUpdate(d Deps) *cobra.Command {
 				if merges {
 					return fmt.Errorf("%s has merge commits, which a rebase would drop; run: gh mate update --merge", branch)
 				}
+				if dry {
+					fmt.Fprintf(out, "Would rebase %s on origin/%s and push it with --force-with-lease\n%s\n", branch, target, dryRunDone)
+					return nil
+				}
 				push := fmt.Sprintf("git push --force-with-lease=%s:%s origin %s", branch, seen, branch)
 				if err := repo.Rebase(target); err != nil {
+					if healed, herr := healChangelog(c, d, client, repo, cfg, pr, parsed.Kind, branch, target, out); herr != nil || healed {
+						return herr
+					}
 					return fmt.Errorf("the rebase on origin/%s stopped: %w\nfix the conflicts, git add them and run: git rebase --continue\nthen push with: %s\nor go back with: git rebase --abort", target, err, push)
 				}
 				if err := repo.PushRewritten(branch, seen); err != nil {
@@ -119,8 +126,15 @@ func newUpdate(d Deps) *cobra.Command {
 				fmt.Fprintf(out, "%s rebased on origin/%s and pushed\n", branch, target)
 				return nil
 			}
+			if dry {
+				fmt.Fprintf(out, "Would merge origin/%s into %s and push it\n%s\n", target, branch, dryRunDone)
+				return nil
+			}
 			push := "git push origin " + branch
 			if err := repo.Merge(target, fmt.Sprintf("chore: merge %s into %s", target, branch)); err != nil {
+				if healed, herr := healChangelog(c, d, client, repo, cfg, pr, parsed.Kind, branch, target, out); herr != nil || healed {
+					return herr
+				}
 				return fmt.Errorf("the merge of origin/%s stopped: %w\nfix the conflicts, git add them and run: git commit\nthen push with: %s\nor go back with: git merge --abort", target, err, push)
 			}
 			if err := repo.Push(branch); err != nil {
@@ -133,5 +147,6 @@ func newUpdate(d Deps) *cobra.Command {
 	c.Flags().BoolVar(&rebase, "rebase", false, "rebase even if the PR is ready for review")
 	c.Flags().BoolVar(&merge, "merge", false, "merge even if the PR is a draft")
 	c.MarkFlagsMutuallyExclusive("rebase", "merge")
+	addDryRun(c, &dry)
 	return c
 }

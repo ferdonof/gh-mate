@@ -45,15 +45,16 @@ gh mate finish
 | `start [<type> <name in words>] [--title <title>] [--branch-only] [--no-interactive] [--dry-run]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start hotfix [<service>] <name in words>` | Starts a hotfix and writes its changelog section; the service is for monorepos |
 | `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
-| `update [--rebase\|--merge]` | Brings the target branch in: rebase while draft, merge once ready |
+| `update [--rebase\|--merge] [--dry-run]` | Brings the target branch in: rebase while draft, merge once ready; a conflict only in the changelog section of a release or hotfix is resolved by writing the section again |
 | `status` | Shows the branch, its PR, checks, missing required checks, review and position; read only |
-| `ready [--pr <n>]` | Marks the draft PR ready for review |
+| `ready [--pr <n>] [--dry-run]` | Marks the draft PR ready for review |
 | `dashboard` | Lists your branches and PRs with state, checks and review, and runs `ready`, `update`, `finish` or `abort` on them |
 | `check [--pr <n>]` | Validates a PR against the branch model |
 | `finish [--pr <n>] [--unreviewed] [--no-checks] [--auto [--timeout <d>]] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes; `--auto` waits for them first |
 | `abort [--yes] [--dry-run]` | Closes the PR and deletes the current branch, after asking |
 | `cleanup [--yes] [--dry-run]` | Deletes local branches whose PR is merged or closed, after asking |
-| `tag [--pr <n>]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
+| `tag [--pr <n>] [--dry-run]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
+| `commands [action]` | Lists every action with its parameters: each flag, its type, default and meaning |
 | `commit-msg <file>` | For git's `commit-msg` hook: refuses direct commits on main, master or develop, and applies the commit convention |
 
 Write the name in words: `gh mate start feature/create login system` makes the branch `feature/create-login-system` and a
@@ -66,7 +67,7 @@ release, the service and the increment (showing the version). For a hotfix in a 
 name. Esc or Ctrl-C cancels and changes nothing. With `--no-interactive`, or outside a terminal, a missing argument is
 an error.
 
-`--dry-run` shows what `start`, `finish`, `abort` or `cleanup` would do. It writes nothing to GitHub or origin and leaves
+`--dry-run` shows what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` or `tag` would do. It writes nothing to GitHub or origin and leaves
 your branches and files as they are; it may `git fetch`. It stops where the real run would refuse up front, but it never
 asks for confirmation, and what only shows while writing is not simulated (building the changelog).
 

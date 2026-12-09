@@ -124,6 +124,8 @@ func (i installer) run(s setup) error {
 		}
 		fmt.Fprintf(i.out, "%s declares Conventional Commits\n", configFile)
 		wrote = true
+	} else if cfg.Convention != "" && s.conventional {
+		fmt.Fprintf(i.out, "%s already requires Conventional Commits; it was left as it is\n", configFile)
 	}
 	added, err := i.addWorkflow(top, s.ci)
 	if err != nil {

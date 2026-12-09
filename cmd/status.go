@@ -73,6 +73,9 @@ func newStatus(d Deps) *cobra.Command {
 			}
 
 			if !merged {
+				if want := expectedTarget(client, pr, def.Target); want != "" && pr.Base != want {
+					fmt.Fprintf(out, "Warning: PR #%d goes into %q, but a %s branch goes into %s; see gh mate check\n", pr.Number, Sanitize(pr.Base), parsed.Kind, want)
+				}
 				// The position is local: show it even if the API calls fail.
 				err := printChecksAndReview(out, client, pr)
 				position(c.ErrOrStderr(), out, d.Dir, branch, def.Target)
@@ -86,6 +89,24 @@ func newStatus(d Deps) *cobra.Command {
 		},
 	}
 	return c
+}
+
+// expectedTarget is the real branch a PR of this kind must go into. The name of
+// main comes from the configuration; "" when it cannot be read, so nothing is
+// claimed about a mismatch.
+func expectedTarget(client *ghapi.Client, pr ghapi.PullRequest, symbolic string) string {
+	if symbolic != model.Main {
+		return symbolic
+	}
+	data, _, err := client.File(".gh-mate", pr.Base)
+	if err != nil {
+		return ""
+	}
+	cfg, err := config.Parse(data)
+	if err != nil {
+		return ""
+	}
+	return model.ResolveBranch(symbolic, cfg.Main)
 }
 
 func orNone(s string) string {

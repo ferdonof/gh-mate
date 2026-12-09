@@ -46,3 +46,17 @@ func TestReadyRefusesAPRThatIsNotOpenAndReportsAnAPIFailure(t *testing.T) {
 		t.Error("the API failure must be returned")
 	}
 }
+
+func TestReadyDryRunSaysWhatItWouldDoAndSendsNothing(t *testing.T) {
+	e, tip := finishEnv(t)
+	e.pages[e.prList(featBranch)] = "[" + openPR(featBranch, "develop", tip, true) + "]"
+	if err := e.run(false, "", "ready", "--dry-run"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.gqls) != 0 {
+		t.Errorf("a dry run sends nothing: %v", e.gqls)
+	}
+	if out := e.out.String(); !strings.Contains(out, "Would mark PR #7 ready for review") || !strings.Contains(out, dryRunDone) {
+		t.Errorf("output = %q", out)
+	}
+}

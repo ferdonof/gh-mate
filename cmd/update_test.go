@@ -292,3 +292,22 @@ func TestUpdateSaysWhenACommitIsStillToBePushed(t *testing.T) {
 		t.Errorf("out = %q", e.out)
 	}
 }
+
+func TestUpdateDryRunSaysWhatItWouldDoAndChangesNothing(t *testing.T) {
+	for _, c := range []struct {
+		draft bool
+		want  string
+	}{{true, "Would rebase " + featBranch + " on origin/develop"}, {false, "Would merge origin/develop into " + featBranch}} {
+		e := updateEnv(t, c.draft)
+		tip, before := gitIn(t, e.dir, "rev-parse", "HEAD"), e.originTip(t, featBranch)
+		if err := e.run(false, "", "update", "--dry-run"); err != nil {
+			t.Fatal(err)
+		}
+		if out := e.out.String(); !strings.Contains(out, c.want) || !strings.Contains(out, dryRunDone) {
+			t.Errorf("draft=%v: output = %q", c.draft, out)
+		}
+		if gitIn(t, e.dir, "rev-parse", "HEAD") != tip || e.originTip(t, featBranch) != before || gitIn(t, e.dir, "status", "--porcelain") != "" {
+			t.Errorf("draft=%v: a dry run changes nothing", c.draft)
+		}
+	}
+}

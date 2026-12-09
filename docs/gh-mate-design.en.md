@@ -436,7 +436,7 @@ below gets in only if it serves that goal.
 | Capability | Possible use in `gh mate` |
 |---|---|
 | Dashboard (**built**: `gh mate dashboard`, §5) | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort` |
-| Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort` and `cleanup` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The changelog is not built; for a hotfix it says which version it would add |
+| Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` and `tag` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The changelog is not built; for a hotfix it says which version it would add |
 | JSON output | Scripts, CI and the `dashboard` |
 | Create the PR ready for review | Opt out of the draft default when needed |
 | Exact branch name | Override the generated name, still validated against the §4 pattern |
@@ -477,3 +477,11 @@ below gets in only if it serves that goal.
 1. **`check`, `start` and `tag`.** They deliver almost all the value (R1, R2, R3, R8) and validate the architecture end to end.
 2. **`status`, `update`, `ready`, `finish`, `abort`, `cleanup`** (R4).
 3. **Candidate capabilities from §9**, only if they still serve the model (the `dashboard` is built).
+
+## 12. Findings of the end-to-end verification (2026-12-09)
+
+- **Parallel hotfixes and releases:** two PRs in flight write their `CHANGELOG.md` section at the same place, so the second to land used to conflict. `gh mate update` now handles it when `CHANGELOG.md` is the only file in conflict and the PR is a release or hotfix whose section it can write again (same branch name, same label): it takes the target's copy of the file, writes the section of this PR again (a hotfix gets the next patch, as at `start`), merges and pushes. Any other conflict, or one it cannot be sure about, stops as before and leaves the merge in progress for a person.
+- **`status`** warns when the PR goes into a branch other than the one its type requires, as `check` and `finish` already refuse.
+- **`init --conventional`** says so when `.gh-mate` already requires Conventional Commits.
+- **`--dry-run`** also on `ready`, `update` and `tag`: each says its steps and writes nothing.
+- **`gh mate commands [action]`** lists every action with its usage and each flag (type, default, meaning). It is read from the command tree, so it cannot differ from `--help`, and it needs no registered account.

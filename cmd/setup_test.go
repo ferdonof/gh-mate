@@ -216,3 +216,19 @@ func TestInitHookDeclaresAMasterMainBranch(t *testing.T) {
 		t.Errorf(".gh-mate = %q", read(t, e, ".gh-mate"))
 	}
 }
+
+// Asking for what is already there must say so, as the hook, the workflow and
+// the protection do, instead of printing nothing.
+func TestInitSaysWhenConventionalCommitsWereAlreadyRequired(t *testing.T) {
+	e := setupEnv(t)
+	if err := e.run(false, "", "init", "--login", "alice", "--conventional"); err != nil {
+		t.Fatal(err)
+	}
+	e.out.Reset()
+	if err := e.run(false, "", "init", "--login", "alice", "--conventional"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.out.String(), ".gh-mate already requires Conventional Commits; it was left as it is") {
+		t.Errorf("init says nothing: %q", e.out.String())
+	}
+}

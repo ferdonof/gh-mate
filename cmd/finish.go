@@ -154,7 +154,7 @@ func newFinish(d Deps) *cobra.Command {
 					err = errors.New("the API does not report the PR as merged yet")
 				}
 				if err == nil {
-					err = tagMerged(out, errOut, client, merged)
+					err = tagMerged(out, errOut, client, merged, false)
 				}
 				if err != nil {
 					return fmt.Errorf("PR #%d is merged, but tagging failed: %w; run: gh mate tag --pr %d", pr.Number, err, pr.Number)

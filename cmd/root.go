@@ -150,7 +150,7 @@ func NewRoot(d Deps) *cobra.Command {
 			return nil
 		},
 	}
-	root.AddCommand(newInit(d), newCheck(d), newStart(d), newTag(d), newFinish(d), newReady(d), newStatus(d), newUpdate(d), newAbort(d), newCleanup(d), newCommitMsg(d), newDashboard(d))
+	root.AddCommand(newInit(d), newCheck(d), newStart(d), newTag(d), newFinish(d), newReady(d), newStatus(d), newUpdate(d), newAbort(d), newCleanup(d), newCommitMsg(d), newDashboard(d), newCommands(d))
 	return root
 }
 

@@ -350,3 +350,33 @@ func TestTagFailsClosedWhenTheChangelogCannotBeRead(t *testing.T) {
 		}
 	}
 }
+
+func TestTagDryRunSaysEachStepAndWritesNothing(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA)
+	e.serveTagSteps(false, false, "[]")
+	if err := e.run(false, "", "tag", "--pr", "7", "--dry-run"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.posts) != 0 {
+		t.Fatalf("a dry run writes nothing: %v", e.posts)
+	}
+	out := e.out.String()
+	for _, w := range []string{"Would create the tag billing/1.5.0 on " + mergeSHA[:12], "Would publish the GitHub Release billing/1.5.0", "Would open the sync PR", dryRunDone} {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+}
+
+func TestTagDryRunOfAFinishedReleaseSaysThereIsNothingToDo(t *testing.T) {
+	e := tagEnv(t, "release/billing-1.5.0", "release-type/minor")
+	e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA, "billing/1.5.0", mergeSHA)
+	e.serveTagSteps(true, true, "["+prJSON(12, "automated/sync-billing-1.5.0", "develop")+"]")
+	if err := e.run(false, "", "tag", "--pr", "7", "--dry-run"); err != nil {
+		t.Fatal(err)
+	}
+	if out := e.out.String(); strings.Contains(out, "Would") || !strings.Contains(out, "already") || len(e.posts) != 0 {
+		t.Errorf("output = %q posts=%v", out, e.posts)
+	}
+}

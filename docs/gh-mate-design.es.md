@@ -438,7 +438,7 @@ de esta lista entra solo si sirve a ese objetivo.
 | Capacidad | Posible uso en `gh mate` |
 |---|---|
 | Dashboard (**construido**: `gh mate dashboard`, §5) | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort` |
-| Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort` y `cleanup`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
+| Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort`, `cleanup`, `ready`, `update` y `tag`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
 | Salida JSON | Scripts, CI y el `dashboard` |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
@@ -479,3 +479,11 @@ de esta lista entra solo si sirve a ese objetivo.
 1. **`check`, `start` y `tag`.** Dan casi todo el valor (R1, R2, R3, R8) y validan la arquitectura de punta a punta.
 2. **`status`, `update`, `ready`, `finish`, `abort`, `cleanup`** (R4).
 3. **Capacidades candidatas del §9**, solo si siguen sirviendo al modelo (el `dashboard` ya está construido).
+
+## 12. Hallazgos de la verificación de punta a punta (2026-12-09)
+
+- **Hotfix y releases en paralelo:** dos PR en curso escriben su sección de `CHANGELOG.md` en el mismo lugar, así que el segundo en llegar entraba en conflicto. `gh mate update` ahora lo resuelve cuando `CHANGELOG.md` es el único archivo en conflicto y el PR es un release o hotfix cuya sección puede volver a escribir (mismo nombre de rama, misma etiqueta): toma la copia del destino, escribe de nuevo la sección de este PR (un hotfix recibe el siguiente parche, como en `start`), fusiona y hace push. Cualquier otro conflicto, o uno del que no esté seguro, se detiene como antes y deja la fusión en curso para una persona.
+- **`status`** avisa cuando el PR va a una rama distinta de la que exige su tipo, como ya hacen `check` y `finish`.
+- **`init --conventional`** lo dice cuando `.gh-mate` ya exige Conventional Commits.
+- **`--dry-run`** también en `ready`, `update` y `tag`: cada uno dice sus pasos y no escribe nada.
+- **`gh mate commands [acción]`** lista cada acción con su uso y cada flag (tipo, valor por defecto, significado). Se lee del árbol de comandos, así que no puede diferir de `--help`, y no necesita cuenta registrada.

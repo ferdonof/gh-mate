@@ -490,6 +490,48 @@ func (r Repo) Merge(base, message string) error {
 	return err
 }
 
+// Conflicted lists the files a stopped rebase or merge left unresolved.
+func (r Repo) Conflicted() ([]string, error) {
+	out, err := r.run("diff", "--name-only", "--diff-filter=U")
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		if l != "" {
+			files = append(files, l)
+		}
+	}
+	return files, nil
+}
+
+// Abort goes back to before the rebase or the merge that stopped, as
+// InProgress names it; nothing was committed by either.
+func (r Repo) Abort(operation string) error {
+	if operation != "rebase" && operation != "merge" {
+		return fmt.Errorf("cannot abort %q", operation)
+	}
+	_, err := r.run(operation, "--abort")
+	return err
+}
+
+// ResolveWithTarget finishes a stopped merge by taking file as origin's branch
+// has it, which is the side being merged in. The file is a name the program
+// chose, never one that came from outside.
+func (r Repo) ResolveWithTarget(file string) error {
+	if file != "CHANGELOG.md" {
+		return fmt.Errorf("refusing to resolve %q by taking the other side", file)
+	}
+	if _, err := r.run("checkout", "--theirs", "--", file); err != nil {
+		return err
+	}
+	if _, err := r.run("add", "--", file); err != nil {
+		return err
+	}
+	_, err := r.run("commit", "--no-edit")
+	return err
+}
+
 // PushRewritten force pushes a rewritten branch to its own name, and only while
 // origin still has the commit that was seen: anybody's later push is kept.
 func (r Repo) PushRewritten(branch, seen string) error {

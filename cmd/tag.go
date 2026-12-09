@@ -17,8 +17,9 @@ import (
 
 func newTag(d Deps) *cobra.Command {
 	var number int
+	var dry bool
 	c := &cobra.Command{
-		Use:   "tag [--pr <number>]",
+		Use:   "tag [--pr <number>] [--dry-run]",
 		Short: "Tag a merged release or hotfix, publish its GitHub Release and open the sync PR",
 		Long: "Tags the merge commit of a release/* or hotfix/* PR that is already merged into the main branch, " +
 			"publishes the GitHub Release for the tag and opens the automated/sync-* PR from the main branch to develop.\n\n" +
@@ -57,17 +58,18 @@ func newTag(d Deps) *cobra.Command {
 				return err
 			}
 
-			return tagMerged(c.OutOrStdout(), c.ErrOrStderr(), client, pr)
+			return tagMerged(c.OutOrStdout(), c.ErrOrStderr(), client, pr, dry)
 		},
 	}
 	c.Flags().IntVar(&number, "pr", 0, "number of the merged pull request (default: the merged PR of the current branch)")
+	addDryRun(c, &dry)
 	return c
 }
 
 // tagMerged tags a PR that is merged into the main branch, publishes its
 // GitHub Release and opens the sync PR. Both gh mate tag and gh mate finish use
 // it, so a finish that stops after the merge is finished by gh mate tag.
-func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest) error {
+func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest, dry bool) error {
 	// The parameters come from the branch the PR was merged into.
 	data, _, err := client.File(".gh-mate", pr.Base)
 	if err != nil {
@@ -101,6 +103,9 @@ func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest
 		return fmt.Errorf("%w (what was created stays; run gh mate tag again to finish)", err)
 	}
 
+	if dry {
+		return describeTag(out, client, res, cfg.Main)
+	}
 	if res.AlreadyTagged {
 		fmt.Fprintf(out, "Tag %s already exists on the merge commit\n", res.Tag)
 	} else {
@@ -208,4 +213,35 @@ func ensureSyncPR(client *ghapi.Client, r release.Result, main string) (ghapi.Pu
 		Base:  model.Develop,
 		Ready: true,
 	})
+}
+
+// describeTag says which of the steps of tagMerged are still to do, reading
+// the same things and writing nothing.
+func describeTag(out io.Writer, client *ghapi.Client, res release.Result, main string) error {
+	if res.AlreadyTagged {
+		fmt.Fprintf(out, "Tag %s already exists on the merge commit\n", res.Tag)
+	} else {
+		fmt.Fprintf(out, "Would create the tag %s on %s\n", res.Tag, res.Commit[:12])
+	}
+	exists, err := client.ReleaseExists(res.Tag)
+	if err != nil {
+		return err
+	}
+	if exists {
+		fmt.Fprintf(out, "GitHub Release %s already exists\n", res.Tag)
+	} else {
+		fmt.Fprintf(out, "Would publish the GitHub Release %s\n", res.Tag)
+	}
+	switch pr, err := client.PullRequestForBranch(res.SyncBranch); {
+	case err == nil:
+		fmt.Fprintf(out, "Sync PR #%d (%s -> %s) already exists: %s\n", pr.Number, main, model.Develop, Sanitize(pr.URL))
+	case errors.Is(err, ghapi.ErrNoPullRequest):
+		// A merged one that brought this commit would also end it; telling the
+		// two apart needs the same reads as the real run, so say what is certain.
+		fmt.Fprintf(out, "Would open the sync PR %s -> %s, unless an earlier one already brought this release\n", main, model.Develop)
+	default:
+		return err
+	}
+	fmt.Fprintln(out, dryRunDone)
+	return nil
 }

@@ -21,6 +21,7 @@ import (
 )
 
 type env struct {
+	noPRs    bool // a commit nobody asked about before has no PR, as GitHub says for a merge commit
 	sleep    func(context.Context, time.Duration) error
 	revision string
 	dir      string
@@ -118,6 +119,9 @@ func (e *env) Get(path string, resp interface{}) error {
 	// Nor a PR template, nor a changelog on the server.
 	if !ok && (strings.Contains(strings.ToLower(path), "/pull_request_template.md?") || strings.Contains(path, "/contents/CHANGELOG.md?")) {
 		return &api.HTTPError{StatusCode: 404, Message: "stub"}
+	}
+	if !ok && e.noPRs && strings.Contains(path, "/commits/") && strings.HasSuffix(path, "/pulls?per_page=100") {
+		return json.Unmarshal([]byte("[]"), resp)
 	}
 	if !ok && strings.Contains(path, "/contents/.gh-flow?") {
 		return &api.HTTPError{StatusCode: 404, Message: "stub"}
