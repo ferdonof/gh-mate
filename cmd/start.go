@@ -136,7 +136,7 @@ func newStart(d Deps) *cobra.Command {
 			}
 			// Read before anything is written: tags that cannot be read stop here.
 			if p.Def.Kind == "hotfix" {
-				if err := sameServices(client, cfg); err != nil {
+				if err := sameServices(client, cfg, p.Service); err != nil {
 					return err
 				}
 				if err := p.NextPatch(client.Tags); err != nil {
@@ -400,8 +400,12 @@ func serviceSet(names []string) []string {
 }
 
 // sameServices refuses to start a hotfix when main, which check and tag read,
-// lists other services than develop, which start reads.
-func sameServices(client *ghapi.Client, develop config.Config) error {
+// would treat it differently than develop, which start reads. Two lists of
+// several services may differ (a service added on develop is not released
+// yet) as long as main lists the service of the hotfix; any other difference,
+// such as one repository with one service and the other with several, changes
+// the labels and the version the hotfix needs.
+func sameServices(client *ghapi.Client, develop config.Config, service string) error {
 	data, _, err := client.File(".gh-mate", develop.Main)
 	if err != nil {
 		return err
@@ -409,6 +413,12 @@ func sameServices(client *ghapi.Client, develop config.Config) error {
 	main, err := config.Parse(data)
 	if err != nil {
 		return err
+	}
+	if len(develop.Services) > 1 && len(main.Services) > 1 {
+		if slices.Contains(serviceSet(main.Services), strings.ToLower(service)) {
+			return nil
+		}
+		return fmt.Errorf("the service %s is not listed in .gh-mate on %s; release it first or list it there before a hotfix", service, develop.Main)
 	}
 	if !slices.Equal(serviceSet(develop.Services), serviceSet(main.Services)) {
 		return fmt.Errorf(".gh-mate must list the same services on %s and %s before a hotfix", develop.Main, model.Develop)

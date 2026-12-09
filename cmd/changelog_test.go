@@ -265,6 +265,59 @@ func TestStartHotfixRefusesServicesThatDifferOnMain(t *testing.T) {
 	}
 }
 
+// A service added on develop and not released yet must not block the hotfixes
+// of the services main already lists: check and tag read the one that is there.
+func TestStartHotfixOfAServiceBothBranchesListIgnoresAnotherThatDiffers(t *testing.T) {
+	develop := monorepoConfig + "[service \"notify\"]\n    path = services/notify\n"
+	develop = strings.Replace(develop, "list = billing mail", "list = billing mail notify", 1)
+	e := hotfixEnv(t, develop, tagsBilling, tagRefs("billing/1.0.0", oldSHA))
+	e.pages[cfgMain] = base64File(monorepoConfig)
+	if err := e.run(false, "", "start", "hotfix", "billing", "crash"); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+
+	e = hotfixEnv(t, develop, tagsBilling, tagRefs("billing/1.0.0", oldSHA))
+	e.pages[cfgMain] = base64File(monorepoConfig)
+	err := e.run(false, "", "start", "hotfix", "notify", "crash")
+	if err == nil || !strings.Contains(err.Error(), "notify") || !strings.Contains(err.Error(), "main") {
+		t.Errorf("a service main does not list must still be refused: %v", err)
+	}
+	if len(e.posts) != 0 {
+		t.Errorf("nothing may change: %v", e.posts)
+	}
+}
+
+// One service on one branch and several on the other change the labels and the
+// version a hotfix needs, so the lists must still match.
+func TestStartHotfixRefusesOneServiceOnOneBranchAndSeveralOnTheOther(t *testing.T) {
+	for name, mainConfig := range map[string]string{
+		"one service on main": "[services]\n    list = billing\n",
+		"no service on main":  "",
+		"several, then one":   monorepoConfig,
+	} {
+		develop, main := monorepoConfig, mainConfig
+		if name == "several, then one" {
+			develop, main = "[services]\n    list = billing\n", monorepoConfig
+		}
+		e := hotfixEnv(t, develop, tagsBilling, tagRefs("billing/1.0.0", oldSHA))
+		e.pages[cfgMain] = "HTTP 404"
+		if main != "" {
+			e.pages[cfgMain] = base64File(main)
+		}
+		args := []string{"start", "hotfix", "billing", "crash"}
+		if name == "several, then one" {
+			args = []string{"start", "hotfix", "crash"}
+		}
+		err := e.run(false, "", args...)
+		if err == nil || !strings.Contains(err.Error(), "same services on main and develop") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if len(e.posts) != 0 {
+			t.Errorf("%s: nothing may change: %v", name, e.posts)
+		}
+	}
+}
+
 // Refused before the branch is pushed or the PR opened, dry run included.
 func TestStartHotfixWithAnUntrackedChangelogChangesNothing(t *testing.T) {
 	for _, extra := range [][]string{nil, {"--dry-run"}} {
