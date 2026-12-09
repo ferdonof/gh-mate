@@ -45,13 +45,13 @@ gh mate finish
 | `start [<type> <name in words>] [--title <title>] [--branch-only] [--no-interactive] [--dry-run]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start hotfix [<service>] <name in words>` | Starts a hotfix and writes its changelog section; the service is for monorepos |
 | `start release [<service>] <major\|minor\|patch\|auto>` | Starts a release, computing the version and the changelog; `auto` takes the increment from the merged PRs |
-| `update [--rebase\|--merge] [--dry-run]` | Brings the target branch in: rebase while draft, merge once ready; a conflict only in the changelog section of a release or hotfix is resolved by writing the section again |
+| `update [--rebase\|--merge] [--dry-run] [--json]` | Brings the target branch in: rebase while draft, merge once ready; a conflict only in the changelog section of a release or hotfix is resolved by writing the section again |
 | `status [--json]` | Shows the branch, its PR, checks, missing required checks, review and position; read only; `--json` prints it as one JSON document |
 | `ready [--pr <n>] [--dry-run] [--json]` | Marks the draft PR ready for review; `--json` prints the result as one JSON document |
 | `dashboard` | Lists your branches and PRs with state, checks and review, and runs `ready`, `update`, `finish` or `abort` on them |
 | `check [--pr <n>] [--json]` | Validates a PR against the branch model; `--json` prints the result as one JSON document |
 | `finish [--pr <n>] [--unreviewed] [--no-checks] [--auto [--timeout <d>]] [--major\|--minor\|--patch\|--no-bump] [--dry-run] [--json]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes; `--auto` waits for them first; the other flags say how much the merge moves the version; `--json` prints what was done as one JSON document |
-| `abort [--yes] [--dry-run]` | Closes the PR and deletes the current branch, after asking |
+| `abort [--yes] [--dry-run] [--json]` | Closes the PR and deletes the current branch, after asking; `--json` prints what was done as one JSON document |
 | `cleanup [--yes] [--dry-run]` | Deletes local branches whose PR is merged or closed, after asking |
 | `tag [--pr <n>] [--dry-run]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
 | `commands [action]` | Lists every action with its parameters: each flag, its type, default and meaning |
@@ -77,7 +77,7 @@ asks for confirmation, and what only shows while writing is not simulated (build
 
 ### JSON for scripts, CI and agents
 
-`gh mate status --json`, `gh mate check --json`, `gh mate ready --json` and `gh mate finish --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
+`gh mate status --json`, `gh mate check --json`, `gh mate ready --json`, `gh mate finish --json`, `gh mate abort --json` and `gh mate update --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
 with an error, so a half document never passes for a whole one; notes go to stderr. The text of `gh mate status` is the
 same as ever.
 
@@ -144,6 +144,21 @@ it exits with an error; what is missing is on stderr. Once the PR is merged the 
 merge is never undone: `warnings` says what is left (a remote branch that was kept, for example), and a tag that failed is
 also an error, with `tag` as `null` and the command to run in `warnings`. `release_impact.level` is `null` for a release or a hotfix.
 With `--dry-run`, `merged` is `false` and `dry_run` is `true`.
+
+`abort --json` and `update --json` follow the same rule as `finish --json`: stdout holds the document, the progress (and the
+question of `abort`, which still needs `--yes` without a terminal) goes to stderr, and a failure before anything changed prints nothing.
+
+```json
+{ "schema": 1, "dry_run": false, "branch": "feature/login", "base": "develop",
+  "pull_request": { "number": 7, "url": "https://github.com/..." }, "pr_closed": true, "unpushed_commits": 0,
+  "remote_branch_deleted": true, "local_branch_deleted": true, "warnings": [] }
+```
+
+`abort` prints the document above even when a step fails after the PR was closed; then `warnings` says what is left and the
+exit code says it failed. `pull_request` is `null` when the branch had no open PR. `update` prints
+`{"schema": 1, "dry_run": false, "branch", "target", "action", "unpushed", "warnings"}`, where `action` is `up_to_date`,
+`rebased`, `merged`, or `would_rebase` and `would_merge` with `--dry-run`, and `unpushed` says the branch has commits origin
+does not. A conflict is an error that says how to go on, with nothing on stdout.
 
 ### Dashboard
 

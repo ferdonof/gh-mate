@@ -227,6 +227,8 @@ Brings the latest `origin/<target>` into the branch.
 - **After a rebase:** the tool pushes with `--force-with-lease`, and only to the branch's own name. It never force-pushes to `develop` or `main`.
 - **On a conflict:** it stops and explains how to continue (`git rebase --continue`) or abort.
 
+**JSON output (tested):** `--json` keeps stdout for one document and sends the progress to stderr: `schema` (`1`), `dry_run`, `branch`, `target`, `action` (`up_to_date`, `rebased`, `merged`, `would_rebase`, `would_merge`), `unpushed` (commits origin does not have) and `warnings`. Any failure, a conflict included, prints nothing on stdout: the error already says how to go on.
+
 **Implementation status (tested):** it needs an open PR that goes into the target of its type. If the branch on `origin` has commits the clone lacks, it stops without changing anything. The merge uses the message `chore: merge <target> into <branch>`. A release is always updated with a merge, and a branch with merge commits is never rebased. It refuses on `develop`, with uncommitted changes or with a rebase or merge in progress.
 
 ### `gh mate ready`
@@ -316,6 +318,8 @@ not part of `gh mate`.
 
 Closes the PR, deletes the remote and local branches, and switches back to the base branch. It asks for
 confirmation unless `--yes` is passed, because unpushed local commits would be lost.
+
+**JSON output (tested):** `--json` keeps stdout for one document and sends the progress, and the question, to stderr (without a terminal `--yes` is still needed): `schema` (`1`), `dry_run`, `branch`, `base`, `pull_request` (`number`, `url`, or `null`), `pr_closed`, `unpushed_commits`, `remote_branch_deleted`, `local_branch_deleted` and `warnings`. A stop before anything changed prints nothing on stdout; once the PR is closed the document is printed even if a later step fails, with the exit code and `warnings` saying what is left.
 
 **Implementation status (tested):** it only acts on the current branch. It refuses when the PR is already merged, with uncommitted changes or when the branch on `origin` has commits the clone lacks, even with `--yes`. Before asking it says how many unpushed commits would be lost. The remote branch is deleted with `--force-with-lease`: if somebody pushes in the meantime, it is kept. If a remote step fails it can be run again.
 
@@ -447,7 +451,7 @@ below gets in only if it serves that goal.
 |---|---|
 | Dashboard (**built**: `gh mate dashboard`, §5) | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort` |
 | Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` and `tag` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The changelog is not built; for a hotfix it says which version it would add |
-| JSON output (**started**: `status --json`, `check --json`, `ready --json`, `finish --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
+| JSON output (**started**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
 | Create the PR ready for review | Opt out of the draft default when needed |
 | Exact branch name | Override the generated name, still validated against the §4 pattern |
 | PR text | Override the generated title and body |

@@ -59,6 +59,11 @@ func dropTypedAhead(in io.Reader) error {
 // confirm asks before something that cannot be undone. Without a terminal the
 // answer has to be given with --yes.
 func confirm(c *cobra.Command, d Deps, yes bool, question string) error {
+	return confirmTo(c.OutOrStdout(), d, yes, question)
+}
+
+// confirmTo asks the question on w: stderr when stdout is kept for a document.
+func confirmTo(w io.Writer, d Deps, yes bool, question string) error {
 	if yes {
 		return nil
 	}
@@ -68,7 +73,7 @@ func confirm(c *cobra.Command, d Deps, yes bool, question string) error {
 	if err := dropTypedAhead(d.In); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.OutOrStdout(), "%s [y/N] ", question)
+	fmt.Fprintf(w, "%s [y/N] ", question)
 	answer, _ := bufio.NewReader(d.In).ReadString('\n')
 	if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
 		return errors.New("not confirmed; nothing was changed")

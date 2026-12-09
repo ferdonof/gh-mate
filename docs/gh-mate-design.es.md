@@ -230,6 +230,8 @@ Trae a la rama lo último de `origin/<destino>`.
 - **Después de un rebase:** pushea con `--force-with-lease`, y solo al nombre de su propia rama. Nunca hace force push a `develop` ni a `main`.
 - **Ante un conflicto:** se detiene y explica cómo continuar (`git rebase --continue`) o abortar.
 
+**Salida JSON (probada con tests):** `--json` deja stdout para un solo documento y manda el progreso a stderr: `schema` (`1`), `dry_run`, `branch`, `target`, `action` (`up_to_date`, `rebased`, `merged`, `would_rebase`, `would_merge`), `unpushed` (commits que origin no tiene) y `warnings`. Cualquier fallo, un conflicto incluido, no imprime nada en stdout: el error ya dice cómo seguir.
+
 **Estado de la implementación (probado con tests):** necesita una PR abierta que vaya al destino de su tipo. Si la rama de `origin` tiene commits que el clon no tiene, se detiene sin cambiar nada. El merge usa el mensaje `chore: merge <destino> into <rama>`. Una release siempre se actualiza con merge, y una rama con commits de merge nunca se rebasa. Se niega en `develop`, con cambios sin commitear o con un rebase o merge a medias.
 
 ### `gh mate ready`
@@ -318,6 +320,8 @@ sobre otro commit, se detiene con error. Después de esto, el deploy parte del t
 
 Cierra la PR, borra la rama remota y la local, y vuelve a la rama base. Pide confirmación salvo que se pase
 `--yes`, porque se perderían los commits locales no pusheados.
+
+**Salida JSON (probada con tests):** `--json` deja stdout para un solo documento y manda el progreso, y la pregunta, a stderr (sin terminal sigue haciendo falta `--yes`): `schema` (`1`), `dry_run`, `branch`, `base`, `pull_request` (`number`, `url`, o `null`), `pr_closed`, `unpushed_commits`, `remote_branch_deleted`, `local_branch_deleted` y `warnings`. Una parada antes de cambiar nada no imprime nada en stdout; una vez cerrada la PR el documento se imprime aunque falle un paso posterior, y el código de salida y `warnings` dicen qué queda.
 
 **Estado de la implementación (probado con tests):** solo actúa sobre la rama actual. Se niega si la PR ya está mergeada, si hay cambios sin commitear o si la rama de `origin` tiene commits que el clon no tiene, aunque se pase `--yes`. Antes de preguntar dice cuántos commits sin pushear se perderían. La rama remota se borra con `--force-with-lease`: si alguien pushea mientras tanto, se conserva. Si un paso remoto falla, se puede volver a ejecutar.
 
@@ -449,7 +453,7 @@ de esta lista entra solo si sirve a ese objetivo.
 |---|---|
 | Dashboard (**construido**: `gh mate dashboard`, §5) | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort` |
 | Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort`, `cleanup`, `ready`, `update` y `tag`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
-| Salida JSON (**iniciada**: `status --json`, `check --json`, `ready --json`, `finish --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
+| Salida JSON (**iniciada**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
 | Texto de la PR | Reemplazar el título y el cuerpo generados |

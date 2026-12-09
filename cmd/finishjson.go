@@ -93,3 +93,24 @@ func (w *warningLog) Write(p []byte) (int, error) {
 	}
 	return w.to.Write(p)
 }
+
+// oneLine is an error as a single sanitized line, for the warnings of a document.
+func oneLine(err error) string {
+	return strings.Join(strings.Fields(SanitizeError(err.Error())), " ")
+}
+
+// writeJSON writes one indented document.
+func writeJSON(out io.Writer, doc any) error {
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(doc)
+}
+
+// cleanAll runs Sanitize over every string of a list; the list is never nil.
+func cleanAll(list []string) []string {
+	out := make([]string, len(list))
+	for i, s := range list {
+		out[i] = Sanitize(s)
+	}
+	return out
+}

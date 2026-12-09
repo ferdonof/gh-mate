@@ -14,13 +14,16 @@ import (
 )
 
 func newAbort(d Deps) *cobra.Command {
-	var yes, dry bool
+	var yes, dry, asJSON bool
 	c := &cobra.Command{
-		Use:   "abort [--yes] [--dry-run]",
+		Use:   "abort [--yes] [--dry-run] [--json]",
 		Short: "Close the pull request and delete the current branch",
 		Long: "Closes the PR of the current branch, deletes the branch on origin and in the clone, and returns to its base branch. " +
 			"It asks first, because commits that were never pushed are lost; --yes answers for you.\n\n" +
-			"It refuses, even with --yes, when the PR is already merged or origin's branch has commits this clone does not have.",
+			"It refuses, even with --yes, when the PR is already merged or origin's branch has commits this clone does not have.\n\n" +
+			"With --json stdout holds one JSON document and the progress text, and the question, go to stderr: schema (1), dry_run, branch, base, pull_request (number, url, or null), " +
+			"pr_closed, unpushed_commits, remote_branch_deleted, local_branch_deleted and warnings. Nothing is printed on stdout when it stops before changing anything. " +
+			"Once the PR is closed the document is printed even if a later step fails, and then the exit code says it failed and warnings says what is left. Without a terminal --yes is still needed.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, ok := account.FromContext(c.Context())
@@ -114,7 +117,27 @@ func newAbort(d Deps) *cobra.Command {
 				return err
 			}
 
-			out := c.OutOrStdout()
+			out, errOut := c.OutOrStdout(), c.ErrOrStderr()
+			doc, warned := newAbortJSON(branch, base), &warningLog{to: errOut}
+			doc.UnpushedCommits = unpushed
+			if open {
+				doc.PullRequest = &abortJSONPR{Number: pr.Number, URL: pr.URL}
+			}
+			if asJSON {
+				// The document is the only thing on stdout.
+				out, errOut = errOut, warned
+			}
+			// Once something was changed the document is still worth printing,
+			// with what is left to do.
+			failed := func(err error) error {
+				if asJSON && (doc.PRClosed || doc.RemoteBranchDeleted) {
+					doc.Warnings = append(warned.lines, oneLine(err))
+					if rerr := renderAbortJSON(c.OutOrStdout(), doc); rerr != nil {
+						return rerr
+					}
+				}
+				return err
+			}
 			if open {
 				closing := "PR #%d will be closed: %s\n"
 				if dry {
@@ -131,9 +154,13 @@ func newAbort(d Deps) *cobra.Command {
 				}
 				fmt.Fprintf(out, "Would switch to %s and delete the local branch %s\n", base, branch)
 				fmt.Fprintln(out, dryRunDone)
+				if asJSON {
+					doc.DryRun = true
+					return renderAbortJSON(c.OutOrStdout(), doc)
+				}
 				return nil
 			}
-			if err := confirm(c, d, yes, fmt.Sprintf("Delete the branch %s?", branch)); err != nil {
+			if err := confirmTo(out, d, yes, fmt.Sprintf("Delete the branch %s?", branch)); err != nil {
 				return err
 			}
 			// The answer can take a while: look again before deleting.
@@ -148,16 +175,18 @@ func newAbort(d Deps) *cobra.Command {
 					return err
 				}
 				fmt.Fprintf(out, "PR #%d closed\n", pr.Number)
+				doc.PRClosed = true
 			}
 			if remote {
 				if err := repo.DeleteRemote(branch, seen); err != nil {
-					return fmt.Errorf("the remote branch %s was kept, because it moved or the push was refused: %w; look at it and run gh mate abort again", branch, err)
+					return failed(fmt.Errorf("the remote branch %s was kept, because it moved or the push was refused: %w; look at it and run gh mate abort again", branch, err))
 				}
 				fmt.Fprintf(out, "Remote branch %s deleted\n", branch)
+				doc.RemoteBranchDeleted = true
 			}
 			exists, err := repo.LocalExists(base)
 			if err != nil {
-				return err
+				return failed(err)
 			}
 			if exists {
 				err = repo.Switch(base)
@@ -165,19 +194,25 @@ func newAbort(d Deps) *cobra.Command {
 				err = repo.SwitchRemote(base)
 			}
 			if err != nil {
-				return fmt.Errorf("could not switch to %s: %w", base, err)
+				return failed(fmt.Errorf("could not switch to %s: %w", base, err))
 			}
 			if err := repo.FastForward(base); err != nil {
-				fmt.Fprintf(c.ErrOrStderr(), "warning: %s was not updated: %s\n", base, SanitizeError(err.Error()))
+				fmt.Fprintf(errOut, "warning: %s was not updated: %s\n", base, SanitizeError(err.Error()))
 			}
 			if err := repo.DeleteLocal(branch, head); err != nil {
-				return err
+				return failed(err)
 			}
 			fmt.Fprintf(out, "Local branch %s deleted; you are on %s\n", branch, base)
+			if asJSON {
+				doc.LocalBranchDeleted = true
+				doc.Warnings = append(doc.Warnings, warned.lines...)
+				return renderAbortJSON(c.OutOrStdout(), doc)
+			}
 			return nil
 		},
 	}
 	c.Flags().BoolVar(&yes, "yes", false, "do not ask for confirmation")
+	c.Flags().BoolVar(&asJSON, "json", false, "print the result as one JSON document on stdout, and the progress on stderr, for scripts, CI and agents")
 	addDryRun(c, &dry)
 	return c
 }
