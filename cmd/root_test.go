@@ -21,16 +21,17 @@ import (
 )
 
 type env struct {
-	noPRs    bool // a commit nobody asked about before has no PR, as GitHub says for a merge commit
-	sleep    func(context.Context, time.Duration) error
-	revision string
-	dir      string
-	active   string // account the fake gh reports
-	ran      bool   // the probe command ran
-	out      *bytes.Buffer
-	errOut   *bytes.Buffer
-	pages    map[string]string // canned API answers by exact request path
-	calls    []string          // API paths requested
+	noPRs         bool                  // a commit nobody asked about before has no PR, as GitHub says for a merge commit
+	knownToGitHub func(sha string) bool // when set, GitHub does not know a commit that is not on origin yet (HTTP 422)
+	sleep         func(context.Context, time.Duration) error
+	revision      string
+	dir           string
+	active        string // account the fake gh reports
+	ran           bool   // the probe command ran
+	out           *bytes.Buffer
+	errOut        *bytes.Buffer
+	pages         map[string]string // canned API answers by exact request path
+	calls         []string          // API paths requested
 
 	postPages  map[string]string // canned answers to writes by exact path
 	posts      []string          // "path body" of every write
@@ -121,6 +122,10 @@ func (e *env) Get(path string, resp interface{}) error {
 		return &api.HTTPError{StatusCode: 404, Message: "stub"}
 	}
 	if !ok && e.noPRs && strings.Contains(path, "/commits/") && strings.HasSuffix(path, "/pulls?per_page=100") {
+		sha := strings.TrimSuffix(path[strings.Index(path, "/commits/")+len("/commits/"):], "/pulls?per_page=100")
+		if e.knownToGitHub != nil && !e.knownToGitHub(sha) {
+			return &api.HTTPError{StatusCode: 422, Message: "No commit found for SHA: " + sha}
+		}
 		return json.Unmarshal([]byte("[]"), resp)
 	}
 	if !ok && strings.Contains(path, "/contents/.gh-flow?") {

@@ -117,11 +117,13 @@ func healChangelog(c *cobra.Command, d Deps, client *ghapi.Client, repo gitops.R
 			return false, fmt.Errorf("could not finish the merge with origin's %s: %w", changelogFile, err)
 		}
 	}
-	if err := write(); err != nil {
-		return false, fmt.Errorf("origin/%s is merged into %s but writing the section of this PR again failed: %w\nrun gh mate start again to finish, then: git push origin %s", target, branch, err, branch)
-	}
+	// Pushed before the section is written: a release lists its PRs by asking
+	// GitHub about each commit, and it does not know the ones that are only here.
 	if err := repo.Push(branch); err != nil {
-		return false, fmt.Errorf("merged, but the push failed: %w\nonce that is solved run: git push origin %s", err, branch)
+		return false, fmt.Errorf("merged, but the push failed: %w\nonce that is solved run: git push origin %s, then gh mate start again to write the section", err, branch)
+	}
+	if err := write(); err != nil {
+		return false, fmt.Errorf("origin/%s is merged into %s and pushed, but writing the section of this PR again failed: %w\nrun gh mate start again to finish", target, branch, err)
 	}
 	fmt.Fprintf(out, "%s conflicted with origin/%s in %s: took origin's copy and wrote the section of this PR again; origin/%s merged into %s and pushed\n", branch, target, changelogFile, target, branch)
 	return true, nil

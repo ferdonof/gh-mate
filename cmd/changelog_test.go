@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -422,7 +423,10 @@ func TestUpdateOfAReleaseResolvesTheConflictOfItsOwnChangelogSection(t *testing.
 	}
 	e.pages[e.prList("release/billing-1.1.0")] = "[" + openPR("release/billing-1.1.0", "main", e.originTip(t, "release/billing-1.1.0"), false, "release-type/minor") + "]"
 	e.serverCommit(t, "main", "CHANGELOG.md", "# Changelog\n\n## mail 1.0.1 - 2026-12-06\n\n### Features\n- feature/other (#9)\n")
-	e.noPRs = true // the commit of the other service's release and the merge commit that update makes
+	e.noPRs = true                            // the commit of the other service's release and the merge commit that update makes
+	e.knownToGitHub = func(sha string) bool { // GitHub only knows what was pushed
+		return exec.Command("git", "-C", e.bare, "cat-file", "-e", sha+"^{commit}").Run() == nil
+	}
 
 	if err := e.run(false, "", "update"); err != nil {
 		t.Fatal(err)
@@ -438,5 +442,35 @@ func TestUpdateOfAReleaseResolvesTheConflictOfItsOwnChangelogSection(t *testing.
 	}
 	if busy, _ := (gitops.Repo{Dir: e.dir}).InProgress(); busy != "" || gitIn(t, e.dir, "status", "--porcelain") != "" {
 		t.Errorf("nothing may be left half done (%q)", busy)
+	}
+}
+
+// With rerere on, git reuses a resolution it has recorded and leaves nothing
+// "unmerged" on the second time the same conflict comes up: update must still
+// recognise the changelog conflict and give the same result.
+func TestUpdateOfAHotfixWorksWithGitRerereOn(t *testing.T) {
+	e := hotfixEnv(t, "", allTags, tagRefs("2.0.0", oldSHA))
+	if err := e.run(false, "", "start", "hotfix", "crash"); err != nil {
+		t.Fatal(err)
+	}
+	e.openHotfix("release-type/patch")
+	gitIn(t, e.dir, "config", "rerere.enabled", "true")
+	gitIn(t, e.dir, "config", "rerere.autoupdate", "true")
+	e.serverCommit(t, "main", "CHANGELOG.md", "# Changelog\n\n## 2.0.1 - 2026-12-06\n\n### Fixes\n- hotfix/other (#9)\n")
+	e.pages[allTags] = tagRefs("2.0.0", oldSHA, "2.0.1", oldSHA)
+	before := gitIn(t, e.dir, "rev-parse", "HEAD")
+
+	for pass := 1; pass <= 2; pass++ {
+		if err := e.run(false, "", "update"); err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+		doc := gitIn(t, e.bare, "show", "hotfix/crash:CHANGELOG.md")
+		if strings.Contains(doc, "<<<<") || !strings.Contains(doc, "## 2.0.2") || !strings.Contains(doc, "(#9)") || strings.Count(doc, "(#6)") != 1 {
+			t.Fatalf("pass %d: CHANGELOG.md = %q", pass, doc)
+		}
+		if pass == 1 { // go back, as if the same conflict came up again
+			gitIn(t, e.dir, "reset", "-q", "--hard", before)
+			gitIn(t, e.dir, "push", "-q", "--force", "origin", "hotfix/crash")
+		}
 	}
 }

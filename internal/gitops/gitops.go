@@ -471,12 +471,14 @@ func (r Repo) IsAncestor(a, b string) (bool, error) {
 }
 
 // Rebase replays the checked-out branch on origin/<base>. The user's
-// configuration must not stash their work or move other branches along.
+// configuration must not stash their work, move other branches along, or
+// resolve a conflict by itself: a reused resolution is not one this command
+// looked at.
 func (r Repo) Rebase(base string) error {
 	if err := validBranch(base); err != nil {
 		return err
 	}
-	_, err := r.run("-c", "rebase.updateRefs=false", "-c", "rebase.autoStash=false",
+	_, err := r.run("-c", "rebase.updateRefs=false", "-c", "rebase.autoStash=false", "-c", "rerere.enabled=false",
 		"rebase", "--merge", "--reapply-cherry-picks", "refs/remotes/origin/"+base)
 	return err
 }
@@ -486,7 +488,7 @@ func (r Repo) Merge(base, message string) error {
 	if err := validBranch(base); err != nil {
 		return err
 	}
-	_, err := r.run("-c", "merge.autoStash=false", "merge", "--no-ff", "--no-edit", "-m", message, "refs/remotes/origin/"+base)
+	_, err := r.run("-c", "merge.autoStash=false", "-c", "rerere.enabled=false", "merge", "--no-ff", "--no-edit", "-m", message, "refs/remotes/origin/"+base)
 	return err
 }
 
