@@ -599,3 +599,68 @@ func TestSanitizeErrorKeepsTheLinesIndented(t *testing.T) {
 		}
 	}
 }
+
+func checkDoc(t *testing.T, e *env) map[string]any {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(e.out.Bytes(), &doc); err != nil {
+		t.Fatalf("stdout must be one JSON document: %v\n%s", err, e.out)
+	}
+	for _, key := range []string{"schema", "pull_request", "ok", "violations"} {
+		if _, ok := doc[key]; !ok {
+			t.Errorf("the key %q must never disappear: %s", key, e.out)
+		}
+	}
+	return doc
+}
+
+func TestCheckJSONPrintsOkForAValidPR(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
+	e.register(t)
+	e.pages = map[string]string{prPath: pr("feature/proj-31-login", "develop"), cfgDevelop: "HTTP 404"}
+	if err := e.run(false, "", "check", "--pr", "7", "--json"); err != nil {
+		t.Fatalf("err = %v\n%s", err, e.out)
+	}
+	doc := checkDoc(t, e)
+	req := doc["pull_request"].(map[string]any)
+	if doc["schema"] != 1.0 || doc["ok"] != true || req["number"] != 7.0 || req["head"] != "feature/proj-31-login" || req["base"] != "develop" {
+		t.Errorf("doc = %v", doc)
+	}
+	if v, ok := doc["violations"].([]any); !ok || len(v) != 0 {
+		t.Errorf("violations must be an empty list: %v", doc["violations"])
+	}
+}
+
+// A rule that fails is a result: the document says so and the command still
+// fails, or the gate that CI runs would pass every PR.
+func TestCheckJSONPrintsTheViolationsAndStillFails(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
+	e.register(t)
+	e.pages = map[string]string{
+		prPath:  pr("release/billing-1.5.0", "main", "release-type/minor"),
+		cfgMain: base64File("[services]\n    list = billing\n"),
+		"repos/acme/gh-mate/git/matching-refs/tags/billing/": `[{"ref":"refs/tags/billing/1.5.0"}]`,
+	}
+	err := e.run(false, "", "check", "--pr", "7", "--json")
+	if err == nil || strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("a violated rule must fail the command: %v", err)
+	}
+	doc := checkDoc(t, e)
+	v, _ := doc["violations"].([]any)
+	if doc["ok"] != false || len(v) != 1 || v[0].(map[string]any)["rule"] != "stale-version" || v[0].(map[string]any)["message"] == "" {
+		t.Errorf("doc = %v", doc)
+	}
+}
+
+func TestCheckJSONPrintsNothingWhenAReadFails(t *testing.T) {
+	e := newEnv(t, "https://github.com/acme/gh-mate.git")
+	e.register(t)
+	e.pages = map[string]string{prPath: "HTTP 500"}
+	err := e.run(false, "", "check", "--pr", "7", "--json")
+	if err == nil || strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("an unreadable PR must fail: %v", err)
+	}
+	if e.out.Len() != 0 {
+		t.Errorf("an empty stdout is never read as ok, and a half document is worse: %q", e.out)
+	}
+}

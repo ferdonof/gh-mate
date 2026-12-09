@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -147,5 +148,44 @@ func TestCheckInCIWithAnEmptyPullRequestNumberNeverReadsAnything(t *testing.T) {
 	e := ciPages("feature/proj-31-login", "develop")
 	if _, err := ciRun(t, e, runnerEnv(), "check", "--pr", ""); err == nil || len(e.calls) != 0 {
 		t.Errorf("err = %v, calls = %q", err, e.calls)
+	}
+}
+
+func TestCheckJSONInCIFailsAPullRequestThatBreaksTheModelAndSaysWhich(t *testing.T) {
+	e := ciPages("feature/proj-31-login", "main")
+	_, err := ciRun(t, e, runnerEnv(), "check", "--pr", "7", "--json")
+	if err == nil {
+		t.Fatal("the gate must still fail")
+	}
+	var doc struct {
+		OK         bool `json:"ok"`
+		Violations []struct{ Rule, Message string }
+	}
+	if jerr := json.Unmarshal(e.out.Bytes(), &doc); jerr != nil {
+		t.Fatalf("stdout must be one JSON document: %v\n%s", jerr, e.out)
+	}
+	if doc.OK || len(doc.Violations) == 0 || doc.Violations[0].Rule != "target" {
+		t.Errorf("doc = %+v", doc)
+	}
+}
+
+func TestCheckJSONNeverCarriesAControlCharacterFromOutside(t *testing.T) {
+	// The API answers with the characters as JSON escapes: C1 CSI and ESC.
+	e := ciPages("feature/aHOSTILEb", "develop")
+	e.pages[ciPR] = strings.ReplaceAll(e.pages[ciPR], "HOSTILE", `\u009b\u001b[31m`)
+	_, err := ciRun(t, e, runnerEnv(), "check", "--pr", "7", "--json")
+	if err == nil {
+		t.Fatal("a branch name like that does not follow the model")
+	}
+	if e.out.Len() == 0 {
+		t.Fatalf("no document; err = %v", err)
+	}
+	for _, r := range e.out.String() {
+		if r == 0x1b || (r >= 0x80 && r < 0xa0) {
+			t.Fatalf("a control character reached the terminal: %q", e.out)
+		}
+	}
+	if !strings.Contains(e.out.String(), "feature/a??[31mb") {
+		t.Errorf("the branch must be cleaned, not dropped: %s", e.out)
 	}
 }

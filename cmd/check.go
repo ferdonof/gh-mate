@@ -26,6 +26,7 @@ func listed(client *ghapi.Client, pr ghapi.PullRequest) func(string) ([]string, 
 
 func newCheck(d Deps) *cobra.Command {
 	var number int
+	var asJSON bool
 	c := &cobra.Command{
 		Use:   "check [--pr <number>]",
 		Short: "Validate a pull request against the Gitflow model",
@@ -36,7 +37,10 @@ func newCheck(d Deps) *cobra.Command {
 			"When .gh-mate declares commits.convention, it also validates the title and the commits of a squashed PR.\n\n" +
 			"The parameters in .gh-mate are read from the PR's TARGET branch, never from its head, so a PR cannot change the rules it is validated with.\n\n" +
 			"Inside GitHub Actions it needs no registered clone: it takes the repository from the runner, the token from GH_TOKEN or GITHUB_TOKEN, and --pr is required.\n\n" +
-			"Without --pr it validates the open PR of the current branch. It exits with an error and explains every rule that fails.",
+			"Without --pr it validates the open PR of the current branch. It exits with an error and explains every rule that fails.\n\n" +
+			"With --json it prints the result as one JSON document on stdout: schema (1), pull_request (number, head, base), ok and violations (a list of rule and message). " +
+			"A rule that fails is a result, so the document is printed with ok false and the command still exits with an error. " +
+			"If something cannot be read it prints nothing on stdout and fails, so an empty stdout is never an ok.",
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{ciCheck: "true"},
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -95,6 +99,18 @@ func newCheck(d Deps) *cobra.Command {
 				return err
 			}
 			out := c.OutOrStdout()
+			if asJSON {
+				// A failed rule is a result: the document says so and the command still
+				// fails, or the gate CI runs would pass every PR. A failed read never
+				// gets here, so an empty stdout is never read as ok.
+				if err := renderCheckJSON(out, pr, violations); err != nil {
+					return err
+				}
+				if len(violations) > 0 {
+					return fmt.Errorf("%d rule(s) failed", len(violations))
+				}
+				return nil
+			}
 			if len(violations) == 0 {
 				fmt.Fprintf(out, "PR #%d %s -> %s follows the Gitflow model\n", pr.Number, pr.Head, pr.Base)
 				return nil
@@ -106,6 +122,7 @@ func newCheck(d Deps) *cobra.Command {
 			return fmt.Errorf("%d rule(s) failed", len(violations))
 		},
 	}
+	c.Flags().BoolVar(&asJSON, "json", false, "print the result as one JSON document, for scripts, CI and agents")
 	c.Flags().IntVar(&number, "pr", 0, "number of the pull request to validate (default: the open PR of the current branch)")
 	return c
 }

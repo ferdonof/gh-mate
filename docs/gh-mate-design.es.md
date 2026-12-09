@@ -332,6 +332,8 @@ el nombre cumpla el patrón y el largo, que estén las labels obligatorias y, en
 siguiente según el último tag `<servicio>/*` y la label `release-type/*`. Termina con código distinto de
 cero y explica qué regla falla.
 
+**Salida JSON (probada con tests):** `--json` imprime `schema` (`1`), `pull_request` (`number`, `head`, `base`), `ok` y `violations` (`[{rule, message}]`, vacía si `ok`). A diferencia de `status --json`, una regla incumplida es un *resultado*: el documento sale con `"ok": false` y el comando igual termina con código distinto de cero, así que el gate de CI no cambia. Solo una lectura fallida (API, `.gh-mate`, PR) deja stdout vacío, para que un stdout vacío nunca se lea como `ok`. El texto y los códigos de salida sin `--json` no cambian. El texto de afuera pasa por `Sanitize` antes de codificarse.
+
 - **En CI:** lo ejecuta la GitHub Action de `gh-mate`, configurada como check obligatorio. Toma los parámetros de `.gh-mate` desde la rama destino.
 - **En local:** sin `--pr`, valida la PR de la rama actual, así el developer ve el resultado antes que CI.
 - **Reglas** (cada una con su nombre en la salida): `branch-name` (tipo y nombre válidos); `target` (la PR apunta al destino del tipo, con la rama principal tomada de `.gh-mate`); `label` (`release` lleva exactamente una `release-type/{major,minor,patch}`; `hotfix`, exactamente `release-type/patch`); `service-label` (con varios servicios, un `hotfix` lleva exactamente una label `service/<nombre>` que nombre uno de ellos); `release-name` (`release/<servicio>-<versión>` con un servicio de `.gh-mate`); `stale-version` (la versión es la siguiente al último tag `<servicio>/*` según la label). `changelog` (el `CHANGELOG.md` de un hotfix abierto no lo lista bajo una versión ya taggeada).
@@ -443,7 +445,7 @@ de esta lista entra solo si sirve a ese objetivo.
 |---|---|
 | Dashboard (**construido**: `gh mate dashboard`, §5) | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort` |
 | Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort`, `cleanup`, `ready`, `update` y `tag`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
-| Salida JSON (**iniciada**: `status --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
+| Salida JSON (**iniciada**: `status --json`, `check --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
 | Texto de la PR | Reemplazar el título y el cuerpo generados |

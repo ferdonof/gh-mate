@@ -49,7 +49,7 @@ gh mate finish
 | `status [--json]` | Shows the branch, its PR, checks, missing required checks, review and position; read only; `--json` prints it as one JSON document |
 | `ready [--pr <n>] [--dry-run]` | Marks the draft PR ready for review |
 | `dashboard` | Lists your branches and PRs with state, checks and review, and runs `ready`, `update`, `finish` or `abort` on them |
-| `check [--pr <n>]` | Validates a PR against the branch model |
+| `check [--pr <n>] [--json]` | Validates a PR against the branch model; `--json` prints the result as one JSON document |
 | `finish [--pr <n>] [--unreviewed] [--no-checks] [--auto [--timeout <d>]] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes; `--auto` waits for them first |
 | `abort [--yes] [--dry-run]` | Closes the PR and deletes the current branch, after asking |
 | `cleanup [--yes] [--dry-run]` | Deletes local branches whose PR is merged or closed, after asking |
@@ -77,7 +77,7 @@ asks for confirmation, and what only shows while writing is not simulated (build
 
 ### JSON for scripts, CI and agents
 
-`gh mate status --json` prints one JSON document on stdout. If anything cannot be read it prints nothing there and exits
+`gh mate status --json` and `gh mate check --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
 with an error, so a half document never passes for a whole one; notes go to stderr. The text of `gh mate status` is the
 same as ever.
 
@@ -101,6 +101,22 @@ same as ever.
 - Text that comes from outside (branch, check names, logins) has its control characters replaced by `?`.
 - `schema` changes only when a key is renamed or removed. Adding a key does not change it, so read the keys you need and
   ignore the rest.
+
+`check --json` is the one to use in a script that gates a merge. A rule that fails is a result, not a failed read, so
+the document is printed with `"ok": false` **and** the command exits with an error, as the text version does; read the
+exit code to gate, and the document to know why. If something cannot be read (the API, `.gh-mate`, the PR) stdout stays
+empty and the command fails, so an empty stdout is never an `ok`.
+
+```json
+{
+  "schema": 1,
+  "pull_request": { "number": 7, "head": "release/billing-1.5.0", "base": "main" },
+  "ok": false,
+  "violations": [{ "rule": "stale-version", "message": "..." }]
+}
+```
+
+`violations` is `[]` when `ok` is true, and each `rule` is the name `gh mate check` prints in brackets.
 
 ### Dashboard
 

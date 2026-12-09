@@ -330,6 +330,8 @@ matches the pattern and length, the required labels are present and, on a `relea
 is the next one according to the latest `<service>/*` tag and the `release-type/*` label. It exits with a non-zero code and
 explains which rule fails.
 
+**JSON output (tested):** `--json` prints `schema` (`1`), `pull_request` (`number`, `head`, `base`), `ok` and `violations` (`[{rule, message}]`, empty when `ok`). Unlike `status --json`, a failed rule is a *result*: the document is printed with `"ok": false` and the command still exits non-zero, so the CI gate does not change. Only a failed read (API, `.gh-mate`, PR) leaves stdout empty, so an empty stdout is never read as `ok`. The text and the exit codes without `--json` are unchanged. Text from outside goes through `Sanitize` before it is encoded.
+
 - **In CI:** the `gh-mate` GitHub Action runs it as a required check. It takes the `.gh-mate` parameters from the target branch.
 - **Locally:** without `--pr`, it validates the current branch's PR, so the developer sees the result before CI does.
 - **Rules** (each named in the output): `branch-name` (valid type and name); `target` (the PR targets the type's target, with the main branch taken from `.gh-mate`); `label` (`release` carries exactly one `release-type/{major,minor,patch}`; `hotfix` exactly `release-type/patch`); `service-label` (with several services, a `hotfix` carries exactly one `service/<name>` label naming one of them); `release-name` (`release/<service>-<version>` with a service from `.gh-mate`); `stale-version` (the version is the next one after the latest `<service>/*` tag for the label). `changelog` (the `CHANGELOG.md` of an open hotfix does not list it under a version already tagged).
@@ -441,7 +443,7 @@ below gets in only if it serves that goal.
 |---|---|
 | Dashboard (**built**: `gh mate dashboard`, §5) | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort` |
 | Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` and `tag` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The changelog is not built; for a hotfix it says which version it would add |
-| JSON output (**started**: `status --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
+| JSON output (**started**: `status --json`, `check --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
 | Create the PR ready for review | Opt out of the draft default when needed |
 | Exact branch name | Override the generated name, still validated against the §4 pattern |
 | PR text | Override the generated title and body |
