@@ -225,6 +225,10 @@ publishes it on origin at the commit of the latest tag `1.2.*` (`billing/1.2.*` 
 branch, your clone is not touched. Running it again keeps the branch as it is, as long as it holds that tag. The line is `MAJOR.MINOR`;
 without a tag of that line there is nothing to cut it from, and it stops.
 
+A fix for a line is a hotfix started with `--on`: `gh mate start hotfix --on support/1.2 fix totals` is cut from origin's
+`support/1.2`, its PR goes into it, and its version is the next patch of that line (`1.2.x`), never of the latest tag of the
+repository. If the line does not exist yet, it says how to create it.
+
 ### Changelog and monorepos
 
 There is one `CHANGELOG.md`, at the repository root, with a section per version (`## billing 1.5.0 - 2026-12-06`).

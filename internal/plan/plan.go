@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"gh-mate/internal/check"
 	"gh-mate/internal/commitmsg"
 	"gh-mate/internal/config"
 	"gh-mate/internal/model"
@@ -34,9 +35,12 @@ var (
 
 // Input is what the user typed plus what the repository says.
 type Input struct {
-	Kind   string
-	Args   []string // the name in words, or for a release [<service>] <increment>
-	Title  string   // --title
+	Kind  string
+	Args  []string // the name in words, or for a release [<service>] <increment>
+	Title string   // --title
+	// On is the support branch a hotfix is for (--on support/1.2): it is cut from
+	// there and its PR goes there.
+	On     string
 	Config config.Config
 	// Tags returns the names of the tags that start with prefix.
 	Tags func(prefix string) ([]string, error)
@@ -69,6 +73,9 @@ type Plan struct {
 	ServiceLabel string
 	Service      string          // release and hotfix; the name as written in .gh-mate
 	Version      version.Version // release; a hotfix gets it from NextPatch
+	// Line is the support line a hotfix is for, when it has one (--on).
+	Line   version.Line
+	OnLine bool
 	// PreviousTag is the latest tag the version increments; empty when there is none.
 	PreviousTag string
 }
@@ -99,6 +106,9 @@ func Build(in Input) (Plan, error) {
 	in.Kind, in.Args = Split(in.Kind, in.Args)
 	if !startable[in.Kind] {
 		return Plan{}, fmt.Errorf("%q cannot be started: use feature, bugfix, chore, release, hotfix or support", in.Kind)
+	}
+	if in.On != "" && in.Kind != "hotfix" {
+		return Plan{}, errors.New("--on only goes with a hotfix: it names the support line the fix is for")
 	}
 	def, _ := model.Lookup(in.Kind)
 	p := Plan{Def: def, Base: model.ResolveBranch(def.Base, in.Config.Main), Target: model.ResolveBranch(def.Target, in.Config.Main)}
@@ -152,6 +162,11 @@ func (p *Plan) work(in Input) error {
 			return err
 		}
 	}
+	if in.On != "" {
+		if err := p.onSupport(in); err != nil {
+			return err
+		}
+	}
 	words := strings.Join(strings.Fields(strings.Join(args, " ")), " ")
 	if words == "" {
 		return usage
@@ -181,6 +196,24 @@ func (p *Plan) work(in Input) error {
 	if in.Kind == "hotfix" {
 		p.Label = "release-type/patch"
 	}
+	return nil
+}
+
+// onSupport points a hotfix at a support line: it is cut from that branch and its
+// PR goes into it. The line must belong to the service of the hotfix.
+func (p *Plan) onSupport(in Input) error {
+	name, ok := strings.CutPrefix(in.On, "support/")
+	if !ok || name == "" {
+		return fmt.Errorf("--on takes a support branch, such as support/1.2; %q is not one", in.On)
+	}
+	service, line, ok := check.SplitSupport(name, in.Config.Services)
+	if !ok {
+		return fmt.Errorf("%q is not a support line of this repository: it is support/<line>, or support/<service>-<line> when .gh-mate lists services, and the line is MAJOR.MINOR", in.On)
+	}
+	if service != p.Service {
+		return fmt.Errorf("the support line %s is for the service %q, but this hotfix is for %q", in.On, service, p.Service)
+	}
+	p.Base, p.Target, p.Line, p.OnLine = in.On, in.On, line, true
 	return nil
 }
 
@@ -399,8 +432,13 @@ func (p *Plan) NextPatch(tags func(prefix string) ([]string, error)) error {
 	if err != nil {
 		return fmt.Errorf("reading the tags: %w", err)
 	}
-	current, found := version.Latest(prefix, names)
-	if !found {
+	var current version.Version
+	var found bool
+	if p.OnLine {
+		if current, found = version.LatestIn(prefix, p.Line, names); !found {
+			return fmt.Errorf("there is no tag of the line %s (%s%s.*) to increment for this hotfix; a support branch is cut from the latest tag of its line", p.Line, prefix, p.Line)
+		}
+	} else if current, found = version.Latest(prefix, names); !found {
 		return nil
 	}
 	if p.Version, err = current.Bump("patch"); err != nil {

@@ -8,6 +8,7 @@ import (
 	"gh-mate/internal/check"
 	"gh-mate/internal/config"
 	"gh-mate/internal/model"
+	"gh-mate/internal/version"
 )
 
 func tags(list ...string) func(string) ([]string, error) {
@@ -348,5 +349,69 @@ func TestSupportRefusesWhatItCannotCutAndSaysWhy(t *testing.T) {
 	}
 	if _, err := Build(Input{Kind: "support", Args: []string{"1.2"}, Config: single, Tags: func(string) ([]string, error) { return nil, errors.New("boom") }}); err == nil {
 		t.Error("tags that cannot be read stop it: it fails closed")
+	}
+}
+
+func TestAHotfixOnASupportLineBranchesFromItAndGoesIntoIt(t *testing.T) {
+	single := config.Config{Main: "main"}
+	p, err := Build(Input{Kind: "hotfix", Args: []string{"fix", "totals"}, On: "support/1.2", Config: single, Tags: tags("1.2.3")})
+	if err != nil || p.Branch != "hotfix/fix-totals" || p.Base != "support/1.2" || p.Target != "support/1.2" || p.Label != "release-type/patch" || p.Title != "Fix totals" {
+		t.Errorf("%+v %v", p, err)
+	}
+	p, err = Build(Input{Kind: "hotfix", Args: []string{"billing", "fix", "totals"}, On: "support/billing-1.2", Config: cfg, Tags: tags("billing/1.2.3")})
+	if err != nil || p.Base != "support/billing-1.2" || p.Service != "billing" || p.ServiceLabel != "service/billing" {
+		t.Errorf("%+v %v", p, err)
+	}
+	// Without --on a hotfix is what it always was.
+	if p, err = Build(Input{Kind: "hotfix", Args: []string{"fix", "totals"}, Config: single, Tags: tags("1.2.3")}); err != nil || p.Base != "main" || p.Target != "main" {
+		t.Errorf("%+v %v", p, err)
+	}
+}
+
+func TestOnRefusesWhatIsNotTheSupportLineOfTheHotfix(t *testing.T) {
+	single := config.Config{Main: "main"}
+	for _, c := range []struct {
+		kind string
+		args []string
+		cfg  config.Config
+		on   string
+		want string
+	}{
+		{"hotfix", []string{"fix"}, single, "main", "support"},
+		{"hotfix", []string{"fix"}, single, "develop", "support"},
+		{"hotfix", []string{"fix"}, single, "feature/x", "support"},
+		{"hotfix", []string{"fix"}, single, "support/", "support"},
+		{"hotfix", []string{"fix"}, single, "support/1.x", "MAJOR.MINOR"},
+		{"hotfix", []string{"fix"}, single, "support/billing-1.2", "line"},
+		{"hotfix", []string{"billing", "fix"}, cfg, "support/mailcontroller-1.2", "service"},
+		{"hotfix", []string{"billing", "fix"}, cfg, "support/1.2", "line"},
+		{"feature", []string{"login"}, single, "support/1.2", "--on"},
+		{"release", []string{"minor"}, single, "support/1.2", "--on"},
+		{"support", []string{"1.2"}, single, "support/1.2", "--on"},
+	} {
+		_, err := Build(Input{Kind: c.kind, Args: c.args, On: c.on, Config: c.cfg, Tags: tags("1.2.0", "billing/1.2.0")})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s %v on %q: err = %v, want %q", c.kind, c.args, c.on, err, c.want)
+		}
+	}
+}
+
+func TestTheNextPatchOfAHotfixOnALineIsTheNextOfThatLineOnly(t *testing.T) {
+	single := config.Config{Main: "main"}
+	p, err := Build(Input{Kind: "hotfix", Args: []string{"fix"}, On: "support/1.2", Config: single, Tags: tags("1.2.0")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.NextPatch(tags("1.1.9", "1.2.0", "1.2.3", "1.3.0", "2.0.1")); err != nil || p.Version.String() != "1.2.4" || p.PreviousTag != "1.2.3" {
+		t.Errorf("%v %q %v", p.Version, p.PreviousTag, err)
+	}
+	p.Version, p.PreviousTag = version.Version{}, ""
+	if err := p.NextPatch(tags("1.3.0", "2.0.1")); err == nil || !strings.Contains(err.Error(), "1.2") {
+		t.Errorf("a line that has no tag cannot give a version: %v", err)
+	}
+	// The same hotfix without --on takes the latest tag of the repository.
+	q, _ := Build(Input{Kind: "hotfix", Args: []string{"fix"}, Config: single, Tags: tags()})
+	if err := q.NextPatch(tags("1.2.3", "2.0.1")); err != nil || q.Version.String() != "2.0.2" {
+		t.Errorf("%v %v", q.Version, err)
 	}
 }

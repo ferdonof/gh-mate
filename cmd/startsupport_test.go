@@ -181,3 +181,60 @@ func servicePrefixes(names []string) []string {
 	}
 	return out
 }
+
+// onSupport publishes support/1.2 from the tags 1.2.0 and 1.2.3 and serves what a
+// hotfix started on it reads.
+func onSupport(t *testing.T) *startEnv {
+	t.Helper()
+	e := newStartEnv(t)
+	e.pages[cfgDevelop] = "HTTP 404"
+	supportTags(t, e, "1.2.0", "1.2.3", "1.3.0", "2.0.1")
+	if err := e.run(false, "", "start", "support", "1.2"); err != nil {
+		t.Fatal(err)
+	}
+	e.out.Reset()
+	e.pages[cfgMain] = "HTTP 404"
+	e.pages[e.prList("hotfix/fix-totals")] = "[]"
+	e.postPages["repos/acme/gh-mate/pulls"] = prJSON(6, "hotfix/fix-totals", "support/1.2")
+	e.postPages["repos/acme/gh-mate/issues/6/labels"] = `[]`
+	return e
+}
+
+func TestStartHotfixOnASupportLineIsCutFromItAndItsPRGoesThere(t *testing.T) {
+	e := onSupport(t)
+	if err := e.run(false, "", "start", "hotfix", "--on", "support/1.2", "fix", "totals"); err != nil {
+		t.Fatal(err)
+	}
+	if e.commitsAhead(t, "hotfix/fix-totals", "support/1.2") == "0" {
+		t.Error("the hotfix is cut from the support branch")
+	}
+	if len(e.posts) < 2 || !strings.Contains(e.posts[0], `"base":"support/1.2"`) || !strings.Contains(e.posts[0], `"head":"hotfix/fix-totals"`) ||
+		!strings.Contains(e.posts[len(e.posts)-1], `"release-type/patch"`) {
+		t.Errorf("posts = %v", e.posts)
+	}
+	if got := gitIn(t, e.dir, "branch", "--show-current"); got != "hotfix/fix-totals" {
+		t.Errorf("on %q", got)
+	}
+}
+
+func TestStartHotfixOnASupportLineTakesItsVersionFromThatLineOnly(t *testing.T) {
+	e := onSupport(t)
+	if err := e.run(false, "", "start", "hotfix", "--on", "support/1.2", "fix", "totals", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	doc := finishDoc(t, e)
+	if doc["version"] != "1.2.4" || doc["previous_tag"] != "1.2.3" || doc["target"] != "support/1.2" || doc["base"] != "support/1.2" {
+		t.Errorf("1.3.0 and 2.0.1 are other lines: %v", doc)
+	}
+}
+
+func TestStartHotfixOnALineThatDoesNotExistSaysHowToCreateItAndChangesNothing(t *testing.T) {
+	e := onSupport(t)
+	err := e.run(false, "", "start", "hotfix", "--on", "support/1.3", "fix", "totals")
+	if err == nil || !strings.Contains(err.Error(), "gh mate start support 1.3") || e.remoteHas(t, "hotfix/fix-totals") || len(e.posts) != 0 {
+		t.Errorf("err = %v posts = %v", err, e.posts)
+	}
+	if err := e.run(false, "", "start", "feature", "--on", "support/1.2", "login"); err == nil || !strings.Contains(err.Error(), "--on") {
+		t.Errorf("--on is for hotfixes: %v", err)
+	}
+}

@@ -24,10 +24,10 @@ import (
 )
 
 func newStart(d Deps) *cobra.Command {
-	var title string
+	var title, on string
 	var branchOnly, dry, noInteractive, asJSON bool
 	c := &cobra.Command{
-		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] hotfix [<service>] <name in words> | start [--dry-run] release [<service>] <major|minor|patch|auto> | start [--dry-run] support [<service>] <line> [--json]",
+		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] hotfix [--on support/<line>] [<service>] <name in words> | start [--dry-run] release [<service>] <major|minor|patch|auto> | start [--dry-run] support [<service>] <line> [--json]",
 		Short: "Start a branch of the Gitflow model and open its draft PR (or a support line)",
 		Long: "Starts a feature, bugfix, chore or hotfix branch, or a release. Write the name in words: " +
 			"gh mate start feature/create login system (or: start feature create login system) makes the branch " +
@@ -38,6 +38,8 @@ func newStart(d Deps) *cobra.Command {
 			"unless gh mate finish recorded another level in the label bump/<level> of the PR. It says what it decided and why before it creates anything, and creates nothing when no PR moves the version. " +
 			"A release PR is titled RELEASE vX.Y.Z (RELEASE <service> vX.Y.Z in a monorepo) unless --title says otherwise.\n\n" +
 			"When .gh-mate lists several services, a hotfix names its service first (gh mate start hotfix billing fix totals) and its PR gets the label service/<name>, which gh mate tag reads.\n\n" +
+			"A hotfix for a support line is started with --on: gh mate start hotfix --on support/1.2 fix totals is cut from origin's support/1.2, its PR goes into it, " +
+			"and its version is the next patch of that line (1.2.x), never of the latest tag of the repository.\n\n" +
 			"A support branch is the maintenance line of an old version: gh mate start support 1.2 (gh mate start support billing 1.2 with services) publishes support/1.2 on origin " +
 			"at the commit of the latest tag 1.2.* (<service>/1.2.* with services). It has no PR, never touches your clone, and is kept as it is if it exists and holds that tag. " +
 			"A fix for it is a hotfix started with --on support/1.2.\n\n" +
@@ -100,7 +102,7 @@ func newStart(d Deps) *cobra.Command {
 			auto := func(service, previousTag, base string) (plan.Decision, error) {
 				return decideRelease(client, repo, cfg, service, previousTag, base)
 			}
-			p, err := plan.Build(plan.Input{Kind: args[0], Args: args[1:], Title: title, Config: cfg, Tags: client.Tags, Auto: auto})
+			p, err := plan.Build(plan.Input{Kind: args[0], Args: args[1:], Title: title, On: on, Config: cfg, Tags: client.Tags, Auto: auto})
 			if err != nil {
 				return err
 			}
@@ -143,6 +145,21 @@ func newStart(d Deps) *cobra.Command {
 				doc.Resumed = &existed
 				changed = !existed && !dry
 				return emit(dry)
+			}
+			if p.OnLine {
+				// Read before anything is written: a line that is not there is not made up.
+				repo := gitops.Repo{Dir: d.Dir}
+				exists, err := repo.RemoteExists(p.Base)
+				if err != nil {
+					return err
+				}
+				if !exists {
+					create := "gh mate start support " + p.Line.String()
+					if p.Service != "" {
+						create = "gh mate start support " + p.Service + " " + p.Line.String()
+					}
+					return fmt.Errorf("%s does not exist on origin; create it first with: %s", p.Base, create)
+				}
 			}
 			other := model.Develop
 			if p.Base == model.Develop {
@@ -285,6 +302,7 @@ func newStart(d Deps) *cobra.Command {
 			return emit(false)
 		},
 	}
+	c.Flags().StringVar(&on, "on", "", "for a hotfix: the support branch it is for, such as support/1.2 (default: the main branch)")
 	c.Flags().StringVar(&title, "title", "", "PR title (default: the name as you typed it)")
 	c.Flags().BoolVar(&branchOnly, "branch-only", false, "only create the local branch: no commit, push or PR")
 	c.Flags().BoolVar(&asJSON, "json", false, "print the result as one JSON document on stdout, and the progress on stderr, for scripts, CI and agents")
