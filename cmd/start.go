@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"gh-mate/internal/account"
+	"gh-mate/internal/bump"
 	"gh-mate/internal/changelog"
 	"gh-mate/internal/check"
 	"gh-mate/internal/config"
@@ -26,13 +27,16 @@ func newStart(d Deps) *cobra.Command {
 	var title string
 	var branchOnly, dry, noInteractive bool
 	c := &cobra.Command{
-		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] hotfix [<service>] <name in words> | start [--dry-run] release [<service>] <major|minor|patch>",
+		Use:   "start [--dry-run] [<type> <name in words>] | start [--dry-run] hotfix [<service>] <name in words> | start [--dry-run] release [<service>] <major|minor|patch|auto>",
 		Short: "Start a branch of the Gitflow model and open its draft PR",
 		Long: "Starts a feature, bugfix, chore or hotfix branch, or a release. Write the name in words: " +
 			"gh mate start feature/create login system (or: start feature create login system) makes the branch " +
 			"feature/create-login-system and a PR titled \"Create login system\". Quote the name if it has characters your shell reads. " +
 			"For a release " +
-			"(gh mate start release billing minor, where the argument is the INCREMENT and the version is computed from the latest <service>/X.Y.Z tag).\n\n" +
+			"(gh mate start release billing minor, where the argument is the INCREMENT and the version is computed from the latest <service>/X.Y.Z tag). " +
+			"With auto the increment is the highest decision of the PRs merged into develop since that tag, the ones the changelog lists: a feature moves minor, a bugfix or hotfix patch and a chore nothing, " +
+			"unless gh mate finish recorded another level in the label bump/<level> of the PR. It says what it decided and why before it creates anything, and creates nothing when no PR moves the version. " +
+			"A release PR is titled RELEASE vX.Y.Z (RELEASE <service> vX.Y.Z in a monorepo) unless --title says otherwise.\n\n" +
 			"When .gh-mate lists several services, a hotfix names its service first (gh mate start hotfix billing fix totals) and its PR gets the label service/<name>, which gh mate tag reads.\n\n" +
 			"A release and a hotfix get their section in the CHANGELOG.md at the repository root, committed and pushed on their branch. " +
 			"A release lists the PRs that are in it; with [service \"<name>\"] path = <folder> in .gh-mate, those that touch the folder of the service or no declared folder. " +
@@ -79,9 +83,16 @@ func newStart(d Deps) *cobra.Command {
 					return err
 				}
 			}
-			p, err := plan.Build(plan.Input{Kind: args[0], Args: args[1:], Title: title, Config: cfg, Tags: client.Tags})
+			repo := gitops.Repo{Dir: d.Dir}
+			auto := func(service, previousTag, base string) (plan.Decision, error) {
+				return decideRelease(client, repo, cfg, service, previousTag, base)
+			}
+			p, err := plan.Build(plan.Input{Kind: args[0], Args: args[1:], Title: title, Config: cfg, Tags: client.Tags, Auto: auto})
 			if err != nil {
 				return err
+			}
+			if p.AutoReason != "" {
+				fmt.Fprintln(c.OutOrStdout(), p.AutoReason)
 			}
 			other := model.Develop
 			if p.Base == model.Develop {
@@ -612,4 +623,46 @@ func releasePulls(client *ghapi.Client, commits []string, base, service string, 
 		}
 	}
 	return prs, without, nil
+}
+
+// decideRelease is the increment of a release that was asked for with auto: the
+// highest decision of the pull requests merged into base since the previous tag,
+// the ones the changelog will list. It reads origin's base, never a local copy.
+// With nothing that moves the version it fails and nothing is created.
+func decideRelease(client *ghapi.Client, r gitops.Repo, cfg config.Config, service, previousTag, base string) (plan.Decision, error) {
+	if err := r.Fetch(base); err != nil {
+		return plan.Decision{}, err
+	}
+	if err := r.FetchTag(previousTag); err != nil {
+		return plan.Decision{}, err
+	}
+	commits, err := r.CommitsSinceOrigin(previousTag, base, maxReleaseCommits)
+	if err != nil {
+		return plan.Decision{}, err
+	}
+	prs, _, err := releasePulls(client, commits, base, service, cfg.Paths)
+	if err != nil {
+		return plan.Decision{}, err
+	}
+	in := make([]bump.PR, len(prs))
+	for i, pr := range prs {
+		in[i] = bump.PR{Head: pr.Head, Labels: pr.Labels}
+	}
+	got := bump.Decide(in)
+	if got.Level == bump.None {
+		why := fmt.Sprintf("no pull request was merged into %s", base)
+		if len(prs) > 0 {
+			why = fmt.Sprintf("none of the %d pull request(s) merged into %s moves the version", len(prs), base)
+		}
+		return plan.Decision{}, fmt.Errorf("nothing to release: %s since %s; nothing was created (type major, minor or patch to make a release anyway)", why, previousTag)
+	}
+	noun := "PRs"
+	if got.PRs == 1 {
+		noun = "PR"
+	}
+	return plan.Decision{
+		Increment: got.Level.Increment(),
+		Reason: fmt.Sprintf("auto: %s (%d %s since %s: %d major, %d minor, %d patch, %d none)",
+			got.Level, got.PRs, noun, previousTag, got.Counts[bump.Major], got.Counts[bump.Minor], got.Counts[bump.Patch], got.Counts[bump.None]),
+	}, nil
 }

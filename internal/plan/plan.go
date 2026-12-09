@@ -40,6 +40,17 @@ type Input struct {
 	Config config.Config
 	// Tags returns the names of the tags that start with prefix.
 	Tags func(prefix string) ([]string, error)
+	// Auto decides the increment of a release when the user typed auto. It gets the
+	// service ("" without services), the latest tag of it and the base the release
+	// is cut from. Without it, auto is an error: the increment is never guessed.
+	Auto func(service, previousTag, base string) (Decision, error)
+}
+
+// Decision is what Auto answers: the increment (major, minor or patch) and the
+// sentence that says why, which start shows before it creates anything.
+type Decision struct {
+	Increment string
+	Reason    string
 }
 
 // Plan is everything start needs to act.
@@ -51,6 +62,9 @@ type Plan struct {
 	Title  string
 	Body   string
 	Label  string
+	// AutoReason says why the increment of a release is what it is, when it was
+	// decided and not typed.
+	AutoReason string
 	// ServiceLabel says which service a hotfix of a monorepo belongs to.
 	ServiceLabel string
 	Service      string          // release and hotfix; the name as written in .gh-mate
@@ -205,12 +219,13 @@ func (p *Plan) release(in Input) error {
 	case len(in.Config.Services) == 0 && len(in.Args) == 1:
 		incr = in.Args[0]
 	case len(in.Config.Services) > 0:
-		return fmt.Errorf("usage: gh mate start release <service> <major|minor|patch> (services: %s)", strings.Join(in.Config.Services, ", "))
+		return fmt.Errorf("usage: gh mate start release <service> <major|minor|patch|auto> (services: %s)", strings.Join(in.Config.Services, ", "))
 	default:
-		return errors.New("usage: gh mate start release <major|minor|patch> (.gh-mate lists no services)")
+		return errors.New("usage: gh mate start release <major|minor|patch|auto> (.gh-mate lists no services)")
 	}
-	if !increments[incr] {
-		return fmt.Errorf("the increment must be major, minor or patch, not %q", incr)
+	auto := incr == "auto"
+	if !auto && !increments[incr] {
+		return fmt.Errorf("the increment must be major, minor, patch or auto, not %q", incr)
 	}
 
 	prefix, label := "", service
@@ -227,16 +242,29 @@ func (p *Plan) release(in Input) error {
 	if !found {
 		return fmt.Errorf(errNoTagYet, label)
 	}
+	if auto {
+		if in.Auto == nil {
+			return errors.New("auto needs the pull requests since the last tag, which cannot be read here; type major, minor or patch")
+		}
+		d, err := in.Auto(service, prefix+current.String(), p.Base)
+		if err != nil {
+			return err
+		}
+		if !increments[d.Increment] {
+			return fmt.Errorf("the increment decided for the release must be major, minor or patch, not %q", d.Increment)
+		}
+		incr, p.AutoReason = d.Increment, d.Reason
+	}
 	next, err := current.Bump(incr)
 	if err != nil {
 		return err
 	}
 
 	name := next.String()
-	title := "release: " + name
+	title := "RELEASE v" + name
 	if service != "" {
 		name = strings.ToLower(service) + "-" + name
-		title = fmt.Sprintf("release: %s %s", service, next)
+		title = fmt.Sprintf("RELEASE %s v%s", service, next)
 	}
 	branch := "release/" + name
 	if _, err := model.Parse(branch); err != nil {

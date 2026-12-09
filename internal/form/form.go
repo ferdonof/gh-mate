@@ -100,7 +100,7 @@ func (s *state) release(rest []string) {
 		s.askService, s.askBump = true, true
 	case len(rest) == 1 && s.isService(rest[0]):
 		s.service, s.askBump = rest[0], true
-	case len(rest) == 1 && slices.Contains(increments, rest[0]):
+	case len(rest) == 1 && (slices.Contains(increments, rest[0]) || rest[0] == "auto"):
 		s.bump, s.askService = rest[0], true
 	}
 }

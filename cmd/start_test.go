@@ -263,7 +263,7 @@ func TestStartReleaseComputesTheVersionFromTheTags(t *testing.T) {
 	if !e.remoteHas(t, "release/billing-1.1.0") {
 		t.Error("the release branch is cut from develop and pushed")
 	}
-	if len(e.posts) != 2 || !strings.Contains(e.posts[0], `"base":"main"`) || !strings.Contains(e.posts[0], `"title":"release: billing 1.1.0"`) ||
+	if len(e.posts) != 2 || !strings.Contains(e.posts[0], `"base":"main"`) || !strings.Contains(e.posts[0], `"title":"RELEASE billing v1.1.0"`) ||
 		!strings.Contains(e.posts[1], `"release-type/minor"`) {
 		t.Errorf("posts = %v", e.posts)
 	}

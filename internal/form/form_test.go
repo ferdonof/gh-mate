@@ -33,6 +33,9 @@ func TestMissing(t *testing.T) {
 		{cfg: mono, args: "release minor", want: true},
 		{cfg: mono, args: "release other", want: false},
 		{cfg: mono, args: "release billing minor", want: false},
+		{args: "release auto", want: false},
+		{cfg: mono, args: "release auto", want: true}, // the service is still missing
+		{cfg: mono, args: "release billing auto", want: false},
 	} {
 		o := Options{Args: strings.Fields(tc.args), Config: tc.cfg, BranchOnly: tc.branchOnly}
 		if got := Missing(o); got != tc.want {

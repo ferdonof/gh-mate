@@ -44,13 +44,13 @@ gh mate finish
 | `init [--login <account>] [--develop] [--hook] [--conventional] [--ci] [--protect]` | Registers the clone and offers the repository setup |
 | `start [<type> <name in words>] [--title <title>] [--branch-only] [--no-interactive] [--dry-run]` | Creates the branch and its draft PR; types are `feature`, `bugfix`, `chore` and `hotfix` |
 | `start hotfix [<service>] <name in words>` | Starts a hotfix and writes its changelog section; the service is for monorepos |
-| `start release [<service>] <major\|minor\|patch>` | Starts a release, computing the version and the changelog |
+| `start release [<service>] <major\|minor\|patch\|auto>` | Starts a release, computing the version and the changelog; `auto` takes the increment from the merged PRs |
 | `update [--rebase\|--merge] [--dry-run]` | Brings the target branch in: rebase while draft, merge once ready; a conflict only in the changelog section of a release or hotfix is resolved by writing the section again |
 | `status [--json]` | Shows the branch, its PR, checks, missing required checks, review and position; read only; `--json` prints it as one JSON document |
 | `ready [--pr <n>] [--dry-run]` | Marks the draft PR ready for review |
 | `dashboard` | Lists your branches and PRs with state, checks and review, and runs `ready`, `update`, `finish` or `abort` on them |
 | `check [--pr <n>] [--json]` | Validates a PR against the branch model; `--json` prints the result as one JSON document |
-| `finish [--pr <n>] [--unreviewed] [--no-checks] [--auto [--timeout <d>]] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes; `--auto` waits for them first |
+| `finish [--pr <n>] [--unreviewed] [--no-checks] [--auto [--timeout <d>]] [--major\|--minor\|--patch\|--no-bump] [--dry-run]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes; `--auto` waits for them first; the other flags say how much the merge moves the version |
 | `abort [--yes] [--dry-run]` | Closes the PR and deletes the current branch, after asking |
 | `cleanup [--yes] [--dry-run]` | Deletes local branches whose PR is merged or closed, after asking |
 | `tag [--pr <n>] [--dry-run]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR |
@@ -134,6 +134,31 @@ empty and the command fails, so an empty stdout is never an `ok`.
 
 A key runs the real command, with its checks and output; press Enter to go back to the list. `--unreviewed`,
 `--no-checks` and `--yes` are never passed for you. What cannot be read is shown as an error.
+
+### Versions and releases
+
+Each PR says, when it is merged, how much it moves the version of the next release; the release then takes the highest.
+
+| Branch | Moves, unless told otherwise |
+|---|---|
+| `feature` | minor |
+| `bugfix`, `hotfix` | patch |
+| `chore` (and documentation, which goes as a chore) | nothing |
+
+- `gh mate finish --major`, `--minor`, `--patch` or `--no-bump` overrides that for a `feature`, `bugfix` or `chore` PR. At most
+  one; on a `hotfix` or `release` PR it is an error. The PR gets the label `bump/major`, `bump/minor`, `bump/patch` or
+  `bump/none` before it is merged, and nothing is merged if the label cannot be written. A flag that contradicts a `bump/*`
+  label the PR already has is refused: remove that label first.
+- Without a flag `finish` never fails and writes nothing: it says `Release impact: minor (the default of a feature branch; ...)`,
+  and the default is applied when the release is made. A PR merged some other way (the web page) counts the same.
+- `gh mate start release [<service>] auto` takes the highest of the PRs merged into `develop` since the latest tag, the ones
+  the changelog will list (in a monorepo, those of the service). It says what it decided before it creates anything, for
+  example `auto: minor (5 PRs since billing/1.4.0: 0 major, 2 minor, 1 patch, 2 none)`. If nothing moves the version it fails
+  and creates nothing. `major`, `minor` and `patch` work as ever, and `--dry-run` shows the version `auto` would make.
+- Only the four exact labels count; any other `bump/...` label is ignored, and with several the highest wins.
+- A release is a PR: if the increment is not the one you meant, `gh mate abort` closes it and deletes its branch, and you
+  run `gh mate start release` again.
+- A release PR is titled `RELEASE v1.5.0`, or `RELEASE billing v1.5.0` in a monorepo, unless you pass `--title`.
 
 ### Changelog and monorepos
 

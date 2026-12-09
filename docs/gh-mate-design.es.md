@@ -162,7 +162,7 @@ dice que las reglas son solo orientativas; cualquier otro fallo es un error.
 
 ### `gh mate start <tipo> <nombre en palabras> [--title <t>] [--branch-only]`
 
-Para iniciar una release: `gh mate start release <servicio> <major|minor|patch>`.
+Para iniciar una release: `gh mate start release <servicio> <major|minor|patch|auto>`. Con `auto`, el incremento es la decisión más alta de los PRs mergeados en `develop` desde el último tag (ver `finish`). El PR se titula `RELEASE vX.Y.Z` (`RELEASE <servicio> vX.Y.Z`) salvo que `--title` diga otra cosa.
 En un monorepo (varios servicios), un hotfix nombra primero su servicio: `gh mate start hotfix <servicio> <nombre en palabras>`.
 
 1. **Valida la entrada:**
@@ -273,6 +273,7 @@ Una pantalla con las ramas locales del modelo y las PRs abiertas de la cuenta re
 - **`--unreviewed`** permite mergear sin aprobación, para repositorios que no la exigen. Nunca salta un cambio pedido. Es una decisión mía pendiente de confirmar: el diseño dice "la revisión esté aprobada" y esto lo mantiene por defecto.
 - **El merge va atado al commit revisado** (`sha` de la cabeza). Si la rama se movió después de los checks, GitHub lo rechaza.
 - **Solo ramas del propio repositorio:** una PR desde un fork se rechaza, y `develop` nunca se mergea ni se borra.
+- **Impacto en la versión (probado con tests):** `--major`, `--minor`, `--patch` y `--no-bump` dicen cuánto mueve el merge a la próxima release. Como máximo uno; solo para un PR `feature`, `bugfix` o `chore` (en uno `hotfix` o `release` es un error). El valor por defecto sigue el tipo de rama: `feature` minor, `bugfix` y `hotfix` patch, `chore` nada (no existe un tipo `docs`; la documentación va como `chore`). Con un flag, el PR recibe la label `bump/<nivel>` antes del merge y no se mergea nada si la label no se puede escribir; un flag que contradice una label `bump/*` que el PR ya tiene se rechaza, porque ganaría la label más alta. Sin flag no se escribe nada: `finish` dice `Release impact: ...` y el valor por defecto se aplica al crear la release, así que una llamada sin flags no hace ninguna petición nueva. `start release ... auto` toma la decisión más alta de los PRs desde el último tag (el mismo conjunto del changelog, leído de `origin/<base>`); solo cuentan las cuatro labels exactas, cualquier otra se ignora. Una release es un PR que `abort` puede cerrar, así que un incremento equivocado cuesta un comando.
 - **Un solo repositorio:** todos los comandos rechazan un clon cuyo `origin` haga push a otro repositorio.
 - **Desde el merge nada se deshace.** La rama remota se borra con `--force-with-lease` sobre el commit mergeado: si alguien le pusheó después, se conserva. Si falla el borrado es un aviso. Si falla `tag`, el error dice que ya está mergeada y que hay que ejecutar `gh mate tag --pr <n>`.
 - **Local:** si el clon está en esa rama y limpio, cambia al destino (`develop` tras un hotfix) y lo adelanta con `--ff-only`; si tiene cambios sin commitear se queda en la rama y avisa. Desde otra rama no cambia de sitio. En los dos casos borra la copia local, pero únicamente si su punta es la que se mergeó; si tiene commits sin mergear la conserva y avisa.

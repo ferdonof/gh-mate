@@ -274,8 +274,10 @@ func TestConventionAppliesToTheTitleAndCommitsOfSquashedBranches(t *testing.T) {
 		t.Errorf("got %v", vs)
 	}
 	// A release is merged, not squashed: its title and history stay as they are.
-	if vs := run(t, Input{Head: "release/1.5.0", Base: "main", Config: conventional, Title: "release: 1.5.0", Labels: []string{"release-type/minor"}, Tags: latest("1.4.0")}); len(vs) != 0 {
-		t.Errorf("got %v", vs)
+	for _, title := range []string{"release: 1.5.0", "RELEASE v1.5.0", "Spring release"} {
+		if vs := run(t, Input{Head: "release/1.5.0", Base: "main", Config: conventional, Title: title, Labels: []string{"release-type/minor"}, Tags: latest("1.4.0")}); len(vs) != 0 {
+			t.Errorf("title %q: got %v", title, vs)
+		}
 	}
 }
 

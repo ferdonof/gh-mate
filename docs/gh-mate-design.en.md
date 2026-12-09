@@ -159,7 +159,7 @@ the file alone does not prove it can run. The API replaces the whole rule, so an
 
 ### `gh mate start <type> <name in words> [--title <t>] [--branch-only]`
 
-To start a release: `gh mate start release <service> <major|minor|patch>`.
+To start a release: `gh mate start release <service> <major|minor|patch|auto>`. With `auto`, the increment is the highest decision of the PRs merged into `develop` since the latest tag (see `finish`). The PR is titled `RELEASE vX.Y.Z` (`RELEASE <service> vX.Y.Z`) unless `--title` says otherwise.
 In a monorepo (several services), a hotfix names its service first: `gh mate start hotfix <service> <name in words>`.
 
 1. **Validate the input:**
@@ -270,6 +270,7 @@ A screen with the local branches of the model and the registered account's open 
 - **`--unreviewed`** allows a merge with no approval, for repositories that do not require one. It never skips a requested change. This is my decision, still to confirm: the design says "the review is approved" and this keeps that as the default.
 - **The merge is pinned to the checked commit** (the head `sha`). If the branch moved after the checks, GitHub refuses.
 - **Only branches of the repository itself:** a PR from a fork is refused, and `develop` is never merged or deleted.
+- **Version impact (tested):** `--major`, `--minor`, `--patch` and `--no-bump` say how much the merge moves the next release. At most one; only for a `feature`, `bugfix` or `chore` PR (on a `hotfix` or `release` PR it is an error). The default follows the branch type: `feature` minor, `bugfix` and `hotfix` patch, `chore` nothing (there is no `docs` type; documentation goes as a `chore`). With a flag, the PR gets the label `bump/<level>` before the merge and nothing is merged if the label cannot be written; a flag that contradicts a `bump/*` label the PR already has is refused, because the highest label would win. Without a flag nothing is written: `finish` says `Release impact: ...` and the default is applied when the release is made, so a call without flags makes no new request. `start release ... auto` takes the highest decision of the PRs since the latest tag (the changelog's own set, read from `origin/<base>`); only the four exact labels count, any other is ignored. A release is a PR that `abort` can close, so a wrong increment costs one command.
 - **One repository:** every command refuses a clone whose `origin` pushes to another repository.
 - **Once merged, nothing is undone.** The remote branch is deleted with `--force-with-lease` on the merged commit: if somebody pushed to it afterwards it is kept. A failure deleting it is a warning. If `tag` fails, the error says it is merged and to run `gh mate tag --pr <n>`.
 - **Local:** if the clone is on that branch and clean, it switches to the target (`develop` after a hotfix) and fast-forwards it with `--ff-only`; with uncommitted changes it stays on the branch and warns. From another branch it does not move. In both cases it deletes the local copy, but only if its tip is the one that was merged; with unmerged commits it keeps the branch and warns.

@@ -102,7 +102,7 @@ func TestReleaseComputesTheNextVersionFromTheLatestTag(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Branch != "release/billing-1.11.0" || p.Base != "develop" || p.Target != "main" ||
-		p.Label != "release-type/minor" || p.Title != "release: billing 1.11.0" ||
+		p.Label != "release-type/minor" || p.Title != "RELEASE billing v1.11.0" ||
 		p.Service != "billing" || p.Version.String() != "1.11.0" || p.PreviousTag != "billing/1.10.0" {
 		t.Errorf("%+v", p)
 	}
@@ -121,7 +121,7 @@ func TestReleaseServiceKeepsItsNameInTheTagPrefixAndIsLowercaseInTheBranch(t *te
 func TestReleaseWithoutServices(t *testing.T) {
 	c := config.Config{Main: "main"}
 	p, err := Build(Input{Kind: "release", Args: []string{"patch"}, Config: c, Tags: tags("1.2.3")})
-	if err != nil || p.Branch != "release/1.2.4" || p.Title != "release: 1.2.4" || p.Service != "" {
+	if err != nil || p.Branch != "release/1.2.4" || p.Title != "RELEASE v1.2.4" || p.Service != "" {
 		t.Errorf("%+v %v", p, err)
 	}
 	if _, err := Build(Input{Kind: "release", Args: []string{"x", "patch"}, Config: c, Tags: tags("1.2.3")}); err == nil {
@@ -233,5 +233,68 @@ func TestNextPatchIsTheVersionAfterTheLatestTagOfTheService(t *testing.T) {
 	}
 	if err := p.NextPatch(func(string) ([]string, error) { return nil, errors.New("down") }); err == nil {
 		t.Error("tags that cannot be read are an error")
+	}
+}
+
+func TestReleaseAutoTakesTheIncrementFromTheDecisionOfTheCaller(t *testing.T) {
+	var got [3]string
+	in := Input{Kind: "release", Args: []string{"billing", "auto"}, Config: cfg, Tags: tags("billing/1.4.0", "billing/1.9.2", "mailController/7.0.0"),
+		Auto: func(service, previousTag, base string) (Decision, error) {
+			got = [3]string{service, previousTag, base}
+			return Decision{Increment: "minor", Reason: "auto: minor (the reason)"}, nil
+		}}
+	p, err := Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != [3]string{"billing", "billing/1.9.2", "develop"} {
+		t.Errorf("the caller must get the service, the previous tag and the base: %v", got)
+	}
+	if p.Branch != "release/billing-1.10.0" || p.Label != "release-type/minor" || p.Version.String() != "1.10.0" || p.AutoReason != "auto: minor (the reason)" {
+		t.Errorf("%+v", p)
+	}
+	same, err := Build(Input{Kind: "release", Args: []string{"billing", "minor"}, Config: cfg, Tags: in.Tags})
+	if err != nil || same.Branch != p.Branch || same.Title != p.Title || same.Label != p.Label || same.Body != p.Body {
+		t.Errorf("the same release as a typed increment would make:\n%+v\n%+v (%v)", p, same, err)
+	}
+}
+
+func TestReleaseAutoWithoutServicesAndItsErrors(t *testing.T) {
+	c := config.Config{Main: "main"}
+	auto := func(string, string, string) (Decision, error) { return Decision{Increment: "patch", Reason: "r"}, nil }
+	p, err := Build(Input{Kind: "release", Args: []string{"auto"}, Config: c, Tags: tags("1.2.3"), Auto: auto})
+	if err != nil || p.Branch != "release/1.2.4" {
+		t.Errorf("%+v %v", p, err)
+	}
+	if _, err := Build(Input{Kind: "release", Args: []string{"auto"}, Config: c, Tags: tags("1.2.3")}); err == nil {
+		t.Error("auto without a way to decide is an error, never a guess")
+	}
+	boom := func(string, string, string) (Decision, error) { return Decision{}, errors.New("nothing to release") }
+	if _, err := Build(Input{Kind: "release", Args: []string{"auto"}, Config: c, Tags: tags("1.2.3"), Auto: boom}); err == nil || err.Error() != "nothing to release" {
+		t.Errorf("the reason must reach the user as it is: %v", err)
+	}
+	wrong := func(string, string, string) (Decision, error) { return Decision{Increment: "huge"}, nil }
+	if _, err := Build(Input{Kind: "release", Args: []string{"auto"}, Config: c, Tags: tags("1.2.3"), Auto: wrong}); err == nil {
+		t.Error("an increment that is not major, minor or patch must be refused")
+	}
+	if _, err := Build(Input{Kind: "release", Args: []string{"auto"}, Config: c, Tags: tags(), Auto: auto}); err == nil {
+		t.Error("with no previous tag there is nothing to increment, auto or not")
+	}
+	if _, err := Build(Input{Kind: "feature", Args: []string{"auto"}, Config: c, Auto: auto}); err != nil {
+		t.Errorf("auto is only an increment: a feature called auto is still a feature: %v", err)
+	}
+}
+
+// The title is only a default: --title changes it on purpose, and the branch
+// does not depend on it.
+func TestReleaseTitleIsRELEASEAndTheVersionUnlessItIsChangedOnPurpose(t *testing.T) {
+	c := config.Config{Main: "main", Convention: "conventional"}
+	p, err := Build(Input{Kind: "release", Args: []string{"minor"}, Config: c, Tags: tags("1.2.3")})
+	if err != nil || p.Title != "RELEASE v1.3.0" || p.Branch != "release/1.3.0" {
+		t.Errorf("%+v %v", p, err)
+	}
+	p, err = Build(Input{Kind: "release", Args: []string{"billing", "major"}, Title: "Billing, the big one", Config: cfg, Tags: tags("billing/1.4.0")})
+	if err != nil || p.Title != "Billing, the big one" || p.Branch != "release/billing-2.0.0" {
+		t.Errorf("--title must still win, and a release is not given a Conventional Commits prefix: %+v %v", p, err)
 	}
 }
