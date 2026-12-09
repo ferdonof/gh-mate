@@ -17,9 +17,9 @@ import (
 
 func newTag(d Deps) *cobra.Command {
 	var number int
-	var dry bool
+	var dry, asJSON bool
 	c := &cobra.Command{
-		Use:   "tag [--pr <number>] [--dry-run]",
+		Use:   "tag [--pr <number>] [--dry-run] [--json]",
 		Short: "Tag a merged release or hotfix, publish its GitHub Release and open the sync PR",
 		Long: "Tags the merge commit of a release/* or hotfix/* PR that is already merged into the main branch, " +
 			"publishes the GitHub Release for the tag and opens the automated/sync-* PR from the main branch to develop.\n\n" +
@@ -28,7 +28,11 @@ func newTag(d Deps) *cobra.Command {
 			"A hotfix gets the next patch; when .gh-mate lists several services, the one its service/<name> label names. " +
 			"It is safe to repeat: a tag already on that commit is kept, and each later step is created only if it is missing; " +
 			"a tag on any other commit stops it, because gh mate never moves a tag.\n\n" +
-			"Without --pr it uses the merged PR of the current branch.",
+			"Without --pr it uses the merged PR of the current branch.\n\n" +
+			"With --json stdout holds one JSON document and the progress text goes to stderr: schema (1), dry_run, pull_request (number, head, base, url), tag, " +
+			"tag_created, github_release (created, existed or null), sync_pr (number, url, merged, or null), pending (what --dry-run would still do) and warnings. " +
+			"Nothing is printed on stdout when it stops before writing anything. Once the tag or the release was created the document is printed even if a later step fails, " +
+			"and then the exit code says it failed and warnings says how to finish.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, ok := account.FromContext(c.Context())
@@ -58,10 +62,30 @@ func newTag(d Deps) *cobra.Command {
 				return err
 			}
 
-			return tagMerged(c.OutOrStdout(), c.ErrOrStderr(), client, pr, dry)
+			if !asJSON {
+				return tagMerged(c.OutOrStdout(), c.ErrOrStderr(), client, pr, dry)
+			}
+			// The document is the only thing on stdout.
+			warned := &warningLog{to: c.ErrOrStderr()}
+			doc := newTagJSON(tagJSONPR{Number: pr.Number, Head: pr.Head, Base: pr.Base, URL: pr.URL})
+			done, err := tagRelease(c.ErrOrStderr(), warned, client, pr, dry)
+			if err != nil && !done.changed() {
+				return err
+			}
+			doc.fill(done)
+			doc.DryRun = dry
+			doc.Warnings = append(doc.Warnings, warned.lines...)
+			if err != nil {
+				doc.Warnings = append(doc.Warnings, oneLine(err))
+			}
+			if rerr := renderTagJSON(c.OutOrStdout(), doc); rerr != nil {
+				return rerr
+			}
+			return err
 		},
 	}
 	c.Flags().IntVar(&number, "pr", 0, "number of the merged pull request (default: the merged PR of the current branch)")
+	c.Flags().BoolVar(&asJSON, "json", false, "print the result as one JSON document on stdout, and the progress on stderr, for scripts, CI and agents")
 	addDryRun(c, &dry)
 	return c
 }
@@ -74,17 +98,18 @@ func tagMerged(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest
 	return err
 }
 
-// tagRelease is tagMerged that also says which tag exists by now: "" until the
-// tag has been created or found, and for a dry run.
-func tagRelease(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest, dry bool) (string, error) {
+// tagRelease is tagMerged that also says what it did, step by step, even when a
+// later step failed: the tag may exist by then.
+func tagRelease(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullRequest, dry bool) (tagResult, error) {
+	var done tagResult
 	// The parameters come from the branch the PR was merged into.
 	data, _, err := client.File(".gh-mate", pr.Base)
 	if err != nil {
-		return "", err
+		return done, err
 	}
 	cfg, err := config.Parse(data)
 	if err != nil {
-		return "", err
+		return done, err
 	}
 
 	res, err := release.Decide(release.Input{
@@ -103,23 +128,27 @@ func tagRelease(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullReques
 		},
 	})
 	if err != nil {
-		return "", err
+		return done, err
 	}
+	done.Tag = res.Tag
 
-	again := func(err error) (string, error) {
-		return res.Tag, fmt.Errorf("%w (what was created stays; run gh mate tag again to finish)", err)
+	again := func(err error) (tagResult, error) {
+		return done, fmt.Errorf("%w (what was created stays; run gh mate tag again to finish)", err)
 	}
 
 	if dry {
-		return "", describeTag(out, client, res, cfg.Main)
+		done.Pending, err = describeTag(out, client, res, cfg.Main, &done)
+		return done, err
 	}
 	if res.AlreadyTagged {
 		fmt.Fprintf(out, "Tag %s already exists on the merge commit\n", res.Tag)
+		done.TagExists = true
 	} else {
 		if err := client.CreateTag(res.Tag, res.Commit); err != nil {
-			return "", err
+			return done, err
 		}
 		fmt.Fprintf(out, "Tag %s created on %s\n", res.Tag, res.Commit[:12])
+		done.TagCreated, done.TagExists = true, true
 	}
 
 	exists, err := client.ReleaseExists(res.Tag)
@@ -128,6 +157,7 @@ func tagRelease(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullReques
 	}
 	if exists {
 		fmt.Fprintf(out, "GitHub Release %s already exists\n", res.Tag)
+		done.Release = "existed"
 	} else {
 		notes, err := releaseNotes(errOut, client, res)
 		if err != nil {
@@ -137,18 +167,20 @@ func tagRelease(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullReques
 			return again(err)
 		}
 		fmt.Fprintf(out, "GitHub Release %s created\n", res.Tag)
+		done.Release = "created"
 	}
 
 	syncPR, err := ensureSyncPR(client, res, cfg.Main)
 	if err != nil {
 		return again(err)
 	}
+	done.SyncPR = &syncPR
 	state := ""
 	if syncPR.Merged {
 		state = " is already merged"
 	}
 	fmt.Fprintf(out, "Sync PR #%d (%s -> %s)%s: %s\n", syncPR.Number, cfg.Main, model.Develop, state, Sanitize(syncPR.URL))
-	return res.Tag, nil
+	return done, nil
 }
 
 // releaseNotes is the CHANGELOG.md section of the version, read at the merge
@@ -222,33 +254,40 @@ func ensureSyncPR(client *ghapi.Client, r release.Result, main string) (ghapi.Pu
 	})
 }
 
-// describeTag says which of the steps of tagMerged are still to do, reading
-// the same things and writing nothing.
-func describeTag(out io.Writer, client *ghapi.Client, res release.Result, main string) error {
+// describeTag says which of the steps of tagRelease are still to do, reading
+// the same things and writing nothing. It returns them, and fills in what already
+// exists.
+func describeTag(out io.Writer, client *ghapi.Client, res release.Result, main string, done *tagResult) ([]string, error) {
+	pending := []string{}
 	if res.AlreadyTagged {
 		fmt.Fprintf(out, "Tag %s already exists on the merge commit\n", res.Tag)
 	} else {
 		fmt.Fprintf(out, "Would create the tag %s on %s\n", res.Tag, res.Commit[:12])
+		pending = append(pending, stepTag)
 	}
 	exists, err := client.ReleaseExists(res.Tag)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if exists {
 		fmt.Fprintf(out, "GitHub Release %s already exists\n", res.Tag)
+		done.Release = "existed"
 	} else {
 		fmt.Fprintf(out, "Would publish the GitHub Release %s\n", res.Tag)
+		pending = append(pending, stepGitHubRelease)
 	}
 	switch pr, err := client.PullRequestForBranch(res.SyncBranch); {
 	case err == nil:
 		fmt.Fprintf(out, "Sync PR #%d (%s -> %s) already exists: %s\n", pr.Number, main, model.Develop, Sanitize(pr.URL))
+		done.SyncPR = &pr
 	case errors.Is(err, ghapi.ErrNoPullRequest):
 		// A merged one that brought this commit would also end it; telling the
 		// two apart needs the same reads as the real run, so say what is certain.
 		fmt.Fprintf(out, "Would open the sync PR %s -> %s, unless an earlier one already brought this release\n", main, model.Develop)
+		pending = append(pending, stepSyncPR)
 	default:
-		return err
+		return nil, err
 	}
 	fmt.Fprintln(out, dryRunDone)
-	return nil
+	return pending, nil
 }

@@ -302,6 +302,8 @@ Creates the tag and the GitHub Release of a `release/*` or `hotfix/*` already me
 5. **Creates the GitHub Release** with that version's section of `CHANGELOG.md` as notes.
 6. **Opens the sync PR** `automated/sync-<service>-<version>` from the main branch to `develop`.
 
+**JSON output (tested):** `--json` keeps stdout for one document and sends the progress to stderr: `schema` (`1`), `dry_run`, `pull_request` (`number`, `head`, `base`, `url`), `tag`, `tag_created`, `github_release` (`created`, `existed` or `null`), `sync_pr` (`number`, `url`, `merged`, or `null`), `pending` (what a dry run would still do: `tag`, `github_release`, `sync_pr`) and `warnings`. A stop before anything was written prints nothing on stdout; once the tag or the release was created the document is printed even if a later step fails, with the exit code and `warnings` saying how to finish.
+
 It is idempotent: if the tag already exists on that same commit, it skips that step and continues with the next
 ones; if it exists on another commit, it stops with an error. After this, the deploy starts from the tag and is
 not part of `gh mate`.
@@ -451,7 +453,7 @@ below gets in only if it serves that goal.
 |---|---|
 | Dashboard (**built**: `gh mate dashboard`, §5) | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort` |
 | Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` and `tag` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The changelog is not built; for a hotfix it says which version it would add |
-| JSON output (**started**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
+| JSON output (**started**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`, `tag --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
 | Create the PR ready for review | Opt out of the draft default when needed |
 | Exact branch name | Override the generated name, still validated against the §4 pattern |
 | PR text | Override the generated title and body |

@@ -305,6 +305,8 @@ ejecuta automáticamente. También se puede correr a mano, por ejemplo si la PR 
 5. **Crea la GitHub Release** con la sección de esa versión del `CHANGELOG.md` como notas.
 6. **Abre la PR de sincronización** `automated/sync-<servicio>-<versión>` de la rama principal a `develop`.
 
+**Salida JSON (probada con tests):** `--json` deja stdout para un solo documento y manda el progreso a stderr: `schema` (`1`), `dry_run`, `pull_request` (`number`, `head`, `base`, `url`), `tag`, `tag_created`, `github_release` (`created`, `existed` o `null`), `sync_pr` (`number`, `url`, `merged`, o `null`), `pending` (lo que un dry run todavía haría: `tag`, `github_release`, `sync_pr`) y `warnings`. Una parada antes de escribir nada no imprime nada en stdout; una vez creado el tag o la release el documento se imprime aunque falle un paso posterior, y el código de salida y `warnings` dicen cómo terminar.
+
 Es idempotente: si el tag ya existe sobre ese mismo commit, salta ese paso y sigue con los siguientes; si existe
 sobre otro commit, se detiene con error. Después de esto, el deploy parte del tag y no forma parte de `gh mate`.
 
@@ -453,7 +455,7 @@ de esta lista entra solo si sirve a ese objetivo.
 |---|---|
 | Dashboard (**construido**: `gh mate dashboard`, §5) | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort` |
 | Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort`, `cleanup`, `ready`, `update` y `tag`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
-| Salida JSON (**iniciada**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
+| Salida JSON (**iniciada**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`, `tag --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
 | Texto de la PR | Reemplazar el título y el cuerpo generados |

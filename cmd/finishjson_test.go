@@ -135,3 +135,21 @@ func TestFinishJSONCleansWhatComesFromOutside(t *testing.T) {
 		t.Errorf("control characters must not reach the terminal: %q", out.String())
 	}
 }
+
+// A tag that was already on the merge commit still counts when a later step fails.
+func TestFinishJSONNamesATagThatAlreadyExistedWhenALaterStepFails(t *testing.T) {
+	e, _ := releaseFinish(t)
+	merge := e.onPut
+	e.onPut = func(p string) {
+		merge(p)
+		sha := strings.Fields(gitIn(t, e.bare, "rev-parse", "main"))[0]
+		e.pages[tagsBilling] = tagRefs("billing/1.4.0", oldSHA, "billing/1.5.0", sha)
+	}
+	e.postPages[releasesPost] = "HTTP 500"
+	if err := e.run(false, "", "finish", "--json", "--pr", "7"); err == nil {
+		t.Fatal("a failed step is still an error")
+	}
+	if doc := finishDoc(t, e); doc["merged"] != true || doc["tag"] != "billing/1.5.0" {
+		t.Errorf("the tag is there and the document must say so: %v", doc)
+	}
+}
