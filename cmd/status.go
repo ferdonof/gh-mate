@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"gh-mate/internal/account"
+	"gh-mate/internal/check"
 	"gh-mate/internal/config"
 	"gh-mate/internal/finish"
 	"gh-mate/internal/ghapi"
@@ -140,21 +142,30 @@ func collectStatus(client *ghapi.Client, dir, branch string, parsed model.Parsed
 		state = "draft"
 	}
 	report.PR = &statusPR{Number: pr.Number, State: state, URL: pr.URL, Base: pr.Base}
+	// A hotfix for a support line is cut from it and goes into it.
+	target, onLine := def.Target, parsed.Kind == "hotfix" && onSupportLine(client, pr)
+	if onLine {
+		report.Base, report.Target, target = pr.Base, pr.Base, pr.Base
+	}
 
 	if merged {
 		if parsed.Kind == "release" || parsed.Kind == "hotfix" {
 			tagOf(&report, client, pr)
 		}
-		report.Position, report.Notes = positionOf(dir, branch, def.Target)
+		report.Position, report.Notes = positionOf(dir, branch, target)
 		return report, nil
 	}
-	if want := expectedTarget(client, pr, def.Target); want != "" && pr.Base != want {
+	want := expectedTarget(client, pr, def.Target)
+	if onLine {
+		want = pr.Base
+	}
+	if want != "" && pr.Base != want {
 		report.Warnings = append(report.Warnings,
 			fmt.Sprintf("PR #%d goes into %q, but a %s branch goes into %s; see gh mate check", pr.Number, Sanitize(pr.Base), parsed.Kind, want))
 	}
 	err = checksAndReviewOf(&report, client, pr)
 	// The position is local: it is there even if the API calls failed.
-	report.Position, report.Notes = positionOf(dir, branch, def.Target)
+	report.Position, report.Notes = positionOf(dir, branch, target)
 	return report, err
 }
 
@@ -202,6 +213,25 @@ func renderStatusText(out, warn io.Writer, r statusReport) {
 	for _, n := range r.Notes {
 		fmt.Fprintln(warn, n)
 	}
+}
+
+// onSupportLine says whether the PR goes into a support line of this repository.
+// The services come from the configuration of that very branch; a configuration
+// that cannot be read says no, so nothing is excused.
+func onSupportLine(client *ghapi.Client, pr ghapi.PullRequest) bool {
+	if !strings.HasPrefix(pr.Base, "support/") {
+		return false
+	}
+	data, _, err := client.File(".gh-mate", pr.Base)
+	if err != nil {
+		return false
+	}
+	cfg, err := config.Parse(data)
+	if err != nil {
+		return false
+	}
+	_, ok := check.SupportTarget(pr.Base, cfg.Services)
+	return ok
 }
 
 // expectedTarget is the real branch a PR of this kind must go into. The name of

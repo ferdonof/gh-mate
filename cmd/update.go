@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"gh-mate/internal/account"
+	"gh-mate/internal/check"
 	"gh-mate/internal/config"
 	"gh-mate/internal/ghapi"
 	"gh-mate/internal/gitops"
@@ -61,6 +62,11 @@ func newUpdate(d Deps) *cobra.Command {
 				return err
 			}
 			target := model.ResolveBranch(parsed.Def.Target, cfg.Main)
+			if parsed.Kind == "hotfix" {
+				if _, ok := check.SupportTarget(pr.Base, cfg.Services); ok {
+					target = pr.Base // the fix is for a support line: it follows that line
+				}
+			}
 			if pr.Base != target {
 				return fmt.Errorf("PR #%d goes into %q, but a %s branch goes into %s; see gh mate check", pr.Number, pr.Base, parsed.Kind, target)
 			}

@@ -28,6 +28,9 @@ type tagResult struct {
 	SyncPR    *ghapi.PullRequest
 	// Pending is what a dry run would still do; empty after a real run.
 	Pending []string
+	// ByHand is set for a hotfix on a support line: no sync PR is opened, so taking
+	// the fix to develop and main is up to the user.
+	ByHand bool
 }
 
 // changed says whether the run wrote anything, which is what makes a failed run
@@ -46,6 +49,7 @@ type tagJSON struct {
 	// in a dry run, is still to be created.
 	GitHubRelease *string      `json:"github_release"`
 	SyncPR        *tagJSONSync `json:"sync_pr"`
+	SyncByHand    bool         `json:"sync_by_hand"`
 	Pending       []string     `json:"pending"`
 	Warnings      []string     `json:"warnings"`
 }
@@ -69,7 +73,7 @@ func newTagJSON(pr tagJSONPR) tagJSON {
 
 // fill copies what the run did into the document.
 func (d *tagJSON) fill(r tagResult) {
-	d.Tag, d.TagCreated = r.Tag, r.TagCreated
+	d.Tag, d.TagCreated, d.SyncByHand = r.Tag, r.TagCreated, r.ByHand
 	if r.Release != "" {
 		release := r.Release
 		d.GitHubRelease = &release

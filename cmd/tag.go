@@ -170,6 +170,11 @@ func tagRelease(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullReques
 		done.Release = "created"
 	}
 
+	if res.Support {
+		done.ByHand = true
+		fmt.Fprint(out, byHandNote(res))
+		return done, nil
+	}
 	syncPR, err := ensureSyncPR(client, res, cfg.Main)
 	if err != nil {
 		return again(err)
@@ -254,6 +259,12 @@ func ensureSyncPR(client *ghapi.Client, r release.Result, main string) (ghapi.Pu
 	})
 }
 
+// byHandNote is what a hotfix on a support line says in place of the sync PR: the
+// fix reaches develop and main only if the user takes it there.
+func byHandNote(res release.Result) string {
+	return fmt.Sprintf("No sync PR is opened for %s, a support line: take the fix to develop and main yourself if they need it.\n", res.Base)
+}
+
 // describeTag says which of the steps of tagRelease are still to do, reading
 // the same things and writing nothing. It returns them, and fills in what already
 // exists.
@@ -275,6 +286,11 @@ func describeTag(out io.Writer, client *ghapi.Client, res release.Result, main s
 	} else {
 		fmt.Fprintf(out, "Would publish the GitHub Release %s\n", res.Tag)
 		pending = append(pending, stepGitHubRelease)
+	}
+	if res.Support {
+		done.ByHand = true
+		fmt.Fprint(out, byHandNote(res)+dryRunDone+"\n")
+		return pending, nil
 	}
 	switch pr, err := client.PullRequestForBranch(res.SyncBranch); {
 	case err == nil:

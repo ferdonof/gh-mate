@@ -227,7 +227,10 @@ without a tag of that line there is nothing to cut it from, and it stops.
 
 A fix for a line is a hotfix started with `--on`: `gh mate start hotfix --on support/1.2 fix totals` is cut from origin's
 `support/1.2`, its PR goes into it, and its version is the next patch of that line (`1.2.x`), never of the latest tag of the
-repository. If the line does not exist yet, it says how to create it.
+repository. If the line does not exist yet, it says how to create it. A hotfix PR into `support/*` is a valid PR for `check`
+(only a hotfix may go there, and of the service of that line), and `status`, `update` and `abort` follow the line, not `main`.
+`finish` merges the hotfix into the line, stays on the line, and `tag` tags it with the next patch of that line and publishes
+its GitHub Release. It opens **no** sync PR: taking the fix to `develop` and `main` is yours, and it says so.
 
 ### Changelog and monorepos
 

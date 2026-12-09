@@ -359,3 +359,42 @@ func TestASupportBranchIsNeverTheHeadOfAPR(t *testing.T) {
 		}
 	}
 }
+
+func TestAHotfixMayTargetASupportLineOfItsService(t *testing.T) {
+	single := config.Config{Main: "main"}
+	ok := func(in Input) {
+		t.Helper()
+		if vs := run(t, in); len(vs) != 0 {
+			t.Errorf("%s -> %s: %v", in.Head, in.Base, vs)
+		}
+	}
+	patch := []string{"release-type/patch"}
+	ok(Input{Head: "hotfix/fix-x", Base: "support/1.2", Config: single, Labels: patch})
+	ok(Input{Head: "hotfix/fix-x", Base: "support/billing-1.2", Config: monorepo, Labels: append([]string{"service/billing"}, patch...)})
+
+	for _, c := range []struct {
+		in   Input
+		want string
+	}{
+		{Input{Head: "feature/x", Base: "support/1.2", Config: single}, "must target develop"},
+		{Input{Head: "bugfix/x", Base: "support/1.2", Config: single}, "must target develop"},
+		{Input{Head: "release/1.3.0", Base: "support/1.2", Config: single}, "must target main"},
+		{Input{Head: "hotfix/fix-x", Base: "support/1.x", Config: single, Labels: patch}, "must target"},
+		{Input{Head: "hotfix/fix-x", Base: "support/", Config: single, Labels: patch}, "must target"},
+		{Input{Head: "hotfix/fix-x", Base: "support/1.2/x", Config: single, Labels: patch}, "must target"},
+		{Input{Head: "hotfix/fix-x", Base: "support/billing-1.2", Config: single, Labels: patch}, "must target"},
+		{Input{Head: "hotfix/fix-x", Base: "support/1.2", Config: monorepo, Labels: append([]string{"service/billing"}, patch...)}, "must target"},
+		{Input{Head: "hotfix/fix-x", Base: "support/mailcontroller-1.2", Config: monorepo, Labels: append([]string{"service/billing"}, patch...)}, "billing"},
+	} {
+		vs := run(t, c.in)
+		found := false
+		for _, v := range vs {
+			if v.Rule == "target" && strings.Contains(v.Message, c.want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s -> %s: want a target violation with %q, got %v", c.in.Head, c.in.Base, c.want, vs)
+		}
+	}
+}

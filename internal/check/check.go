@@ -42,6 +42,18 @@ var (
 	increments  = map[string]bool{"major": true, "minor": true, "patch": true}
 )
 
+// SupportTarget says whether base is a support line, support/<line> or
+// support/<service>-<line>, and for which service ("" without services). A hotfix
+// is the only PR that may go into one.
+func SupportTarget(base string, services []string) (service string, ok bool) {
+	name, found := strings.CutPrefix(base, "support/")
+	if !found {
+		return "", false
+	}
+	service, _, ok = SplitSupport(name, services)
+	return service, ok
+}
+
 // Validate returns every broken rule. An error means the PR could not be
 // validated (for example the tags could not be read); it is never a pass.
 func Validate(in Input) ([]Violation, error) {
@@ -58,6 +70,16 @@ func Validate(in Input) ([]Violation, error) {
 	var vs []Violation
 
 	want := model.ResolveBranch(p.Def.Target, in.Config.Main)
+	if p.Kind == "hotfix" {
+		if service, ok := SupportTarget(in.Base, in.Config.Services); ok {
+			want = in.Base
+			// With several services the label says which one the fix is for, and the
+			// line must be the line of that same service.
+			if labelled, found := HotfixService(in.Labels, in.Config.Services); len(in.Config.Services) > 1 && found && !strings.EqualFold(labelled, service) {
+				vs = append(vs, Violation{"target", fmt.Sprintf("this hotfix is for the service %q, but %q is a support line of %q", labelled, in.Base, service)})
+			}
+		}
+	}
 	if in.Base != want {
 		vs = append(vs, Violation{"target", fmt.Sprintf("a %s PR must target %s, not %q", describe(p), want, in.Base)})
 	}

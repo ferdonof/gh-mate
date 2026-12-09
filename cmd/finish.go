@@ -141,8 +141,8 @@ func newFinish(d Deps) *cobra.Command {
 			}
 
 			landing := pr.Base
-			if parsed.Kind == "hotfix" {
-				landing = model.Develop
+			if _, onLine := check.SupportTarget(pr.Base, cfg.Services); parsed.Kind == "hotfix" && !onLine {
+				landing = model.Develop // a hotfix of a support line stays on that line
 			}
 			tags := parsed.Kind == "release" || parsed.Kind == "hotfix"
 			impact, err := planBump(chosen, pr, parsed.Kind)

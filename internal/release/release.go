@@ -40,8 +40,11 @@ type Result struct {
 	Version       version.Version
 	Tag           string
 	Commit        string // the merge commit the tag goes on
-	SyncBranch    string // automated/sync-<service>-<version>
-	AlreadyTagged bool   // the tag is already on Commit: only the later steps remain
+	SyncBranch    string // automated/sync-<service>-<version>; "" on a support line
+	Base          string // the branch the PR was merged into: main, or a support line
+	Support       bool   // the hotfix went into a support line: nothing to sync back
+	Line          version.Line
+	AlreadyTagged bool // the tag is already on Commit: only the later steps remain
 }
 
 // Decide validates the PR and works out the tag. Nothing is created here.
@@ -53,18 +56,26 @@ func Decide(in Input) (Result, error) {
 	if pr.MergeSHA == "" {
 		return Result{}, errors.New("the pull request has no merge commit hash, so there is nothing safe to tag")
 	}
-	if pr.Base != in.Config.Main {
-		return Result{}, fmt.Errorf("the pull request was merged into %q, not into the main branch %q", pr.Base, in.Config.Main)
-	}
 	parsed, err := model.Parse(pr.Head)
 	if err != nil {
 		return Result{}, err
+	}
+	var line version.Line
+	onLine := false
+	if pr.Base != in.Config.Main {
+		// Only a hotfix goes into a support line.
+		if name, ok := strings.CutPrefix(pr.Base, "support/"); ok && parsed.Kind == "hotfix" {
+			_, line, onLine = check.SplitSupport(name, in.Config.Services)
+		}
+		if !onLine {
+			return Result{}, fmt.Errorf("the pull request was merged into %q, not into the main branch %q", pr.Base, in.Config.Main)
+		}
 	}
 	if parsed.Kind != "release" && parsed.Kind != "hotfix" {
 		return Result{}, fmt.Errorf("a %s branch is not tagged: only release/* and hotfix/* are", parsed.Kind)
 	}
 
-	r := Result{Kind: parsed.Kind, Commit: pr.MergeSHA}
+	r := Result{Kind: parsed.Kind, Commit: pr.MergeSHA, Base: pr.Base, Support: onLine, Line: line}
 	if parsed.Kind == "release" {
 		err = r.release(in, parsed)
 	} else {
@@ -74,6 +85,10 @@ func Decide(in Input) (Result, error) {
 		return Result{}, err
 	}
 
+	if r.Support {
+		// The fix stays on its line: taking it to develop and main is the user's.
+		return r, nil
+	}
 	sync := "automated/sync-" + r.Version.String()
 	if r.Service != "" {
 		sync = "automated/sync-" + strings.ToLower(r.Service) + "-" + r.Version.String()
@@ -174,6 +189,18 @@ func (r *Result) hotfix(in Input) error {
 				return nil
 			}
 		}
+	}
+	if r.Support {
+		current, found := version.LatestIn(prefix, r.Line, names(tags))
+		if !found {
+			return fmt.Errorf("there is no tag of the line %s (%s%s.*) to increment for this hotfix", r.Line, prefix, r.Line)
+		}
+		next, err := current.Bump("patch")
+		if err != nil {
+			return err
+		}
+		r.Version, r.Tag = next, prefix+next.String()
+		return nil
 	}
 	current, found := version.Latest(prefix, names(tags))
 	if !found {

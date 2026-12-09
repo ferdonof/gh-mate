@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"gh-mate/internal/account"
+	"gh-mate/internal/check"
 	"gh-mate/internal/config"
 	"gh-mate/internal/ghapi"
 	"gh-mate/internal/gitops"
@@ -67,6 +68,11 @@ func newAbort(d Deps) *cobra.Command {
 				return err
 			}
 			base := model.ResolveBranch(parsed.Def.Base, cfg.Main)
+			if open && parsed.Kind == "hotfix" {
+				if _, ok := check.SupportTarget(pr.Base, cfg.Services); ok {
+					base = pr.Base // it was cut from a support line: go back to it
+				}
+			}
 			if err := repo.Fetch(base); err != nil {
 				return err
 			}
