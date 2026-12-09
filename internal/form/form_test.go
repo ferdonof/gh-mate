@@ -3,7 +3,9 @@ package form
 import (
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"gh-mate/internal/config"
 )
@@ -96,5 +98,40 @@ func TestMissingForAHotfix(t *testing.T) {
 		if s.askService != tc.askService || s.askName != tc.askName {
 			t.Errorf("%q, services %v: service %v, name %v", tc.args, tc.cfg.Services, s.askService, s.askName)
 		}
+	}
+}
+
+// The preview is rebuilt inside the key loop of the form: a tag read that does
+// not answer must not hold Esc, and its result must show once it arrives.
+func TestASlowTagReadNeverHoldsTheForm(t *testing.T) {
+	release := make(chan struct{})
+	var calls atomic.Int32
+	s := newState(Options{Tags: func(string) ([]string, error) {
+		calls.Add(1)
+		<-release
+		return []string{"1.0.0"}, nil
+	}})
+	s.wait = 20 * time.Millisecond
+	s.kind, s.bump = "release", "minor"
+
+	start := time.Now()
+	got := s.preview()
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("the preview held the form for %v", elapsed)
+	}
+	if !strings.Contains(got, "reading the tags") {
+		t.Errorf("preview = %q", got)
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(got, "1.1.0") {
+		if time.Now().After(deadline) {
+			t.Fatalf("the tags never showed: %q", got)
+		}
+		time.Sleep(10 * time.Millisecond)
+		got = s.preview()
+	}
+	if calls.Load() != 1 {
+		t.Errorf("the tags were read %d times", calls.Load())
 	}
 }

@@ -371,7 +371,7 @@ comando corre sin preguntar nada, así se puede usar en scripts.
 
 **Estado de la implementación del formulario de `start` (2026-12-08):**
 - **Cuándo:** también cuando falta solo una parte (`start feature`, `start release billing`); se preguntan solo los pasos que faltan.
-- **Vista previa:** la rama sigue cada tecla del nombre; en una release, la versión y la rama siguen la opción resaltada. Un nombre que el modelo rechaza se explica y no se puede enviar. Si la versión no se puede calcular (todavía no hay tag), se muestra el motivo y al enviar falla con el error habitual.
+- **Vista previa:** la rama sigue cada tecla del nombre; en una release, la versión y la rama siguen la opción resaltada. Un nombre que el modelo rechaza se explica y no se puede enviar. Si la versión no se puede calcular (todavía no hay tag), se muestra el motivo y al enviar falla con el error habitual. Los tags se leen en segundo plano y una tecla los espera como máximo 150 ms («still reading the tags»), así que una API lenta retrasa Esc una fracción de segundo como mucho; el resultado aparece en una tecla posterior y el campo de nombre no deja enviar hasta que se lean.
 - **Cancelar:** Esc o Ctrl-C termina con `start cancelled: nothing was changed` y salida distinta de cero.
 - **`--branch-only`:** no se ofrece `release`.
 - **`--no-interactive`:** por ahora solo `start` tiene la opción.

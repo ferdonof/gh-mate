@@ -369,7 +369,7 @@ prompts, so it can be scripted.
 
 **Implementation status of the `start` form (2026-12-08):**
 - **When:** also when only part is missing (`start feature`, `start release billing`); only the missing steps are asked.
-- **Preview:** the branch follows each key of the name; for a release, the version and branch follow the highlighted option. A name the model refuses is explained and cannot be submitted. If the version cannot be computed (no tag yet), the reason is shown and submitting fails with the usual error.
+- **Preview:** the branch follows each key of the name; for a release, the version and branch follow the highlighted option. A name the model refuses is explained and cannot be submitted. If the version cannot be computed (no tag yet), the reason is shown and submitting fails with the usual error. The tags are read in the background and a key waits for them at most 150 ms ("still reading the tags"), so a slow API delays Esc by a fraction of a second at most; the result shows on a later key, and the name field refuses to submit until the tags are read.
 - **Cancel:** Esc or Ctrl-C ends with `start cancelled: nothing was changed` and a non-zero exit.
 - **`--branch-only`:** `release` is not offered.
 - **`--no-interactive`:** only `start` has the flag so far.

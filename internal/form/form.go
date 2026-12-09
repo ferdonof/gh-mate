@@ -13,6 +13,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/huh/v2"
@@ -56,6 +57,8 @@ type state struct {
 	kind, name, service, bump             string
 	askKind, askName, askService, askBump bool
 	tags                                  map[string]tagList
+	reading                               map[string]chan tagList // reads that have not answered
+	wait                                  time.Duration           // how long a key waits for the tags
 }
 
 type tagList struct {
@@ -67,7 +70,7 @@ func newState(o Options) *state {
 	if o.Clean == nil {
 		o.Clean = func(s string) string { return s }
 	}
-	s := &state{o: o, tags: map[string]tagList{}}
+	s := &state{o: o, tags: map[string]tagList{}, reading: map[string]chan tagList{}, wait: 150 * time.Millisecond}
 	if len(o.Args) == 0 {
 		s.askKind, s.askName, s.askBump = true, true, true
 		s.askService = len(o.Config.Services) > 0
@@ -145,14 +148,35 @@ func (s *state) build() (plan.Plan, error) {
 	return plan.Build(plan.Input{Kind: args[0], Args: args[1:], Title: s.o.Title, Config: s.o.Config, Tags: s.readTags})
 }
 
-// readTags reads each prefix once: the preview is rebuilt on every key.
+// errReading is what a tag read that has not answered yet stands for. It is
+// never kept: the next key asks again and gets the answer if it came.
+var errReading = errors.New("still reading the tags, wait a moment")
+
+// readTags reads each prefix once: the preview is rebuilt on every key. The
+// read runs on its own goroutine and a key waits for it only a moment, so a
+// slow API never holds the keys of the form, Esc included.
 func (s *state) readTags(prefix string) ([]string, error) {
-	t, ok := s.tags[prefix]
-	if !ok {
-		t.names, t.err = s.o.Tags(prefix)
-		s.tags[prefix] = t
+	if t, ok := s.tags[prefix]; ok {
+		return t.names, t.err
 	}
-	return t.names, t.err
+	ch, ok := s.reading[prefix]
+	if !ok {
+		ch = make(chan tagList, 1)
+		s.reading[prefix] = ch
+		go func() {
+			var t tagList
+			t.names, t.err = s.o.Tags(prefix)
+			ch <- t
+		}()
+	}
+	select {
+	case t := <-ch:
+		s.tags[prefix] = t
+		delete(s.reading, prefix)
+		return t.names, t.err
+	case <-time.After(s.wait):
+		return nil, errReading
+	}
 }
 
 // preview is what the answers would make, or why they cannot.
