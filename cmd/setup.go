@@ -22,6 +22,7 @@ const (
 	configFile   = ".gh-mate"
 	workflowPath = ".github/workflows/gitflow.yml"
 	commitHook   = "#!/bin/sh\nexec gh mate commit-msg \"$1\"\n"
+	actionRepo   = "ferdonof/gh-mate"
 )
 
 // workflow runs gh mate check on every pull request. The action is pinned to a
@@ -39,7 +40,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: ferdonof/gh-mate@%s
+      - uses: ` + actionRepo + `@%s
 `
 
 // workflowBefore is everything the written workflow holds before the commit.
@@ -132,6 +133,9 @@ func (i installer) run(s setup) error {
 		return err
 	}
 	wrote = wrote || added
+	if added && main != "" {
+		fmt.Fprintf(i.out, "%s gets the check only once a release brings the workflow to it: until then a hotfix pull request into %s is not checked\n", main, main)
+	}
 
 	// The default is "main": any other name must be declared, or no command
 	// would find the branch.
@@ -258,15 +262,27 @@ func (i installer) addWorkflow(top string, flag bool) (bool, error) {
 		}
 		return false, nil
 	}
-	if !i.wants(flag, "Add the CI check that validates each pull request (writes "+workflowPath+")?") {
-		return false, nil
-	}
 	// A Root refuses any path that leaves the clone through a symlink.
 	root, err := os.OpenRoot(top)
 	if err != nil {
 		return false, err
 	}
 	defer root.Close()
+	// A check that cannot run fails every pull request, so it is not offered. A
+	// workflow that is already there is the user's: nothing is asked about it.
+	if _, err := root.Lstat(workflowPath); errors.Is(err, os.ErrNotExist) && (flag || i.d.Interactive) {
+		usable, err := i.api.CanUseAction(actionRepo)
+		if err != nil {
+			return false, err
+		}
+		if !usable {
+			fmt.Fprintf(i.out, "CI check was not added: this repository is public and %s is not, so the check would fail on every pull request\n", actionRepo)
+			return false, nil
+		}
+	}
+	if !i.wants(flag, "Add the CI check that validates each pull request (writes "+workflowPath+")?") {
+		return false, nil
+	}
 	if err := root.MkdirAll(filepath.Dir(workflowPath), 0o755); err != nil {
 		return false, err
 	}
@@ -278,7 +294,7 @@ func (i installer) addWorkflow(top string, flag bool) (bool, error) {
 		fmt.Fprintf(i.out, "%s already exists and was not touched\n", workflowPath)
 		return false, nil
 	}
-	fmt.Fprintf(i.out, "%s written. While gh-mate is private, only private repositories can use its action, once allowed in gh-mate's Settings > Actions > General > Access\n", workflowPath)
+	fmt.Fprintf(i.out, "%s written. While gh-mate is private, a private repository can use its action only once allowed in gh-mate's Settings > Actions > General > Access\n", workflowPath)
 	return true, nil
 }
 

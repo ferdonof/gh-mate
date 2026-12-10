@@ -858,6 +858,32 @@ func (c *Client) PullCommits(number int) ([]string, error) {
 	return out, nil
 }
 
+// CanUseAction reports whether a workflow of this repository can use the action
+// held by the repository action: a public one cannot use an action that is not
+// public. An action repository this user cannot see is not public.
+func (c *Client) CanUseAction(action string) (bool, error) {
+	mine, err := c.public(c.repo)
+	if err != nil || !mine {
+		return err == nil, err
+	}
+	theirs, err := c.public(action)
+	if isNotFound(err) {
+		return false, nil
+	}
+	return theirs, err
+}
+
+// public reports whether anyone can see the repository.
+func (c *Client) public(repo string) (bool, error) {
+	var out struct {
+		Visibility string `json:"visibility"`
+	}
+	if err := c.rest.Get("repos/"+repo, &out); err != nil {
+		return false, fmt.Errorf("reading the visibility of %s: %w", repo, err)
+	}
+	return out.Visibility == "public", nil
+}
+
 // ErrProtectionUnavailable means GitHub will not let this user protect branches
 // here: the plan does not have it, or admin rights are missing.
 var ErrProtectionUnavailable = errors.New("branch protection is not available to you on this repository")

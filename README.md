@@ -287,12 +287,15 @@ After registering, `init` offers each step that is missing. In a terminal it ask
 | `--develop` | Creates `develop` on origin from `main` or `master`. An existing `develop` is never moved |
 | `--hook` | Installs the `commit-msg` hook in the clone. Skipped when `core.hooksPath` is set |
 | `--conventional` | Requires Conventional Commits, in `.gh-mate` |
-| `--ci` | Adds `.github/workflows/gitflow.yml`, pinned to the commit `gh mate` was built from |
+| `--ci` | Adds `.github/workflows/gitflow.yml`, pinned to the commit `gh mate` was built from. Not on a public repository while `gh-mate` is private: the check could not run |
 | `--protect` | Protects the main branch and `develop` on GitHub: pull request required, administrators included |
+
+The workflow and `.gh-mate` reach the main branch with a release. Until one does, a hotfix pull request into it is not
+checked.
 
 `--protect` also requires the check, but only on a branch that already carries the workflow exactly as `init` writes it,
 and only if that workflow has already passed in the repository. While `gh-mate` is private, a public repository cannot
-use its action, so the check never passes there.
+use its action, so `init` does not add the workflow there.
 A rule is never changed afterwards: once the check passes, require `check` in the rule yourself. Private repositories need a paid GitHub plan; where GitHub refuses, `init` says
 the rules are advisory only. Without a protection that requires the check, nothing stops a merge that breaks the model.
 

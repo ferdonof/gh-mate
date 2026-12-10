@@ -153,7 +153,10 @@ se declara en `.gh-mate`) con un lease vacío, así que una existente nunca se m
 `commit-msg` del clon, sin reemplazar ninguno y sin escribir en un `core.hooksPath` configurado. `--conventional` fija
 `commits.convention`. `--ci` escribe `.github/workflows/gitflow.yml` con la action fijada al commit del que se compiló
 el binario; una compilación que no lo conoce con exactitud no escribe nada. El clon no es de confianza: nada se escribe
-a través de un symlink. Los archivos escritos llegan al repositorio mediante una PR.
+a través de un symlink. Los archivos escritos llegan al repositorio mediante una PR. Un repositorio público no recibe el
+workflow mientras el repositorio de la action no sea público, porque el check fallaría en toda PR. La rama principal
+tiene el check recién cuando una release le lleva el workflow: hasta entonces una PR de hotfix hacia ella no se
+verifica, y `init` lo avisa.
 `--protect` protege la rama principal y `develop`: PR obligatoria (sin aprobaciones), administradores incluidos, sin force
 push ni borrado. El check solo se exige en una rama que ya tiene el workflow tal como lo escribe `init`, y si ese workflow
 ya ha terminado con éxito en el repositorio, porque un check que nunca informa bloquea toda PR y el archivo por sí solo no

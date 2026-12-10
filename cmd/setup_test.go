@@ -17,8 +17,17 @@ func setupEnv(t *testing.T) *startEnv {
 	gitIn(t, e.bare, "branch", "-D", "develop")
 	gitIn(t, e.dir, "switch", "-q", "main")
 	e.revision = rev
+	e.pages[ownPage] = `{"visibility":"private"}`
 	return e
 }
+
+// The repository of the clone and the one that holds the action.
+const (
+	ownPage    = "repos/acme/gh-mate"
+	actionPage = "repos/ferdonof/gh-mate"
+)
+
+const hotfixNote = "until then a hotfix pull request into main is not checked"
 
 func read(t *testing.T, e *startEnv, path string) string {
 	t.Helper()
@@ -230,5 +239,77 @@ func TestInitSaysWhenConventionalCommitsWereAlreadyRequired(t *testing.T) {
 	}
 	if !strings.Contains(e.out.String(), ".gh-mate already requires Conventional Commits; it was left as it is") {
 		t.Errorf("init says nothing: %q", e.out.String())
+	}
+}
+
+// A public repository cannot use a private action: the check would fail on
+// every pull request.
+func TestInitCIOnAPublicRepositoryNeedsAPublicAction(t *testing.T) {
+	for name, tc := range map[string]struct {
+		action  string
+		written bool
+	}{
+		"the action is hidden from this user": {"HTTP 404", false},
+		"the action is private":               {`{"visibility":"private"}`, false},
+		"the action is public":                {`{"visibility":"public"}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setupEnv(t)
+			e.pages[ownPage] = `{"visibility":"public"}`
+			e.pages[actionPage] = tc.action
+			if err := e.run(false, "", "init", "--login", "alice", "--ci", "--conventional"); err != nil {
+				t.Fatal(err)
+			}
+			if got := read(t, e, workflowFile) != ""; got != tc.written {
+				t.Errorf("workflow written = %v: %s", got, e.out)
+			}
+			if refused := strings.Contains(e.out.String(), "CI check was not added"); refused == tc.written {
+				t.Errorf("the user must be told exactly when it is not added: %s", e.out)
+			}
+			if got := strings.Contains(e.out.String(), hotfixNote); got != tc.written {
+				t.Errorf("the hotfix note goes with a written workflow only: %s", e.out)
+			}
+			if read(t, e, ".gh-mate") == "" {
+				t.Error("the other steps must still run")
+			}
+		})
+	}
+}
+
+func TestInitDoesNotOfferACheckThatCannotRun(t *testing.T) {
+	e := setupEnv(t)
+	e.pages[ownPage] = `{"visibility":"public"}`
+	e.pages[actionPage] = "HTTP 404"
+	if err := e.run(true, "y\nn\nn\nn\nn\n", "init"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(e.out.String(), "Add the CI check") {
+		t.Errorf("a check that would always fail must not be offered: %s", e.out)
+	}
+}
+
+func TestInitStopsWhenTheVisibilityCannotBeRead(t *testing.T) {
+	for name, page := range map[string]string{ownPage: "HTTP 500", actionPage: "HTTP 500"} {
+		t.Run(name, func(t *testing.T) {
+			e := setupEnv(t)
+			e.pages[ownPage] = `{"visibility":"public"}`
+			e.pages[name] = page
+			if err := e.run(false, "", "init", "--login", "alice", "--ci"); err == nil {
+				t.Error("an unreadable visibility must not count as an answer")
+			}
+			if read(t, e, workflowFile) != "" {
+				t.Error("no workflow without knowing it can run")
+			}
+		})
+	}
+}
+
+func TestInitSaysWhenMainGetsTheCheck(t *testing.T) {
+	e := setupEnv(t)
+	if err := e.run(false, "", "init", "--login", "alice", "--ci"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.out.String(), hotfixNote) {
+		t.Errorf("the gap until the first release must be said: %s", e.out)
 	}
 }

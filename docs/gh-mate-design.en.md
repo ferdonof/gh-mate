@@ -150,7 +150,9 @@ flag. `--develop` creates `develop` on origin from the main branch (`main`, or `
 never replacing one and never writing into a configured `core.hooksPath`. `--conventional` sets `commits.convention`.
 `--ci` writes `.github/workflows/gitflow.yml` with the action pinned to the commit the binary was built from; a build
 that does not know it exactly writes nothing. The clone is untrusted: nothing is written through a symlink. The written
-files reach the repository through a pull request.
+files reach the repository through a pull request. A public repository gets no workflow while the action repository is
+not public, because the check would fail on every PR. The main branch gets the check only once a release brings the
+workflow to it: until then a hotfix PR into it is not checked, and `init` says so.
 `--protect` protects the main branch and `develop`: pull request required (no approvals), administrators included, no force
 push or deletion. The check is required only on a branch that already carries the workflow exactly as written by `init`,
 and only if that workflow has already succeeded in the repository, because a check that never reports blocks every PR and
