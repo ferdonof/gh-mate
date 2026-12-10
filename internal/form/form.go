@@ -31,8 +31,9 @@ const (
 )
 
 var (
-	workKinds  = []string{"feature", "bugfix", "chore"}
-	increments = []string{"major", "minor", "patch"}
+	workKinds = []string{"feature", "bugfix", "chore"}
+	// The first one is where the cursor starts, so auto is last: it is a choice.
+	increments = []string{"major", "minor", "patch", "auto"}
 )
 
 // tune lets the tests size the screen and watch what is drawn on it.
@@ -42,7 +43,7 @@ var tune = func(*huh.Form) {}
 type Options struct {
 	Args       []string // what the user typed after start
 	Title      string   // --title
-	BranchOnly bool     // --branch-only, which excludes releases
+	BranchOnly bool     // --branch-only, which excludes releases and support lines
 	Config     config.Config
 	Tags       func(prefix string) ([]string, error)
 	// Clean makes text from outside safe to print.
@@ -53,12 +54,12 @@ type Options struct {
 
 // state holds the answers, and which of them still have to be asked.
 type state struct {
-	o                                     Options
-	kind, name, service, bump             string
-	askKind, askName, askService, askBump bool
-	tags                                  map[string]tagList
-	reading                               map[string]chan tagList // reads that have not answered
-	wait                                  time.Duration           // how long a key waits for the tags
+	o                                              Options
+	kind, name, service, bump, line                string
+	askKind, askName, askService, askBump, askLine bool
+	tags                                           map[string]tagList
+	reading                                        map[string]chan tagList // reads that have not answered
+	wait                                           time.Duration           // how long a key waits for the tags
 }
 
 type tagList struct {
@@ -72,7 +73,7 @@ func newState(o Options) *state {
 	}
 	s := &state{o: o, tags: map[string]tagList{}, reading: map[string]chan tagList{}, wait: 150 * time.Millisecond}
 	if len(o.Args) == 0 {
-		s.askKind, s.askName, s.askBump = true, true, true
+		s.askKind, s.askName, s.askBump, s.askLine = true, true, true, true
 		s.askService = len(o.Config.Services) > 0
 		return s
 	}
@@ -85,6 +86,8 @@ func newState(o Options) *state {
 		s.askName = strings.TrimSpace(strings.Join(rest, " ")) == ""
 	case kind == "release" && !o.BranchOnly:
 		s.release(rest)
+	case kind == "support" && !o.BranchOnly:
+		s.support(rest)
 	}
 	return s
 }
@@ -102,6 +105,20 @@ func (s *state) release(rest []string) {
 		s.service, s.askBump = rest[0], true
 	case len(rest) == 1 && (slices.Contains(increments, rest[0]) || rest[0] == "auto"):
 		s.bump, s.askService = rest[0], true
+	}
+}
+
+// support is release for a support line, which takes the service and the line.
+func (s *state) support(rest []string) {
+	switch {
+	case len(s.o.Config.Services) == 0:
+		s.askLine = len(rest) == 0
+	case len(rest) == 0:
+		s.askService, s.askLine = true, true
+	case len(rest) == 1 && s.isService(rest[0]):
+		s.service, s.askLine = rest[0], true
+	case len(rest) == 1:
+		s.line, s.askService = rest[0], true
 	}
 }
 
@@ -126,7 +143,7 @@ func (s *state) monorepoHotfix() bool { return s.kind == "hotfix" && len(s.o.Con
 // Missing says whether there is something to ask.
 func Missing(o Options) bool {
 	s := newState(o)
-	return s.askKind || s.askName || s.askService || s.askBump
+	return s.askKind || s.askName || s.askService || s.askBump || s.askLine
 }
 
 // args is the command line the answers stand for.
@@ -134,13 +151,19 @@ func (s *state) args() []string {
 	if s.monorepoHotfix() {
 		return []string{s.kind, s.service, s.name}
 	}
-	if s.kind != "release" {
+	last := ""
+	switch s.kind {
+	case "release":
+		last = s.bump
+	case "support":
+		last = s.line
+	default:
 		return []string{s.kind, s.name}
 	}
 	if s.service == "" {
-		return []string{s.kind, s.bump}
+		return []string{s.kind, last}
 	}
-	return []string{s.kind, s.service, s.bump}
+	return []string{s.kind, s.service, last}
 }
 
 func (s *state) build() (plan.Plan, error) {
@@ -157,7 +180,7 @@ var errReading = errors.New("still reading the tags, wait a moment")
 // type (a "fix:" title on a feature) would make every name wrong with no way
 // out but Esc. With the type asked, the preview shows it and the type can change.
 func (s *state) titleFits() error {
-	if s.o.Title == "" || s.askKind || s.askService || s.askBump || !s.askName {
+	if s.o.Title == "" || s.askKind || s.askService || s.askBump || s.askLine || !s.askName {
 		return nil
 	}
 	probe := *s
@@ -198,7 +221,13 @@ func (s *state) readTags(prefix string) ([]string, error) {
 
 // preview is what the answers would make, or why they cannot.
 func (s *state) preview() string {
-	if s.kind != "release" && strings.TrimSpace(s.name) == "" {
+	switch {
+	case s.kind == "support" && strings.TrimSpace(s.line) == "":
+		return "Branch: support/..."
+	case s.kind == "release" && s.bump == "auto":
+		// Deciding it reads the merged pull requests: start does that, and says why.
+		return "Version decided from the merged pull requests"
+	case s.kind != "release" && s.kind != "support" && strings.TrimSpace(s.name) == "":
 		return "Branch: " + s.kind + "/..."
 	}
 	p, err := s.build()
@@ -207,6 +236,8 @@ func (s *state) preview() string {
 		return s.safe(err.Error())
 	case s.kind == "release":
 		return s.safe(fmt.Sprintf("Version %s, branch %s", p.Version, p.Branch))
+	case s.kind == "support":
+		return s.safe(fmt.Sprintf("Branch %s, from the tag %s", p.Branch, p.PreviousTag))
 	}
 	return s.safe("Branch: " + p.Branch)
 }
@@ -224,6 +255,17 @@ func (s *state) validName(name string) error {
 		return errors.New("write the name in words")
 	}
 	s.name = name
+	if _, err := s.build(); err != nil {
+		return errors.New(s.safe(err.Error()))
+	}
+	return nil
+}
+
+func (s *state) validLine(line string) error {
+	if strings.TrimSpace(line) == "" {
+		return errors.New("write the line as MAJOR.MINOR, such as 1.2")
+	}
+	s.line = line
 	if _, err := s.build(); err != nil {
 		return errors.New(s.safe(err.Error()))
 	}
@@ -261,15 +303,25 @@ func Run(ctx context.Context, o Options) ([]string, error) {
 		kinds = append(kinds, "release")
 	}
 	kinds = append(kinds, "hotfix")
+	if !o.BranchOnly {
+		kinds = append(kinds, "support")
+	}
 
 	kind := huh.NewSelect[string]().Title("Type").Options(huh.NewOptions(kinds...)...)
 	name := huh.NewInput().Title("Name, in words").Validate(s.validName)
 	service := huh.NewSelect[string]().Title("Service")
 	bump := huh.NewSelect[string]().Title("Increment").Options(huh.NewOptions(increments...)...)
 
+	line := huh.NewInput().Title("Line, as MAJOR.MINOR").Validate(s.validLine)
+
 	ready := false // no preview, and no API read, until every field exists
 	refresh := func() {
 		if !ready {
+			return
+		}
+		if s.kind == "support" {
+			line.Description(s.preview())
+			service.Description("")
 			return
 		}
 		if s.kind != "release" {
@@ -299,14 +351,20 @@ func Run(ctx context.Context, o Options) ([]string, error) {
 		bump.Accessor(bound{&s.bump, refresh})
 	}
 	name.Accessor(bound{&s.name, refresh})
+	line.Accessor(bound{&s.line, refresh})
 	ready = true
 	refresh()
 
 	isRelease := func() bool { return s.kind == "release" }
+	isSupport := func() bool { return s.kind == "support" }
+	takesService := func() bool {
+		return isRelease() || s.monorepoHotfix() || (isSupport() && len(o.Config.Services) > 0)
+	}
 	groups := []*huh.Group{
 		huh.NewGroup(kind).WithHideFunc(func() bool { return !s.askKind }),
-		huh.NewGroup(service).WithHideFunc(func() bool { return !s.askService || !(isRelease() || s.monorepoHotfix()) }),
-		huh.NewGroup(name).WithHideFunc(func() bool { return !s.askName || isRelease() }),
+		huh.NewGroup(service).WithHideFunc(func() bool { return !s.askService || !takesService() }),
+		huh.NewGroup(name).WithHideFunc(func() bool { return !s.askName || isRelease() || isSupport() }),
+		huh.NewGroup(line).WithHideFunc(func() bool { return !s.askLine || !isSupport() }),
 		huh.NewGroup(bump).WithHideFunc(func() bool { return !s.askBump || !isRelease() }),
 	}
 

@@ -8,8 +8,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/spf13/cobra"
-
 	"gh-mate/internal/gitops"
 	"gh-mate/internal/model"
 	"gh-mate/internal/tty"
@@ -56,13 +54,9 @@ func dropTypedAhead(in io.Reader) error {
 	return nil
 }
 
-// confirm asks before something that cannot be undone. Without a terminal the
-// answer has to be given with --yes.
-func confirm(c *cobra.Command, d Deps, yes bool, question string) error {
-	return confirmTo(c.OutOrStdout(), d, yes, question)
-}
-
-// confirmTo asks the question on w: stderr when stdout is kept for a document.
+// confirmTo asks before something that cannot be undone, on w: stderr when
+// stdout is kept for a document. Without a terminal the answer has to be given
+// with --yes.
 func confirmTo(w io.Writer, d Deps, yes bool, question string) error {
 	if yes {
 		return nil

@@ -56,7 +56,7 @@ func newStart(d Deps) *cobra.Command {
 			"The working tree must have no uncommitted changes to tracked files; gh mate never stashes for you. " +
 			"When .gh-mate declares commits.convention, the title of a feature, bugfix, chore or hotfix starts with the prefix of its type (feat, fix, chore, fix). " +
 			"The parameters in .gh-mate are read from the develop branch.\n\n" +
-			"In a terminal, when the type, the name, the service or the increment is missing, a form asks for it and shows the branch it will make; " +
+			"In a terminal, when the type, the name, the service, the increment or the line of a support branch is missing, a form asks for it and shows the branch it will make; " +
 			"Esc or Ctrl-C cancels and changes nothing. With --no-interactive, or outside a terminal, nothing is ever asked.",
 		Args: func(c *cobra.Command, args []string) error {
 			if d.Interactive && !noInteractive {

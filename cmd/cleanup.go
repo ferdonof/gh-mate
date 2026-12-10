@@ -12,16 +12,22 @@ import (
 	"gh-mate/internal/model"
 )
 
-type finished struct{ branch, tip, why string }
+type finished struct {
+	branch, tip, state string
+	number             int
+}
 
 func newCleanup(d Deps) *cobra.Command {
-	var yes, dry bool
+	var yes, dry, asJSON bool
 	c := &cobra.Command{
-		Use:   "cleanup [--yes] [--dry-run]",
+		Use:   "cleanup [--yes] [--dry-run] [--json]",
 		Short: "Delete local branches whose pull request is merged or closed",
 		Long: "Lists the local branches whose PR is merged or closed and asks before deleting them; --yes answers for you.\n\n" +
 			"A branch is only deleted when every one of its commits is in that PR: work that was never pushed is kept. " +
-			"The current branch, shared branches and branches outside the model are never touched, and so is a branch that another worktree has checked out; nothing on origin is changed.",
+			"The current branch, shared branches and branches outside the model are never touched, and so is a branch that another worktree has checked out; nothing on origin is changed.\n\n" +
+			"With --json stdout holds one JSON document and the progress text, and the question, go to stderr: schema (1), dry_run, " +
+			"branches (branch, pull_request, state, deleted), kept (branch, reason) and warnings. Nothing is printed on stdout when it stops before deleting anything; " +
+			"once it deletes, the document is printed even if a delete fails, and then the exit code says so. Without a terminal --yes is still needed.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, ok := account.FromContext(c.Context())
@@ -43,9 +49,24 @@ func newCleanup(d Deps) *cobra.Command {
 				return err
 			}
 
-			out := c.OutOrStdout()
+			out, errOut := c.OutOrStdout(), c.ErrOrStderr()
+			warned := &warningLog{to: errOut}
+			if asJSON {
+				// The document is the only thing on stdout.
+				out, errOut = errOut, warned
+			}
+			doc := newCleanupJSON(dry)
 			var done []finished
-			var kept []string
+			keep := func(branch, reason string) {
+				doc.Kept = append(doc.Kept, cleanupJSONKept{Branch: branch, Reason: reason})
+			}
+			emit := func() error {
+				if !asJSON {
+					return nil
+				}
+				doc.Warnings = warned.lines
+				return renderCleanupJSON(c.OutOrStdout(), doc)
+			}
 			for _, branch := range branches {
 				parsed, err := model.Parse(branch)
 				if err != nil || parsed.Kind == model.Develop || branch == current {
@@ -59,7 +80,7 @@ func newCleanup(d Deps) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				open, why := false, ""
+				open, state, number := false, "", 0
 				for _, pr := range prs {
 					if pr.State == "open" {
 						open = true
@@ -75,57 +96,61 @@ func newCleanup(d Deps) *cobra.Command {
 						in = in && err == nil
 					}
 					if in {
-						state := "closed"
+						state, number = "closed", pr.Number
 						if pr.Merged {
 							state = "merged"
 						}
-						why = fmt.Sprintf("PR #%d %s", pr.Number, state)
 					}
 				}
 				switch {
 				case open || len(prs) == 0:
-				case why == "":
-					kept = append(kept, branch+": it has commits that are not in its finished PR")
+				case state == "":
+					keep(branch, "it has commits that are not in its finished PR")
 				default:
 					held, err := heldNote(repo, branch)
 					if err != nil {
 						return err
 					}
 					if held != "" {
-						kept = append(kept, branch+": "+held)
+						keep(branch, held)
 						continue
 					}
-					done = append(done, finished{branch, tip, why})
+					done = append(done, finished{branch, tip, state, number})
 				}
 			}
 
-			for _, k := range kept {
-				fmt.Fprintf(out, "Kept %s\n", k)
+			for _, k := range doc.Kept {
+				fmt.Fprintf(out, "Kept %s: %s\n", k.Branch, k.Reason)
 			}
 			if len(done) == 0 {
 				fmt.Fprintln(out, "Nothing to clean up")
-				return nil
+				return emit()
 			}
 			fmt.Fprintln(out, "Local branches to delete:")
 			for _, f := range done {
-				fmt.Fprintf(out, "  %s (%s)\n", f.branch, f.why)
+				fmt.Fprintf(out, "  %s (PR #%d %s)\n", f.branch, f.number, f.state)
+				doc.Branches = append(doc.Branches, cleanupJSONBranch{Branch: f.branch, PullRequest: f.number, State: f.state})
 			}
 			if dry {
 				fmt.Fprintln(out, dryRunDone)
-				return nil
+				return emit()
 			}
-			if err := confirm(c, d, yes, fmt.Sprintf("Delete these %d branch(es)?", len(done))); err != nil {
+			if err := confirmTo(out, d, yes, fmt.Sprintf("Delete these %d branch(es)?", len(done))); err != nil {
 				return err
 			}
 			failed := 0
-			for _, f := range done {
+			for i, f := range done {
 				// Only if it still is where it was when it was listed.
 				if err := repo.DeleteLocal(f.branch, f.tip); err != nil {
-					fmt.Fprintf(c.ErrOrStderr(), "warning: %s\n", SanitizeError(err.Error()))
+					fmt.Fprintf(errOut, "warning: %s\n", SanitizeError(err.Error()))
 					failed++
 					continue
 				}
 				fmt.Fprintf(out, "Deleted %s\n", f.branch)
+				doc.Branches[i].Deleted = true
+			}
+			if err := emit(); err != nil {
+				return err
 			}
 			if failed > 0 {
 				return fmt.Errorf("%d branch(es) could not be deleted", failed)
@@ -134,6 +159,7 @@ func newCleanup(d Deps) *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&yes, "yes", false, "do not ask for confirmation")
+	c.Flags().BoolVar(&asJSON, "json", false, "print the result as one JSON document on stdout, and the progress on stderr, for scripts, CI and agents")
 	addDryRun(c, &dry)
 	return c
 }

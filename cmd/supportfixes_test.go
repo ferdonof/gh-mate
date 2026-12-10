@@ -24,7 +24,11 @@ func TestStatusOfABranchWithoutTargetClaimsNoPosition(t *testing.T) {
 		if err := e.run(false, "", "status", "--json"); err != nil {
 			t.Fatal(err)
 		}
-		if got := finishDoc(t, e)["branch"].(map[string]any); got["target"] != nil || got["base"] != nil {
+		doc := finishDoc(t, e)
+		if doc["position"] != nil {
+			t.Errorf("%s: there is no position to claim: %v", branch, doc["position"])
+		}
+		if got := doc["branch"].(map[string]any); got["target"] != nil || got["base"] != nil {
 			t.Errorf("%s: an unknown base or target is null: %v", branch, got)
 		}
 	}
@@ -81,5 +85,18 @@ func TestUpdateOfASupportHotfixKeepsTheVersionOfItsLine(t *testing.T) {
 	doc := gitIn(t, e.bare, "show", "hotfix/fix-totals:CHANGELOG.md")
 	if !strings.Contains(doc, "## 1.2.5") || strings.Contains(doc, "## 2.0.2") {
 		t.Errorf("CHANGELOG.md = %q", doc)
+	}
+}
+
+func TestStartSupportSaysItCouldNotReadTheCheckAndStillPublishes(t *testing.T) {
+	e := newStartEnv(t)
+	e.pages[cfgDevelop] = "HTTP 404"
+	e.pages["repos/acme/gh-mate/contents/.github/workflows/gitflow.yml?ref=support%2F1.2"] = "HTTP 500"
+	supportTags(t, e, "1.2.0")
+	if err := e.run(false, "", "start", "support", "1.2"); err != nil {
+		t.Fatal(err)
+	}
+	if !e.remoteHas(t, "support/1.2") || !strings.Contains(e.errOut.String(), "could not read .github/workflows/gitflow.yml") {
+		t.Errorf("stderr = %q", e.errOut)
 	}
 }

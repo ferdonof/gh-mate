@@ -388,10 +388,10 @@ prompts, so it can be scripted.
 | `abort` / `cleanup` confirmation | `huh` confirm |
 
 **Implementation status of the `start` form (2026-12-08):**
-- **When:** also when only part is missing (`start feature`, `start release billing`); only the missing steps are asked.
+- **When:** also when only part is missing (`start feature`, `start release billing`); only the missing steps are asked. The type also offers `support`, which asks the service (in a monorepo) and the line, and shows the branch and the tag it would be cut from. A release also offers `auto`, last so that it is never the default; its version is decided by `start` on submit.
 - **Preview:** the branch follows each key of the name; for a release, the version and branch follow the highlighted option. A name the model refuses is explained and cannot be submitted. If the version cannot be computed (no tag yet), the reason is shown and submitting fails with the usual error. The tags are read in the background and a key waits for them at most 150 ms ("still reading the tags"), so a slow API delays Esc by a fraction of a second at most; the result shows on a later key, and the name field refuses to submit until the tags are read.
 - **Cancel:** Esc or Ctrl-C ends with `start cancelled: nothing was changed` and a non-zero exit.
-- **`--branch-only`:** `release` is not offered.
+- **`--branch-only`:** `release` and `support` are not offered.
 - **`--no-interactive`:** only `start` has the flag so far.
 - **Library:** `charm.land/huh/v2` (the v2 path of `charmbracelet/huh`). Its accessible mode is not used: it drops field errors, cannot be cancelled and accepts an invalid answer when the input ends. The forms are tested with simulated key input.
 
@@ -416,7 +416,7 @@ prompts, so it can be scripted.
 - **Wrong account:** the per-clone registration (`gh mate init`) and its verification on every run prevent creating branches, PRs or tags with an account that does not belong. The only thing stored is the account name, in `.git/config`.
 - **Force pushes:** only `--force-with-lease`, only on the user's own topic branch, never on `develop` or `main`.
 - **Input validation:** the user's name goes through the name regex before it reaches `git` or the API. Processes are started with argument lists (`exec.Command`), never through a shell.
-- **Destructive commands:** `abort` and `cleanup` ask for confirmation. Every `y/N` question first drops what was typed before it appeared, so a double tap on an earlier screen cannot answer it.
+- **Destructive commands:** `abort` and `cleanup` ask for confirmation. Every `y/N` question first drops what was typed before it appeared, so a double tap on an earlier screen cannot answer it. `cleanup --json` prints `schema` (`1`), `dry_run`, `branches` (`branch`, `pull_request`, `state`, `deleted`), `kept` (`branch`, `reason`) and `warnings`; the progress and the question go to stderr, nothing is printed on stdout when it stops before deleting, and the document is printed even if a delete fails.
 
 ## 8. Testing
 
@@ -457,7 +457,7 @@ below gets in only if it serves that goal.
 |---|---|
 | Dashboard (**built**: `gh mate dashboard`, §5) | `bubbletea` screen with the user's branches and PRs, their state, checks and review; keys run `ready`, `update`, `finish` and `abort` |
 | Simulation (**built**: `--dry-run`) | Show what `start`, `finish`, `abort`, `cleanup`, `ready`, `update` and `tag` would do without pushing, merging or deleting anything. The up-front checks of the real run, no prompts, a read-only API client; it may `git fetch`. The changelog is not built; for a hotfix it says which version it would add |
-| JSON output (**started**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`, `tag --json`, `start --json`) | Scripts, CI and the `dashboard`; the other commands are still to do |
+| JSON output (**started**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`, `tag --json`, `start --json`, `cleanup --json`, `commands --json`) | Scripts, CI and agents. `init`, `dashboard` and `commit-msg` have none on purpose: a one-time setup, an interactive screen and a git hook |
 | Create the PR ready for review | Opt out of the draft default when needed |
 | Exact branch name | Override the generated name, still validated against the §4 pattern |
 | PR text | Override the generated title and body |
@@ -504,4 +504,4 @@ below gets in only if it serves that goal.
 - **`status`** warns when the PR goes into a branch other than the one its type requires, as `check` and `finish` already refuse.
 - **`init --conventional`** says so when `.gh-mate` already requires Conventional Commits.
 - **`--dry-run`** also on `ready`, `update` and `tag`: each says its steps and writes nothing.
-- **`gh mate commands [action]`** lists every action with its usage and each flag (type, default, meaning). It is read from the command tree, so it cannot differ from `--help`, and it needs no registered account.
+- **`gh mate commands [action]`** lists every action with its usage and each flag (type, default, meaning). It is read from the command tree, so it cannot differ from `--help`, and it needs no registered account. With `--json`: `schema` (`1`) and `actions` (`name`, `usage`, `description`, `flags` with `name`, `type`, `default`, `description`).

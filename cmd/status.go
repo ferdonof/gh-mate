@@ -21,7 +21,7 @@ import (
 func newStatus(d Deps) *cobra.Command {
 	var asJSON bool
 	c := &cobra.Command{
-		Use:   "status",
+		Use:   "status [--json]",
 		Short: "Show where the current branch stands in the Gitflow lifecycle",
 		Long: "Shows, for the current branch: its type, base and target (develop and support branches have none); its pull request (draft or ready, and the URL); " +
 			"the checks, the checks the target branch requires that are missing or have not passed, and the review decision; the commits it is ahead of and behind origin/<target>; " +

@@ -53,9 +53,9 @@ gh mate finish
 | `check [--pr <n>] [--json]` | Validates a PR against the branch model; `--json` prints the result as one JSON document |
 | `finish [--pr <n>] [--unreviewed] [--no-checks] [--auto [--timeout <d>]] [--major\|--minor\|--patch\|--no-bump] [--dry-run] [--json]` | Merges a PR that passes the checks, cleans up and tags releases and hotfixes; `--auto` waits for them first; the other flags say how much the merge moves the version; `--json` prints what was done as one JSON document |
 | `abort [--yes] [--dry-run] [--json]` | Closes the PR and deletes the current branch, after asking; `--json` prints what was done as one JSON document |
-| `cleanup [--yes] [--dry-run]` | Deletes local branches whose PR is merged or closed, after asking |
+| `cleanup [--yes] [--dry-run] [--json]` | Deletes local branches whose PR is merged or closed, after asking; `--json` prints what was deleted and kept as one JSON document |
 | `tag [--pr <n>] [--dry-run] [--json]` | Tags a merged release or hotfix, publishes the GitHub Release and opens the sync PR; `--json` prints what was done as one JSON document |
-| `commands [action]` | Lists every action with its parameters: each flag, its type, default and meaning |
+| `commands [action] [--json]` | Lists every action with its parameters: each flag, its type, default and meaning; `--json` prints the same as one JSON document |
 | `commit-msg <file>` | For git's `commit-msg` hook: refuses direct commits on main, master or develop, and applies the commit convention |
 
 Write the name in words: `gh mate start feature/create login system` makes the branch `feature/create-login-system` and a
@@ -78,7 +78,7 @@ asks for confirmation, and what only shows while writing is not simulated (build
 
 ### JSON for scripts, CI and agents
 
-`gh mate status --json`, `gh mate check --json`, `gh mate ready --json`, `gh mate finish --json`, `gh mate abort --json`, `gh mate update --json`, `gh mate tag --json` and `gh mate start --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
+`gh mate status --json`, `gh mate check --json`, `gh mate ready --json`, `gh mate finish --json`, `gh mate abort --json`, `gh mate update --json`, `gh mate tag --json`, `gh mate start --json`, `gh mate cleanup --json` and `gh mate commands --json` print one JSON document on stdout. If anything cannot be read it prints nothing there and exits
 with an error, so a half document never passes for a whole one; notes go to stderr. The text of `gh mate status` is the
 same as ever.
 
@@ -167,6 +167,11 @@ does not. A conflict is an error that says how to go on, with nothing on stdout.
 (`tag`, `github_release`, `sync_pr`), and nothing is written; after a real run it is `[]`. A step that fails after the tag or the
 release was created still prints the document, with the exit code and `warnings` saying how to finish (run `gh mate tag` again).
 A PR that is not merged, a stale version and the like print nothing on stdout.
+
+`cleanup --json` prints `{"schema": 1, "dry_run", "branches": [{"branch", "pull_request", "state", "deleted"}], "kept":
+[{"branch", "reason"}], "warnings"}`, where `state` is `merged` or `closed`; without a terminal it still needs `--yes`.
+`commands --json` prints `{"schema": 1, "actions": [{"name", "usage", "description", "flags": [{"name", "type",
+"default", "description"}]}]}`.
 
 `start --json` prints `{"schema": 1, "dry_run", "kind", "branch", "base", "target", "branch_only", "resumed", "pull_request":
 {"number", "url", "draft", "created"}, "version", "previous_tag", "service", "auto_reason", "warnings"}`. `resumed` says that

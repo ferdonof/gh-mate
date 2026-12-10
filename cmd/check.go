@@ -28,7 +28,7 @@ func newCheck(d Deps) *cobra.Command {
 	var number int
 	var asJSON bool
 	c := &cobra.Command{
-		Use:   "check [--pr <number>]",
+		Use:   "check [--pr <number>] [--json]",
 		Short: "Validate a pull request against the Gitflow model",
 		Long: "Validates a pull request against the fixed Gitflow model: the branch type, the target branch, the release-type label " +
 			"and, on a release/*, that the version in the name is still the next one after the latest tag. " +

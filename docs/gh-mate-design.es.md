@@ -390,10 +390,10 @@ comando corre sin preguntar nada, así se puede usar en scripts.
 | Confirmación de `abort` / `cleanup` | Confirmación `huh` |
 
 **Estado de la implementación del formulario de `start` (2026-12-08):**
-- **Cuándo:** también cuando falta solo una parte (`start feature`, `start release billing`); se preguntan solo los pasos que faltan.
+- **Cuándo:** también cuando falta solo una parte (`start feature`, `start release billing`); se preguntan solo los pasos que faltan. El tipo también ofrece `support`, que pregunta el servicio (en un monorepo) y la línea, y muestra la rama y el tag del que saldría. Una release también ofrece `auto`, al final para que nunca sea la opción por defecto; la versión la decide `start` al enviar.
 - **Vista previa:** la rama sigue cada tecla del nombre; en una release, la versión y la rama siguen la opción resaltada. Un nombre que el modelo rechaza se explica y no se puede enviar. Si la versión no se puede calcular (todavía no hay tag), se muestra el motivo y al enviar falla con el error habitual. Los tags se leen en segundo plano y una tecla los espera como máximo 150 ms («still reading the tags»), así que una API lenta retrasa Esc una fracción de segundo como mucho; el resultado aparece en una tecla posterior y el campo de nombre no deja enviar hasta que se lean.
 - **Cancelar:** Esc o Ctrl-C termina con `start cancelled: nothing was changed` y salida distinta de cero.
-- **`--branch-only`:** no se ofrece `release`.
+- **`--branch-only`:** no se ofrecen `release` ni `support`.
 - **`--no-interactive`:** por ahora solo `start` tiene la opción.
 - **Librería:** `charm.land/huh/v2` (la ruta v2 de `charmbracelet/huh`). No se usa su modo accesible: descarta los errores de los campos, no se puede cancelar y acepta una respuesta inválida cuando se acaba la entrada. Los formularios se prueban con entrada de teclas simulada.
 
@@ -418,7 +418,7 @@ comando corre sin preguntar nada, así se puede usar en scripts.
 - **Cuenta equivocada:** el registro por clon (`gh mate init`) y su verificación en cada ejecución evitan crear ramas, PRs o tags con una cuenta que no corresponde. Lo único que guarda es el nombre de la cuenta, en `.git/config`.
 - **Force push:** solo `--force-with-lease`, solo sobre la rama propia del usuario, nunca sobre `develop` ni `main`.
 - **Validación de entrada:** el nombre del usuario pasa por el regex antes de llegar a `git` o a la API. Los procesos se lanzan con listas de argumentos (`exec.Command`), nunca a través de un shell.
-- **Comandos destructivos:** `abort` y `cleanup` piden confirmación. Toda pregunta `y/N` descarta antes lo tecleado antes de que apareciera, para que una pulsación doble en una pantalla anterior no pueda contestarla.
+- **Comandos destructivos:** `abort` y `cleanup` piden confirmación. Toda pregunta `y/N` descarta antes lo tecleado antes de que apareciera, para que una pulsación doble en una pantalla anterior no pueda contestarla. `cleanup --json` imprime `schema` (`1`), `dry_run`, `branches` (`branch`, `pull_request`, `state`, `deleted`), `kept` (`branch`, `reason`) y `warnings`; el progreso y la pregunta van a stderr, no se imprime nada en stdout si se detiene antes de borrar, y el documento se imprime aunque falle un borrado.
 
 ## 8. Pruebas
 
@@ -459,7 +459,7 @@ de esta lista entra solo si sirve a ese objetivo.
 |---|---|
 | Dashboard (**construido**: `gh mate dashboard`, §5) | Pantalla `bubbletea` con las ramas y PRs del usuario, su estado, checks y revisión; con teclas ejecuta `ready`, `update`, `finish` y `abort` |
 | Simulación (**construida**: `--dry-run`) | Mostrar qué harían `start`, `finish`, `abort`, `cleanup`, `ready`, `update` y `tag`, sin pushear, mergear ni borrar nada. Las comprobaciones previas de la ejecución real, sin preguntas y con un cliente de API de solo lectura; puede hacer `git fetch`. El changelog no se genera; en un hotfix dice qué versión agregaría |
-| Salida JSON (**iniciada**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`, `tag --json`, `start --json`) | Scripts, CI y el `dashboard`; faltan los demás comandos |
+| Salida JSON (**iniciada**: `status --json`, `check --json`, `ready --json`, `finish --json`, `abort --json`, `update --json`, `tag --json`, `start --json`, `cleanup --json`, `commands --json`) | Scripts, CI y agentes. `init`, `dashboard` y `commit-msg` no la tienen a propósito: una configuración que se hace una vez, una pantalla interactiva y un hook de git |
 | Crear la PR lista para revisión | No usar el draft cuando haga falta |
 | Nombre exacto de la rama | Reemplazar el nombre generado, que igual se valida contra el patrón del §4 |
 | Texto de la PR | Reemplazar el título y el cuerpo generados |
@@ -506,4 +506,4 @@ de esta lista entra solo si sirve a ese objetivo.
 - **`status`** avisa cuando el PR va a una rama distinta de la que exige su tipo, como ya hacen `check` y `finish`.
 - **`init --conventional`** lo dice cuando `.gh-mate` ya exige Conventional Commits.
 - **`--dry-run`** también en `ready`, `update` y `tag`: cada uno dice sus pasos y no escribe nada.
-- **`gh mate commands [acción]`** lista cada acción con su uso y cada flag (tipo, valor por defecto, significado). Se lee del árbol de comandos, así que no puede diferir de `--help`, y no necesita cuenta registrada.
+- **`gh mate commands [acción]`** lista cada acción con su uso y cada flag (tipo, valor por defecto, significado). Se lee del árbol de comandos, así que no puede diferir de `--help`, y no necesita cuenta registrada. Con `--json`: `schema` (`1`) y `actions` (`name`, `usage`, `description`, `flags` con `name`, `type`, `default`, `description`).
