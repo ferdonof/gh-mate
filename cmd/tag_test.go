@@ -82,6 +82,9 @@ func TestTagCreatesTheTagTheReleaseAndTheSyncPR(t *testing.T) {
 	if !strings.HasPrefix(e.posts[1], releasesPost+" ") || !strings.Contains(e.posts[1], `"tag_name":"billing/1.5.0"`) {
 		t.Errorf("release: %s", e.posts[1])
 	}
+	if strings.Contains(e.posts[1], "make_latest") {
+		t.Errorf("a release of the main branch leaves the latest one to GitHub: %s", e.posts[1])
+	}
 	if e.posts[2] != refsPost+` {"ref":"refs/heads/automated/sync-billing-1.5.0","sha":"`+mergeSHA+`"}` {
 		t.Errorf("sync branch: %s", e.posts[2])
 	}

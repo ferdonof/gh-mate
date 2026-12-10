@@ -3,7 +3,9 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"strings"
 
+	"gh-mate/internal/ghapi"
 	"gh-mate/internal/gitops"
 	"gh-mate/internal/plan"
 )
@@ -55,4 +57,18 @@ func startSupport(out io.Writer, r gitops.Repo, p plan.Plan, dry bool) (existed 
 		fmt.Fprintf(out, "Branch %s created on origin from the tag %s (%s)\n%s\n", p.Branch, p.PreviousTag, sha[:12], next)
 	}
 	return existed, nil
+}
+
+// noteLineCheck warns that the line carries the CI check of its tag. A check
+// older than the support lines rejects a hotfix into one, and the workflow that
+// runs is the one of the PR merged into the line. A failed read is said, never
+// taken as "there is no check": the branch is published either way.
+func noteLineCheck(notes io.Writer, client *ghapi.Client, branch string) {
+	data, found, err := client.File(workflowPath, branch)
+	switch {
+	case err != nil:
+		fmt.Fprintf(notes, "note: could not read %s on %s: %s\n", workflowPath, branch, SanitizeError(err.Error()))
+	case found && strings.Contains(string(data), "gh-mate@"):
+		fmt.Fprintf(notes, "note: %s carries the CI check of its tag (%s). A gh mate older than v0.12.0 rejects hotfixes into the line: if it is, update the pin in the first hotfix PR\n", branch, workflowPath)
+	}
 }

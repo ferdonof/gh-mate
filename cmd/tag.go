@@ -23,6 +23,7 @@ func newTag(d Deps) *cobra.Command {
 		Short: "Tag a merged release or hotfix, publish its GitHub Release and open the sync PR",
 		Long: "Tags the merge commit of a release/* or hotfix/* PR that is already merged into the main branch, " +
 			"publishes the GitHub Release for the tag and opens the automated/sync-* PR from the main branch to develop.\n\n" +
+			"The release of a hotfix on a support line never becomes the latest one of the repository.\n\n" +
 			"The tag goes on the merge commit, never on the PR branch: after a squash the branch commits are not in the history of main. " +
 			"If the version of the branch is no longer the next one, it stops and creates nothing. " +
 			"A hotfix gets the next patch; when .gh-mate lists several services, the one its service/<name> label names. " +
@@ -163,7 +164,7 @@ func tagRelease(out, errOut io.Writer, client *ghapi.Client, pr ghapi.PullReques
 		if err != nil {
 			return again(err)
 		}
-		if err := client.CreateRelease(res.Tag, releaseName(res), notes); err != nil {
+		if err := client.CreateRelease(res.Tag, releaseName(res), notes, res.Support); err != nil {
 			return again(err)
 		}
 		fmt.Fprintf(out, "GitHub Release %s created\n", res.Tag)

@@ -23,7 +23,7 @@ func newStatus(d Deps) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status",
 		Short: "Show where the current branch stands in the Gitflow lifecycle",
-		Long: "Shows, for the current branch: its type, base and target; its pull request (draft or ready, and the URL); " +
+		Long: "Shows, for the current branch: its type, base and target (develop and support branches have none); its pull request (draft or ready, and the URL); " +
 			"the checks, the checks the target branch requires that are missing or have not passed, and the review decision; the commits it is ahead of and behind origin/<target>; " +
 			"and a warning if the PR is a merged release/* or hotfix/* whose tag does not exist yet.\n\n" +
 			"It only reads: nothing is written or changed.\n\n" +
@@ -118,6 +118,12 @@ type statusPosition struct{ Ahead, Behind int }
 func collectStatus(client *ghapi.Client, dir, branch string, parsed model.Parsed) (statusReport, error) {
 	def := parsed.Def
 	report := statusReport{Branch: branch, Kind: string(parsed.Kind), Base: def.Base, Target: def.Target}
+	// A shared branch merges into nothing, so there is no position to compare.
+	position := func(target string) {
+		if target != "" {
+			report.Position, report.Notes = positionOf(dir, branch, target)
+		}
+	}
 
 	pr, err := client.PullRequestForBranch(branch)
 	merged := false
@@ -126,7 +132,7 @@ func collectStatus(client *ghapi.Client, dir, branch string, parsed model.Parsed
 		merged = err == nil
 		if errors.Is(err, ghapi.ErrNoPullRequest) {
 			report.NoPullRequest = true
-			report.Position, report.Notes = positionOf(dir, branch, def.Target)
+			position(def.Target)
 			return report, nil
 		}
 	}
@@ -152,7 +158,7 @@ func collectStatus(client *ghapi.Client, dir, branch string, parsed model.Parsed
 		if parsed.Kind == "release" || parsed.Kind == "hotfix" {
 			tagOf(&report, client, pr)
 		}
-		report.Position, report.Notes = positionOf(dir, branch, target)
+		position(target)
 		return report, nil
 	}
 	want := expectedTarget(client, pr, def.Target)
@@ -165,13 +171,17 @@ func collectStatus(client *ghapi.Client, dir, branch string, parsed model.Parsed
 	}
 	err = checksAndReviewOf(&report, client, pr)
 	// The position is local: it is there even if the API calls failed.
-	report.Position, report.Notes = positionOf(dir, branch, target)
+	position(target)
 	return report, err
 }
 
 // renderStatusText shows the report the way status always has.
 func renderStatusText(out, warn io.Writer, r statusReport) {
-	fmt.Fprintf(out, "Branch %s (%s): from %s, into %s\n", Sanitize(r.Branch), r.Kind, orNone(r.Base), r.Target)
+	if r.Target == "" {
+		fmt.Fprintf(out, "Branch %s (%s): a shared branch, with no base or target of its own\n", Sanitize(r.Branch), r.Kind)
+	} else {
+		fmt.Fprintf(out, "Branch %s (%s): from %s, into %s\n", Sanitize(r.Branch), r.Kind, orNone(r.Base), r.Target)
+	}
 	if r.NoPullRequest {
 		fmt.Fprintln(out, "There is no open or merged pull request for this branch")
 	} else if r.PR != nil {

@@ -42,7 +42,7 @@ func newStart(d Deps) *cobra.Command {
 			"and its version is the next patch of that line (1.2.x), never of the latest tag of the repository.\n\n" +
 			"A support branch is the maintenance line of an old version: gh mate start support 1.2 (gh mate start support billing 1.2 with services) publishes support/1.2 on origin " +
 			"at the commit of the latest tag 1.2.* (<service>/1.2.* with services). It has no PR, never touches your clone, and is kept as it is if it exists and holds that tag. " +
-			"A fix for it is a hotfix started with --on support/1.2.\n\n" +
+			"A fix for it is a hotfix started with --on support/1.2. The line carries the CI check of its tag: if that gh mate is older than v0.12.0, update the pin in the first hotfix PR.\n\n" +
 			"With --json stdout holds one JSON document and the progress text goes to stderr: schema (1), dry_run, kind, branch, base, target, branch_only, " +
 			"resumed (the branch already existed), pull_request (number, url, draft, created, or null), version, previous_tag, service and auto_reason (of a release or a hotfix, else null) and warnings (the notes about the changelog). " +
 			"Nothing is printed on stdout when it stops before changing anything. Once the branch exists the document is printed even if a later step fails, " +
@@ -141,6 +141,9 @@ func newStart(d Deps) *cobra.Command {
 				existed, err := startSupport(out, gitops.Repo{Dir: d.Dir}, p, dry)
 				if err != nil {
 					return err
+				}
+				if !dry {
+					noteLineCheck(errOut, client, p.Branch)
 				}
 				doc.Resumed = &existed
 				changed = !existed && !dry

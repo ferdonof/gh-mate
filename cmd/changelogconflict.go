@@ -59,7 +59,12 @@ func ownChangelog(c *cobra.Command, d Deps, client *ghapi.Client, repo gitops.Re
 	default:
 		return nil, false
 	}
-	p, err := plan.Build(plan.Input{Kind: kind, Args: args, Config: cfg, Tags: client.Tags})
+	// A hotfix for a support line takes its version from that line only.
+	on := ""
+	if _, ok := check.SupportTarget(pr.Base, cfg.Services); ok && kind == "hotfix" {
+		on = pr.Base
+	}
+	p, err := plan.Build(plan.Input{Kind: kind, Args: args, On: on, Config: cfg, Tags: client.Tags})
 	if err != nil || p.Branch != branch {
 		return nil, false
 	}

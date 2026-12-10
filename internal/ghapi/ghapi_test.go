@@ -449,13 +449,13 @@ func TestReleaseExistsAndCreate(t *testing.T) {
 		t.Error("a server error must not look like 'no release'")
 	}
 	f.postFn = func(string) (string, error) { return `{"id":2}`, nil }
-	if err := c.CreateRelease("svc/1.1.0", "svc 1.1.0", "notes \"q\""); err != nil {
+	if err := c.CreateRelease("svc/1.1.0", "svc 1.1.0", "notes \"q\"", false); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.posts) != 1 || !strings.Contains(f.posts[0], `"tag_name":"svc/1.1.0"`) || !strings.Contains(f.posts[0], `"draft":false`) {
 		t.Errorf("posts = %v", f.posts)
 	}
-	if err := c.CreateRelease("--x", "n", "b"); err == nil {
+	if err := c.CreateRelease("--x", "n", "b", false); err == nil {
 		t.Error("hostile tag")
 	}
 }

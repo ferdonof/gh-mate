@@ -394,12 +394,18 @@ func (c *Client) ReleaseExists(tag string) (bool, error) {
 	return false, fmt.Errorf("looking for the release of %q: %w", tag, err)
 }
 
-// CreateRelease publishes a GitHub Release for an existing tag.
-func (c *Client) CreateRelease(tag, name, notes string) error {
+// CreateRelease publishes a GitHub Release for an existing tag. GitHub makes a
+// new release the "latest" one of the repository unless it is told not to:
+// notLatest is for the release of an old line.
+func (c *Client) CreateRelease(tag, name, notes string, notLatest bool) error {
 	if !validRef(tag) || strings.TrimSpace(name) == "" {
 		return fmt.Errorf("cannot create a release for %q", tag)
 	}
-	body, err := json.Marshal(map[string]any{"tag_name": tag, "name": name, "body": notes, "draft": false})
+	fields := map[string]any{"tag_name": tag, "name": name, "body": notes, "draft": false}
+	if notLatest {
+		fields["make_latest"] = "false"
+	}
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}

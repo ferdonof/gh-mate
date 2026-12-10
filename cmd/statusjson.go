@@ -26,7 +26,7 @@ type jsonBranch struct {
 	Name   string  `json:"name"`
 	Type   string  `json:"type"`
 	Base   *string `json:"base"`
-	Target string  `json:"target"`
+	Target *string `json:"target"`
 }
 
 type jsonPR struct {
@@ -71,12 +71,16 @@ type jsonTag struct {
 func (r statusReport) toJSON() statusJSON {
 	doc := statusJSON{
 		Schema:   statusSchema,
-		Branch:   jsonBranch{Name: Sanitize(r.Branch), Type: r.Kind, Target: r.Target},
+		Branch:   jsonBranch{Name: Sanitize(r.Branch), Type: r.Kind},
 		Warnings: []string{},
 	}
 	if r.Base != "" {
 		base := Sanitize(r.Base)
 		doc.Branch.Base = &base
+	}
+	if r.Target != "" {
+		target := r.Target
+		doc.Branch.Target = &target
 	}
 	if r.PR != nil {
 		doc.PullRequest = &jsonPR{Number: r.PR.Number, State: r.PR.State, URL: Sanitize(r.PR.URL), Base: Sanitize(r.PR.Base)}

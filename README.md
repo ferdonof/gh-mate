@@ -230,7 +230,10 @@ A fix for a line is a hotfix started with `--on`: `gh mate start hotfix --on sup
 repository. If the line does not exist yet, it says how to create it. A hotfix PR into `support/*` is a valid PR for `check`
 (only a hotfix may go there, and of the service of that line), and `status`, `update` and `abort` follow the line, not `main`.
 `finish` merges the hotfix into the line, stays on the line, and `tag` tags it with the next patch of that line and publishes
-its GitHub Release. It opens **no** sync PR: taking the fix to `develop` and `main` is yours, and it says so.
+its GitHub Release, which does **not** become the latest one of the repository. It opens **no** sync PR: taking the fix to `develop` and `main` is yours, and it says so.
+
+The line carries the CI check of the tag it was cut from. A version older than v0.12.0 rejects a hotfix into a line
+(`[target]`): update the pin of the action in the first hotfix PR. `start support` reminds you.
 
 ### Changelog and monorepos
 
