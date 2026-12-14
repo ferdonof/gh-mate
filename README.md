@@ -385,3 +385,7 @@ push. The `security gate` workflow runs it again on GitHub.
 
 To publish a release, tag a commit of `main` as `vX.Y.Z` and push the tag. The `release` workflow runs the gate,
 builds the binaries for Linux, macOS and Windows and creates the GitHub Release.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
